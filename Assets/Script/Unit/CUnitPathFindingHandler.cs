@@ -24,6 +24,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
     private bool _yielding;
     private float _yieldWaitUntil;
     internal int PathStart => _reservedCell >= 0 ? _reservedCell : _occupiedCell;
+    public bool CanBeSelected => isActiveAndEnabled && _role == EUnitNavigationRole.Leader;
 
     private void Awake()
     {

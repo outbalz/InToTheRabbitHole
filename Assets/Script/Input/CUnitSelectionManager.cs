@@ -1,0 +1,277 @@
+﻿using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
+{
+    [SerializeField] private Camera _selectionCamera;
+    [SerializeField] private LayerMask _selectionMask = Physics.DefaultRaycastLayers;
+    [SerializeField, Min(1f)] private float _dragThreshold = 8f;
+    [SerializeField] private Canvas _overlay;
+    [SerializeField] private RectTransform _selectionBox;
+
+    private readonly List<CUnitPathFindingHandler> _selection = new List<CUnitPathFindingHandler>();
+    private Vector2 _dragStart;
+    private bool _trackingPointer;
+    private bool _dragging;
+
+    public IReadOnlyList<CUnitPathFindingHandler> SelectedUnits => _selection;
+    public event Action SelectionChanged;
+
+    private void LateUpdate()
+    {
+
+        if (_selection.RemoveAll(unit => unit == null || !unit.CanBeSelected) > 0)
+        {
+            SelectionChanged?.Invoke();
+        }
+
+        Camera camera = _selectionCamera != null ? _selectionCamera : Camera.main;
+
+        if (!Application.isFocused || camera == null || !CInputDispatcher.HasInstance)
+        {
+            CancelDrag();
+            return;
+        }
+
+        var input = CInputDispatcher.Instance;
+
+        if (!input.TryGetAction("MouseClick", out var click) || !click.enabled ||
+            !input.TryGetAction("MousePosition", out var position) || !position.enabled)
+        {
+            CancelDrag();
+            return;
+        }
+
+        Vector2 pointer = position.ReadValue<Vector2>();
+
+        if (click.WasPressedThisFrame())
+        {
+            CancelDrag();
+            _trackingPointer = camera.pixelRect.Contains(pointer) && !PointerOverUI();
+            _dragStart = pointer;
+        }
+
+        if (_trackingPointer)
+        {
+            _dragging |= (pointer - _dragStart).sqrMagnitude >= _dragThreshold * _dragThreshold;
+            Rect box = Rect.MinMaxRect(
+                Mathf.Min(_dragStart.x, pointer.x), Mathf.Min(_dragStart.y, pointer.y),
+                Mathf.Max(_dragStart.x, pointer.x), Mathf.Max(_dragStart.y, pointer.y));
+
+            if (click.WasReleasedThisFrame())
+            {
+
+                if (_dragging || !PointerOverUI())
+                {
+                    Select(camera, pointer, box);
+                }
+
+                CancelDrag();
+            }
+
+            else if (_dragging)
+            {
+                DrawSelectionBox(box);
+            }
+
+        }
+
+        if (!_trackingPointer && camera.pixelRect.Contains(pointer) && !PointerOverUI() &&
+            input.TryGetAction("MouseRightClick", out var command) && command.enabled && command.WasPressedThisFrame())
+        {
+            MoveSelection(camera.ScreenPointToRay(pointer));
+        }
+
+    }
+
+    private static bool PointerOverUI() =>
+        EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+
+    private void Select(Camera camera, Vector2 pointer, Rect box)
+    {
+        _selection.Clear();
+
+        if (_dragging)
+        {
+
+            foreach (var unit in FindObjectsByType<CUnitPathFindingHandler>(FindObjectsSortMode.None))
+            {
+                Vector3 screen = camera.WorldToScreenPoint(unit.transform.position);
+
+                if (unit.CanBeSelected && screen.z >= camera.nearClipPlane && screen.z <= camera.farClipPlane &&
+                    camera.pixelRect.Contains(screen) && box.Contains(screen))
+                {
+                    _selection.Add(unit);
+                }
+
+            }
+
+        }
+
+        else if (Physics.Raycast(camera.ScreenPointToRay(pointer), out var hit, camera.farClipPlane,
+            _selectionMask, QueryTriggerInteraction.Collide))
+        {
+            var unit = hit.collider.GetComponentInParent<CUnitPathFindingHandler>();
+
+            if (unit != null && unit.CanBeSelected)
+            {
+                _selection.Add(unit);
+            }
+
+        }
+
+        SelectionChanged?.Invoke();
+    }
+
+    private void MoveSelection(Ray ray)
+    {
+
+        if (_selection.Count == 0 || !CPathableGridHandler.HasInstance)
+        {
+            return;
+        }
+
+        var grid = CPathableGridHandler.Grid;
+
+        if (grid == null)
+        {
+            return;
+        }
+
+        var plane = new Plane(Vector3.up, grid.OriginPosition);
+
+        if (!plane.Raycast(ray, out float distance))
+        {
+            return;
+        }
+
+        Vector3 destination = ray.GetPoint(distance);
+        grid.GetXY(destination, out int goalX, out int goalY);
+
+        if (goalX < 0 || goalX >= grid.Width || goalY < 0 || goalY >= grid.Height)
+        {
+            return;
+        }
+
+        if (_selection.Count == 1)
+        {
+
+            if (grid[goalX, goalY])
+            {
+                _selection[0].RequestMove(destination);
+            }
+
+            return;
+        }
+
+        // Give each selected leader a different walkable goal near the click.
+        var goals = new List<Vector3>();
+
+        for (int y = 0; y < grid.Height; y++)
+        {
+
+            for (int x = 0; x < grid.Width; x++)
+            {
+
+                if (grid[x, y])
+                {
+                    goals.Add(grid.GetWorldPosition(x, y));
+                }
+
+            }
+
+        }
+
+        goals.Sort((a, b) => (a - destination).sqrMagnitude.CompareTo((b - destination).sqrMagnitude));
+        var assigned = new HashSet<CUnitPathFindingHandler>();
+
+        for (int i = 0; i < goals.Count && i < _selection.Count; i++)
+        {
+            Vector3 goal = goals[i];
+            CUnitPathFindingHandler nearest = null;
+            float bestDistance = float.PositiveInfinity;
+
+            foreach (var unit in _selection)
+            {
+                float squaredDistance = (unit.transform.position - goal).sqrMagnitude;
+
+                if (!assigned.Contains(unit) && squaredDistance < bestDistance)
+                {
+                    bestDistance = squaredDistance;
+                    nearest = unit;
+                }
+
+            }
+
+            assigned.Add(nearest);
+            nearest.RequestMove(goal);
+        }
+
+    }
+
+    private void DrawSelectionBox(Rect box)
+    {
+
+        if (_selectionBox == null)
+        {
+            var canvasObject = new GameObject("Unit Selection Overlay", typeof(RectTransform), typeof(Canvas));
+            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(canvasObject, gameObject.scene);
+            _overlay = canvasObject.GetComponent<Canvas>();
+            _overlay.renderMode = RenderMode.ScreenSpaceOverlay;
+            _overlay.sortingOrder = 100;
+
+            var boxObject = new GameObject("Selection Box", typeof(RectTransform), typeof(Image), typeof(Outline));
+            _selectionBox = boxObject.GetComponent<RectTransform>();
+            _selectionBox.SetParent(_overlay.transform, false);
+            _selectionBox.anchorMin = _selectionBox.anchorMax = _selectionBox.pivot = Vector2.zero;
+
+            var image = boxObject.GetComponent<Image>();
+            image.color = new Color(0.25f, 0.8f, 1f, 0.18f);
+            image.raycastTarget = false;
+            var outline = boxObject.GetComponent<Outline>();
+            outline.effectColor = new Color(0.25f, 0.8f, 1f, 0.95f);
+        }
+
+        _selectionBox.anchoredPosition = box.min;
+        _selectionBox.sizeDelta = box.size;
+        _selectionBox.gameObject.SetActive(true);
+    }
+
+    private void CancelDrag()
+    {
+        _trackingPointer = false;
+        _dragging = false;
+
+        if (_selectionBox != null)
+        {
+            _selectionBox.gameObject.SetActive(false);
+        }
+
+    }
+
+    private void OnDisable() => CancelDrag();
+
+    protected override void OnDestroy()
+    {
+
+        if (_overlay != null)
+        {
+            Destroy(_overlay.gameObject);
+        }
+
+        base.OnDestroy();
+    }
+
+    private void OnApplicationFocus(bool focused)
+    {
+
+        if (!focused)
+        {
+            CancelDrag();
+        }
+
+    }
+}

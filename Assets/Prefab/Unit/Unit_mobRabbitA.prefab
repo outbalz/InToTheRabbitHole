@@ -3263,8 +3263,11 @@ GameObject:
   m_Component:
   - component: {fileID: 1363185993443576021}
   - component: {fileID: 572218989229378084}
-  m_Layer: 0
-  m_Name: mobRabbitA_Low_2026_12_02 1
+  - component: {fileID: 5843609817341215235}
+  - component: {fileID: 797134409748865171}
+  - component: {fileID: 729464114912143190}
+  m_Layer: 6
+  m_Name: Unit_mobRabbitA
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3310,6 +3313,62 @@ Animator:
   m_AllowConstantClipSamplingOptimization: 1
   m_KeepAnimatorStateOnDisable: 0
   m_WriteDefaultValuesOnDisable: 0
+--- !u!136 &5843609817341215235
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4116143186327146792}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.35
+  m_Height: 1.65
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.825, z: 0}
+--- !u!114 &797134409748865171
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4116143186327146792}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 19eb049e21ab58c4c88c4140ef9a8987, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CUnitMovementCotroller
+  _moveSpeed: 5
+  _rotationSpeed: 360
+  _targetPos: {x: 0, y: 0, z: 0}
+--- !u!114 &729464114912143190
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4116143186327146792}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 196250ad8c2605d40816ca09ff3d20a7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CUnitPathFindingHandler
+  _unitMovementController: {fileID: 797134409748865171}
+  _role: 0
+  _leader: {fileID: 0}
+  _targetTransform: {fileID: 0}
+  _pushPriority: 10
+  _teamId: 0
 --- !u!1 &4156404047758115458
 GameObject:
   m_ObjectHideFlags: 0

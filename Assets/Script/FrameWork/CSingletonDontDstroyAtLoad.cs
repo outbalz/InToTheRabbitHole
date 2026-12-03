@@ -8,6 +8,10 @@ public abstract class CSingletonDontDstroyAtLoad<T> : CSingleton<T> where T : Mo
     {
         base.Awake();
 
-        DontDestroyOnLoad(gameObject);
+        if (Instance == this)
+        {
+            DontDestroyOnLoad(gameObject);
+        }
+
     }
 }
