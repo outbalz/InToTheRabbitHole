@@ -2,20 +2,28 @@
 
 public class CUnitMovementCotroller : MonoBehaviour
 {
+    #region inspector
     [SerializeField] private float _moveSpeed = 5f;
     [SerializeField] private float _rotationSpeed = 90f;
     [SerializeField] private Vector3 _targetPos = Vector3.zero;
+    #endregion
 
+    #region private var
     private bool _isMoving = false;
+    #endregion
 
-    public event System.Action OnReachTargetPos;
+    #region property
+    public System.Action OnReachTargetPos;
+    #endregion
 
     public void Update()
     {
+
         if (_isMoving)
         {
             MoveToTarget();
         }
+
     }
 
     private void OnDestroy()
@@ -29,7 +37,7 @@ public class CUnitMovementCotroller : MonoBehaviour
         float moveVector = _moveSpeed * Time.deltaTime;
         float distanceToTarget = (transform.position - _targetPos).sqrMagnitude;
 
-        float angle = Vector3.Angle(transform.forward, moveDirection);
+        float angle = Mathf.Atan2(moveDirection.x, moveDirection.z) * Mathf.Rad2Deg;
         Quaternion quaternion = Quaternion.AngleAxis(angle, Vector3.up);
 
         if (moveVector * moveVector >= distanceToTarget)
@@ -42,7 +50,16 @@ public class CUnitMovementCotroller : MonoBehaviour
         else
         {
             transform.position += moveDirection * moveVector;
-            transform.rotation = Quaternion.Slerp(transform.rotation, quaternion, Time.deltaTime * _rotationSpeed);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, quaternion, _rotationSpeed * Time.deltaTime);
         }
+
     }
+
+    public void MoveTo(Vector3 targetPos)
+    {
+        _targetPos = targetPos;
+        _isMoving = true;
+    }
+
+    public void StopMoving() => _isMoving = false;
 }

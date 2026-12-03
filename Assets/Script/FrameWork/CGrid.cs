@@ -27,43 +27,51 @@ public class CGrid<T>
         _originPosition = originPosition;
         _gridArray = new T[width, height];
 
-        if(showDebugLine)
+        if (showDebugLine)
         {
-            for (int x = 0; x < _width; x++)
+
+            Vector3 corner = _originPosition - new Vector3(_cellSize, 0f, _cellSize) * 0.5f;
+
+            for (int x = 0; x <= _width; x++)
             {
-                for (int y = 0; y < _height; y++)
-                {
-                    Debug.DrawLine(GetWorldPosition(x, y), GetWorldPosition(x, y + 1), Color.white, 100f);
-                    Debug.DrawLine(GetWorldPosition(x, y), GetWorldPosition(x + 1, y), Color.white, 100f);
-                }
+                Vector3 start = corner + Vector3.right * (x * _cellSize);
+                Debug.DrawLine(start, start + Vector3.forward * (_height * _cellSize), Color.white, 100f);
             }
 
-            Debug.DrawLine(GetWorldPosition(0, _height), GetWorldPosition(_width, _height), Color.white, 100f);
-            Debug.DrawLine(GetWorldPosition(_width, 0), GetWorldPosition(_width, _height), Color.white, 100f);
-        }   
+            for (int y = 0; y <= _height; y++)
+            {
+                Vector3 start = corner + Vector3.forward * (y * _cellSize);
+                Debug.DrawLine(start, start + Vector3.right * (_width * _cellSize), Color.white, 100f);
+            }
+
+        }
+
     }
 
     public Vector3 GetWorldPosition(int x, int y)
     {
-        return new Vector3(x, _originPosition.y, y) * _cellSize + _originPosition;
+        return new Vector3(x, 0f, y) * _cellSize + _originPosition;
     }
 
     public void GetXY(Vector3 worldPosition, out int x, out int y)
     {
-        x = Mathf.FloorToInt((worldPosition - _originPosition).x / _cellSize);
-        y = Mathf.FloorToInt((worldPosition - _originPosition).z / _cellSize);
+        x = Mathf.FloorToInt((worldPosition.x - _originPosition.x) / _cellSize + 0.5f);
+        y = Mathf.FloorToInt((worldPosition.z - _originPosition.z) / _cellSize + 0.5f);
     }
 
     public void SetValue(int x, int y, T value)
     {
+
         if (x >= 0 && y >= 0 && x < _width && y < _height)
         {
             _gridArray[x, y] = value;
         }
+
     }
 
     public T GetValue(int x, int y)
     {
+
         if (x >= 0 && y >= 0 && x < _width && y < _height)
         {
             return _gridArray[x, y];
@@ -73,6 +81,7 @@ public class CGrid<T>
         {
             return default(T);
         }
+
     }
 
     public T GetValue(Vector3 worldPosition)

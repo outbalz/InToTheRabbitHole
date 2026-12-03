@@ -1,15 +1,15 @@
 ﻿using System.Collections.Generic;
 using UnityEngine;
 
-public class CPathFinding
+public class CPathFinder
 {
     private CPathNodeGrid _grid;
-    public CPathFinding(CPathNodeGrid grid)
+    public CPathFinder(CPathNodeGrid grid)
     {
         _grid = grid;
     }
 
-    public List<CPathNode> FindPath(Vector3 startWorldPosition, Vector3 endWorldPosition)
+    public Stack<CPathNode> FindPath(Vector3 startWorldPosition, Vector3 endWorldPosition)
     {
         _grid.GetXY(startWorldPosition, out int startX, out int startY);
         _grid.GetXY(endWorldPosition, out int endX, out int endY);
@@ -62,10 +62,12 @@ public class CPathFinding
                 }
             }
         }
-
+        
+        Debug.LogWarning("No path found from " + startWorldPosition + " to " + endWorldPosition);
         return null; // No path found
     }
 
+    /*
     private List<CPathNode> RetracePath(CPathNode startNode, CPathNode endNode)
     {
         List<CPathNode> path = new List<CPathNode>();
@@ -78,6 +80,20 @@ public class CPathFinding
         }
 
         path.Reverse();
+
+        return path;
+    }*/
+
+    private Stack<CPathNode> RetracePath(CPathNode startNode, CPathNode endNode)
+    {
+        Stack<CPathNode> path = new Stack<CPathNode>();
+        CPathNode currentNode = endNode;
+
+        while (currentNode != startNode)
+        {
+            path.Push(currentNode);
+            currentNode = currentNode._cameFromNode;
+        }
 
         return path;
     }
