@@ -7,6 +7,7 @@ public class CUnitManager : MonoBehaviour
 {
     [SerializeField] private CUnitMovementCotroller _movement;
     [SerializeField] private CUnitPathFindingHandler _navigation;
+    [SerializeField] private CUnitAnimationController _animation;
     [SerializeField] private EUnitNavigationRole _role = EUnitNavigationRole.Leader;
     [SerializeField] private CUnitManager _leader;
     [SerializeField] private int _pushPriority;
@@ -15,8 +16,11 @@ public class CUnitManager : MonoBehaviour
     private int _spawnVersion;
     private int _leaderSpawnVersion;
 
+    internal event System.Action<CUnitManager> Deactivated;
+
     public CUnitMovementCotroller Movement => _movement;
     public CUnitPathFindingHandler Navigation => _navigation;
+    public CUnitAnimationController Animation => _animation;
     public SOUnitDefinition Definition { get; private set; }
     public EUnitNavigationRole Role => _role;
     public int PushPriority => _pushPriority;
@@ -27,6 +31,8 @@ public class CUnitManager : MonoBehaviour
     internal bool IsRegistered => _navigation != null && _navigation.OccupiedCell >= 0;
 
     private void Awake() => CacheComponents();
+
+    private void OnDisable() => Deactivated?.Invoke(this);
 
     private void CacheComponents()
     {
@@ -39,6 +45,11 @@ public class CUnitManager : MonoBehaviour
         if (_navigation == null)
         {
             _navigation = GetComponent<CUnitPathFindingHandler>();
+        }
+
+        if (_animation == null)
+        {
+            _animation = GetComponent<CUnitAnimationController>();
         }
 
     }
@@ -61,6 +72,7 @@ public class CUnitManager : MonoBehaviour
         SetLeader(_role == EUnitNavigationRole.Support ? leader : null);
         _navigation.InitializeFormation(definition);
         _movement.InitializeSpawn(definition.MoveSpeed, definition.RotationSpeed);
+        _animation?.ResetLocomotion();
         return true;
     }
 

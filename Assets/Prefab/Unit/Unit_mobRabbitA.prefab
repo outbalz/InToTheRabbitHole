@@ -3267,6 +3267,7 @@ GameObject:
   - component: {fileID: 797134409748865171}
   - component: {fileID: 729464114912143190}
   - component: {fileID: 4803900789812334002}
+  - component: {fileID: 4803900789812334003}
   m_Layer: 6
   m_Name: Unit_mobRabbitA
   m_TagString: Untagged
@@ -3302,7 +3303,7 @@ Animator:
   m_GameObject: {fileID: 4116143186327146792}
   m_Enabled: 1
   m_Avatar: {fileID: 9000000, guid: a8f260e6867e4214597f9c3f8e14527f, type: 2}
-  m_Controller: {fileID: 9100000, guid: 393051f55b8023349abb9a2cb9bdcfef, type: 2}
+  m_Controller: {fileID: 9100000, guid: c36ad0ca84df4e9db3e133f964a99395, type: 2}
   m_CullingMode: 0
   m_UpdateMode: 0
   m_ApplyRootMotion: 0
@@ -3379,10 +3380,24 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CUnitManager
   _movement: {fileID: 797134409748865171}
   _navigation: {fileID: 729464114912143190}
+  _animation: {fileID: 4803900789812334003}
   _role: 0
   _leader: {fileID: 0}
   _pushPriority: 10
   _teamId: 0
+--- !u!114 &4803900789812334003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4116143186327146792}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8c5302ef87ad483d9a1267d32efd410e, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CUnitAnimationController
+  _animator: {fileID: 572218989229378084}
 --- !u!1 &4156404047758115458
 GameObject:
   m_ObjectHideFlags: 0

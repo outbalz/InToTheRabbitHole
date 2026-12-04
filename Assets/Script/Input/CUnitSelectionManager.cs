@@ -12,8 +12,11 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
     [SerializeField, Min(1f)] private float _dragThreshold = 8f;
     [SerializeField] private Canvas _overlay;
     [SerializeField] private RectTransform _selectionBox;
+    [SerializeField] private Material _selectionRingMaterial;
 
     private readonly List<CUnitManager> _selection = new List<CUnitManager>();
+    private readonly List<Collider> _selectionColliders = new List<Collider>();
+    private Mesh _selectionRingMesh;
     private InputAction _mouseClick;
     private InputAction _mousePosition;
     private InputAction _mouseRightClick;
@@ -41,7 +44,21 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
     private void LateUpdate()
     {
 
-        if (_selection.RemoveAll(unit => unit == null || !unit.CanBeSelected) > 0)
+        bool selectionChanged = false;
+
+        for (int i = _selection.Count - 1; i >= 0; i--)
+        {
+            CUnitManager unit = _selection[i];
+
+            if (unit == null || !unit.CanBeSelected)
+            {
+                RemoveSelectionAt(i);
+                selectionChanged = true;
+            }
+
+        }
+
+        if (selectionChanged)
         {
             SelectionChanged?.Invoke();
         }
@@ -102,7 +119,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
     private void Select(Camera camera, Vector2 pointer, Rect box)
     {
-        _selection.Clear();
+        ClearSelection();
 
         if (_dragging)
         {
@@ -112,9 +129,9 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
                 Vector3 screen = camera.WorldToScreenPoint(unit.transform.position);
 
                 if (unit.CanBeSelected && screen.z >= camera.nearClipPlane && screen.z <= camera.farClipPlane &&
-                    camera.pixelRect.Contains(screen) && box.Contains(screen))
+                    camera.pixelRect.Contains(screen) && box.Contains(screen) && HasSelectableCollider(unit))
                 {
-                    _selection.Add(unit);
+                    AddSelection(unit);
                 }
 
             }
@@ -128,12 +145,97 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
             if (unit != null && unit.CanBeSelected)
             {
-                _selection.Add(unit);
+                AddSelection(unit);
             }
 
         }
 
         SelectionChanged?.Invoke();
+    }
+
+    private void AddSelection(CUnitManager unit)
+    {
+        _selection.Add(unit);
+        unit.Deactivated += OnUnitDeactivated;
+
+        if (_selectionRingMaterial == null)
+        {
+            return;
+        }
+
+        if (_selectionRingMesh == null)
+        {
+            _selectionRingMesh = CUnitSelectionRing.CreateMesh();
+        }
+
+        if (!unit.TryGetComponent(out CUnitSelectionRing ring))
+        {
+            ring = unit.gameObject.AddComponent<CUnitSelectionRing>();
+        }
+
+        ring.Show(_selectionRingMesh, _selectionRingMaterial);
+    }
+
+    private void OnUnitDeactivated(CUnitManager unit)
+    {
+        int index = _selection.IndexOf(unit);
+
+        if (index >= 0)
+        {
+            RemoveSelectionAt(index);
+            SelectionChanged?.Invoke();
+        }
+
+    }
+
+    private void ClearSelection()
+    {
+
+        for (int i = _selection.Count - 1; i >= 0; i--)
+        {
+            RemoveSelectionAt(i);
+        }
+
+    }
+
+    private void RemoveSelectionAt(int index)
+    {
+        CUnitManager unit = _selection[index];
+        _selection.RemoveAt(index);
+
+        if (unit == null)
+        {
+            return;
+        }
+
+        unit.Deactivated -= OnUnitDeactivated;
+
+        if (unit.TryGetComponent(out CUnitSelectionRing ring))
+        {
+            ring.Hide();
+        }
+
+    }
+
+    private bool HasSelectableCollider(CUnitManager unit)
+    {
+        unit.GetComponentsInChildren(false, _selectionColliders);
+        bool selectable = false;
+
+        foreach (Collider collider in _selectionColliders)
+        {
+
+            if (collider.enabled && (_selectionMask.value & (1 << collider.gameObject.layer)) != 0 &&
+                collider.GetComponentInParent<CUnitManager>() == unit)
+            {
+                selectable = true;
+                break;
+            }
+
+        }
+
+        _selectionColliders.Clear();
+        return selectable;
     }
 
     private void MoveSelection(Ray ray)
@@ -262,7 +364,17 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
     }
 
-    private void OnDisable() => CancelDrag();
+    private void OnDisable()
+    {
+        CancelDrag();
+
+        if (_selection.Count > 0)
+        {
+            ClearSelection();
+            SelectionChanged?.Invoke();
+        }
+
+    }
 
     protected override void OnDestroy()
     {
@@ -270,6 +382,11 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         if (_overlay != null)
         {
             Destroy(_overlay.gameObject);
+        }
+
+        if (_selectionRingMesh != null)
+        {
+            Destroy(_selectionRingMesh);
         }
 
         base.OnDestroy();

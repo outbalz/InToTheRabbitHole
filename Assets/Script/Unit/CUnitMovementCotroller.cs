@@ -15,10 +15,12 @@ public class CUnitMovementCotroller : MonoBehaviour
     #region property
     public System.Action OnReachTargetPos;
     internal event System.Action OnPositionChanged;
+    public float PlanarSpeed { get; private set; }
     #endregion
 
     public void Update()
     {
+        PlanarSpeed = 0f;
 
         if (_isMoving)
         {
@@ -35,26 +37,35 @@ public class CUnitMovementCotroller : MonoBehaviour
 
     private void MoveToTarget()
     {
-        Vector3 moveDirection = (_targetPos - transform.position).normalized;
-        float moveVector = _moveSpeed * Time.deltaTime;
-        float distanceToTarget = (transform.position - _targetPos).sqrMagnitude;
+        Vector3 start = transform.position;
+        Vector3 moveDirection = (_targetPos - start).normalized;
+        float deltaTime = Time.deltaTime;
+        float moveVector = _moveSpeed * deltaTime;
+        float distanceToTarget = (start - _targetPos).sqrMagnitude;
+        bool arrived = moveVector * moveVector >= distanceToTarget;
 
         float angle = Mathf.Atan2(moveDirection.x, moveDirection.z) * Mathf.Rad2Deg;
         Quaternion quaternion = Quaternion.AngleAxis(angle, Vector3.up);
 
-        if (moveVector * moveVector >= distanceToTarget)
+        if (arrived)
         {
             transform.position = _targetPos;
             _isMoving = false;
-            OnPositionChanged?.Invoke();
-            OnReachTargetPos?.Invoke();
         }
 
         else
         {
             transform.position += moveDirection * moveVector;
-            transform.rotation = Quaternion.RotateTowards(transform.rotation, quaternion, _rotationSpeed * Time.deltaTime);
-            OnPositionChanged?.Invoke();
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, quaternion, _rotationSpeed * deltaTime);
+        }
+
+        Vector3 displacement = transform.position - start;
+        PlanarSpeed = deltaTime > 0f ? new Vector2(displacement.x, displacement.z).magnitude / deltaTime : 0f;
+        OnPositionChanged?.Invoke();
+
+        if (arrived)
+        {
+            OnReachTargetPos?.Invoke();
         }
 
     }
@@ -73,5 +84,11 @@ public class CUnitMovementCotroller : MonoBehaviour
         _rotationSpeed = Mathf.Max(0f, rotationSpeed);
     }
 
-    public void StopMoving() => _isMoving = false;
+    private void OnDisable() => StopMoving();
+
+    public void StopMoving()
+    {
+        _isMoving = false;
+        PlanarSpeed = 0f;
+    }
 }
