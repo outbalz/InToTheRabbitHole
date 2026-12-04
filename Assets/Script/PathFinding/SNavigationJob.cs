@@ -93,15 +93,17 @@ internal struct SNavigationJob : IJob
             int nextY = y + (int)math.round(dy * (i / (float)steps));
             int cell = nextX + nextY * Width;
 
-            if (Regions[cell] < 0)
+            if (!CGridSteps.CanStep(previous, cell, Width, Regions))
             {
                 return false;
             }
 
             Heap[i - 1] = cell;
+            previous = cell;
         }
 
         Nodes[Start] = new SSearchNode { Stamp = -Stamp, Parent = -1 };
+        previous = Start;
 
         for (int i = 0; i < steps; i++)
         {
@@ -136,7 +138,7 @@ internal struct SNavigationJob : IJob
             {
                 int next = CGridSteps.Neighbor(cell, d, Width, Height);
 
-                if (next < 0 || Regions[next] < 0)
+                if (!CGridSteps.CanStep(cell, next, Width, Regions))
                 {
                     continue;
                 }

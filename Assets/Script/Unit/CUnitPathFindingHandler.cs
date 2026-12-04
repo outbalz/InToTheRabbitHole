@@ -15,7 +15,9 @@ public class CUnitPathFindingHandler : MonoBehaviour
     private CUnitMovementCotroller _unitMovementController;
     private readonly Stack<int> _path = new Stack<int>();
     private readonly int[] _straightCandidates = new int[StraightLookAhead];
-    private readonly List<int> _straightClaims = new List<int>();
+    private readonly List<int> _transitClaims = new List<int>();
+    private readonly List<int> _waypoints = new List<int>();
+    private int _nextWaypoint;
     private readonly List<CUnitManager> _supports = new List<CUnitManager>();
     private readonly List<int> _trail = new List<int>();
     private CUnitManager _formationLeader;
@@ -30,10 +32,10 @@ public class CUnitPathFindingHandler : MonoBehaviour
     private int _occupiedCell = -1;
     private int _reservedCell = -1;
     private int _moveGoal = -1;
-    private bool _yielding;
-    private float _yieldWaitUntil;
+    private float _nextLeaderRetry;
+    private bool _straightMoving;
     private CapsuleCollider _capsule;
-    private float _straightRadius;
+    internal float OccupancyRadius { get; private set; }
     internal int PathStart => _reservedCell >= 0 ? _reservedCell : _occupiedCell;
     internal int OccupiedCell => _occupiedCell;
     internal void InitializeFormation(SOUnitDefinition definition)
@@ -75,7 +77,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         if (_unitMovementController != null)
         {
             _unitMovementController.OnReachTargetPos += OnArrival;
-            _unitMovementController.OnPositionChanged += OnStraightPositionChanged;
+            _unitMovementController.OnPositionChanged += OnPositionChanged;
             BindGrid();
         }
 
@@ -88,7 +90,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         if (_unitMovementController != null)
         {
             _unitMovementController.OnReachTargetPos -= OnArrival;
-            _unitMovementController.OnPositionChanged -= OnStraightPositionChanged;
+            _unitMovementController.OnPositionChanged -= OnPositionChanged;
         }
 
         UnbindGrid();
@@ -102,9 +104,8 @@ public class CUnitPathFindingHandler : MonoBehaviour
         _fieldGoal = -1;
         _flow = null;
         _path.Clear();
-        _moveGoal = -1;
-        _yielding = false;
-        _yieldWaitUntil = 0f;
+        ClearMoveGoal();
+        _nextLeaderRetry = 0f;
         _trail.Clear();
         _heading = Vector2Int.zero;
         _nextFormationCheck = 0f;
@@ -118,21 +119,14 @@ public class CUnitPathFindingHandler : MonoBehaviour
             _unitMovementController.StopMoving();
         }
 
-        if (_straightClaims.Count > 0)
-        {
-            ReleaseStraightClaims(-1);
-        }
-
-        else
-        {
-            _navigation?.LeaveSource(_unit, _occupiedCell, _reservedCell);
-            _navigation?.Release(_unit, _reservedCell);
-        }
-
+        _navigation?.ReleaseTransit(_transitClaims);
+        _navigation?.ReleaseStop(_unit, _reservedCell >= 0 ? _reservedCell : _occupiedCell);
+        ResetNavigation();
         _occupiedCell = -1;
         _reservedCell = -1;
+        _straightMoving = false;
+        _waypoints.Clear();
         _navigation = null;
-        ResetNavigation();
     }
 
     private bool BindGrid()
@@ -152,6 +146,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
         if (_occupiedCell < 0)
         {
+            OccupancyRadius = GetMovementRadius();
             _occupiedCell = current.Register(_unit);
 
             if (_occupiedCell < 0)
@@ -188,9 +183,16 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
         _pathVersion++;
         _path.Clear();
-        _moveGoal = _navigation.Cell(destination);
+        _nextLeaderRetry = 0f;
+        ClearMoveGoal();
+        _moveGoal = _navigation.ClaimGoal(_unit, _navigation.Cell(destination), PathStart);
 
-        if (_moveGoal >= 0 && !_yielding)
+        if (_reservedCell < 0 && _moveGoal == _occupiedCell)
+        {
+            ClearMoveGoal();
+        }
+
+        if (_moveGoal >= 0)
         {
             Queue(ENavigationSearch.LeaderPath, _pathVersion, _moveGoal);
         }
@@ -206,7 +208,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
     private void Update()
     {
 
-        if (!BindGrid() || _reservedCell >= 0 || Time.time < _yieldWaitUntil)
+        if (!BindGrid() || _reservedCell >= 0)
         {
             return;
         }
@@ -234,6 +236,10 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
         _nextFormationCheck = Time.time + 0.1f;
         int goal = leaderNavigation.FormationGoal(_formationSlot);
+        if (goal >= 0)
+        {
+            goal = _navigation.FindStopNear(_unit, goal, _occupiedCell, 2);
+        }
         int next = -1;
 
         if (goal == _occupiedCell)
@@ -253,7 +259,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
             if (distance <= 5 || leaderDistance <= formationRadius + 5)
             {
-                next = _navigation.LocalStep(_unit, _occupiedCell, goal);
+                next = _navigation.LocalStep(_unit, _occupiedCell, goal, OccupancyRadius);
             }
 
             else
@@ -268,9 +274,15 @@ public class CUnitPathFindingHandler : MonoBehaviour
             next = leaderNavigation.FollowerStep(_occupiedCell);
         }
 
-        if (next >= 0)
+        if (next >= 0 && !TryMoveToStop(next))
         {
-            MoveOneCell(next);
+            int fallback = _navigation.LocalStep(_unit, _occupiedCell, next, OccupancyRadius);
+
+            if (fallback >= 0)
+            {
+                TryMoveToStop(fallback);
+            }
+
         }
 
     }
@@ -357,44 +369,6 @@ public class CUnitPathFindingHandler : MonoBehaviour
             _navigation.WalkableCell(origin - Vector2Int.RoundToInt(forwardAxis * (slot + 2)));
     }
 
-    internal bool BlocksLeaderStep(int from, int to)
-    {
-
-        CUnitManager leader = _unit.Leader;
-
-        if (!_unit.IsSupportOf(leader) || leader.Navigation._navigation != _navigation)
-        {
-            return false;
-        }
-
-        CUnitPathFindingHandler leaderNavigation = leader.Navigation;
-
-        if (leaderNavigation._straightClaims.Count > 0)
-        {
-
-            foreach (int cell in leaderNavigation._straightClaims)
-            {
-
-                if (cell != from && _navigation.StepUsesCell(from, to, cell))
-                {
-                    return true;
-                }
-
-            }
-
-            return false;
-        }
-
-        int next = leaderNavigation._reservedCell;
-
-        if (next < 0 && leaderNavigation._path.Count > 0)
-        {
-            next = leaderNavigation._path.Peek();
-        }
-
-        return _navigation.OverlapsStep(from, to, leaderNavigation._occupiedCell, next);
-    }
-
     private int FollowerStep(int cell)
     {
         int goal = _occupiedCell;
@@ -415,9 +389,22 @@ public class CUnitPathFindingHandler : MonoBehaviour
             return -1;
         }
 
-        int next = _flow[cell];
-        // Leave the leader's current cell free.
-        return next == goal ? -1 : next;
+        int next = -1;
+
+        for (int i = 0; i < 5; i++)
+        {
+            int step = _flow[cell];
+
+            if (step < 0 || step == goal || step == cell)
+            {
+                break;
+            }
+
+            next = step;
+            cell = step;
+        }
+
+        return next;
     }
 
     private void Queue(ENavigationSearch mode, int version, int goal)
@@ -459,7 +446,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
         if (job.Nodes[job.Goal].Stamp != -job.Stamp)
         {
-            _moveGoal = -1;
+            ClearMoveGoal();
             return;
         }
 
@@ -477,49 +464,44 @@ public class CUnitPathFindingHandler : MonoBehaviour
         AdvanceLeader();
     }
 
-    private bool MoveOneCell(int cell)
+    private bool TryMoveToStop(int cell, IEnumerable<int> path = null)
     {
 
-        if (_reservedCell >= 0 || !_navigation.TryReserveStep(_unit, _occupiedCell, cell))
+        if (cell == _occupiedCell)
         {
-
-            if (_reservedCell < 0)
-            {
-                _navigation.TryClearDestination(_unit, _occupiedCell, cell);
-            }
-
             return false;
         }
 
-        BeginReservedStep(cell);
+        Vector2Int delta = _navigation.Coordinates(cell) - _navigation.Coordinates(_occupiedCell);
+        bool straight = Mathf.Max(Mathf.Abs(delta.x), Mathf.Abs(delta.y)) > 1;
+        bool reserved = straight
+            ? _navigation.TryReserveStraight(_unit, _occupiedCell, cell, OccupancyRadius, _transitClaims)
+            : _navigation.TryReserveStep(_unit, _occupiedCell, cell, _transitClaims);
+
+        _straightMoving = straight && reserved;
+        _nextWaypoint = 0;
+
+        if (!reserved && (!straight || !_navigation.TryReserveRoute(_unit, _occupiedCell, cell,
+            path, _waypoints, _transitClaims)))
+        {
+            return false;
+        }
 
         if (_unit.Role == EUnitNavigationRole.Leader)
         {
-            // The claim already succeeded. A stationary escort can sidestep concurrently.
-            _navigation.TryClearDestination(_unit, _occupiedCell, cell);
+            _heading = delta;
         }
 
+        _reservedCell = cell;
+        int waypoint = _waypoints.Count > 0 ? _waypoints[_nextWaypoint++] : cell;
+        _unitMovementController.MoveTo(_navigation.Position(waypoint));
         return true;
     }
 
-    internal bool CanYieldTo(CUnitManager requester, int cell) =>
-        isActiveAndEnabled && _unitMovementController != null && _unitMovementController.isActiveAndEnabled &&
-        _occupiedCell == cell && _reservedCell < 0 && Time.time >= _yieldWaitUntil &&
-        (_unit.IsSupportOf(requester) ||
-        (_unit.TeamId == requester.TeamId && !requester.IsSupportOf(_unit) && _unit.PushPriority < requester.PushPriority));
-
-    internal void BeginYield(int cell)
+    private void ClearMoveGoal()
     {
-        _yielding = true;
-        _pathVersion++;
-        _path.Clear();
-        BeginReservedStep(cell);
-    }
-
-    private void BeginReservedStep(int cell)
-    {
-        _reservedCell = cell;
-        _unitMovementController.MoveTo(_navigation.Position(cell));
+        _navigation?.ReleaseGoal(_unit, _moveGoal);
+        _moveGoal = -1;
     }
 
     private void OnArrival()
@@ -530,56 +512,21 @@ public class CUnitPathFindingHandler : MonoBehaviour
             return;
         }
 
-        if (_straightClaims.Count > 0)
+        if (_nextWaypoint < _waypoints.Count)
         {
-            ReleaseStraightClaims(_reservedCell);
+            _unitMovementController.MoveTo(_navigation.Position(_waypoints[_nextWaypoint++]));
+            return;
         }
 
-        else
-        {
-            _navigation.LeaveSource(_unit, _occupiedCell, _reservedCell);
-
-            if (_unit.Role == EUnitNavigationRole.Leader)
-            {
-                int ahead = _reservedCell;
-                int count = 0;
-
-                foreach (int next in _path)
-                {
-                    ahead = next;
-
-                    if (++count == 3)
-                    {
-                        break;
-                    }
-
-                }
-
-                _heading = _navigation.Coordinates(ahead) - _navigation.Coordinates(_occupiedCell);
-                RecordVacatedCell();
-            }
-
-        }
-
+        _waypoints.Clear();
+        _navigation.ReleaseTransit(_transitClaims);
         _occupiedCell = _reservedCell;
         _reservedCell = -1;
+        _straightMoving = false;
 
         if (_moveGoal == _occupiedCell)
         {
-            _moveGoal = -1;
-        }
-
-        if (_yielding)
-        {
-            _yielding = false;
-            _yieldWaitUntil = Time.time + 0.25f;
-
-            if (_unit.Role == EUnitNavigationRole.Leader && _moveGoal >= 0)
-            {
-                Queue(ENavigationSearch.LeaderPath, _pathVersion, _moveGoal);
-            }
-
-            return;
+            ClearMoveGoal();
         }
 
         if (_unit.Role == EUnitNavigationRole.Leader)
@@ -592,7 +539,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
     private void AdvanceLeader()
     {
 
-        if (_reservedCell >= 0 || Time.time < _yieldWaitUntil || _path.Count == 0)
+        if (_reservedCell >= 0 || _path.Count == 0 || Time.time < _nextLeaderRetry)
         {
             return;
         }
@@ -610,47 +557,65 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
         }
 
-        _straightRadius = _navigation.CellSize * 0.25f;
-
-        if (_capsule != null && _capsule.enabled)
+        for (int i = count - 1; i >= 0; i--)
         {
-            Bounds bounds = _capsule.bounds;
-            Vector3 offset = bounds.center - transform.position;
-            _straightRadius = Mathf.Max(bounds.extents.x + Mathf.Abs(offset.x),
-                bounds.extents.z + Mathf.Abs(offset.z));
-        }
 
-        for (int i = count - 1; i > 0; i--)
-        {
-            int target = _straightCandidates[i];
-
-            if (!_navigation.TryReserveStraight(_unit, _occupiedCell, target, _straightRadius, _straightClaims))
+            if (TryAdvanceTo(_straightCandidates[i], i + 1))
             {
-                continue;
+                return;
             }
 
-            _heading = _navigation.Coordinates(target) - _navigation.Coordinates(_occupiedCell);
-
-            for (int step = 0; step <= i; step++)
-            {
-                _path.Pop();
-            }
-
-            BeginReservedStep(target);
-            return;
         }
 
-        if (MoveOneCell(_path.Peek()))
+        // An allied queue can occupy every nearby stopping cell. Try landing beyond it.
+        int distance = 0;
+
+        foreach (int cell in _path)
+        {
+
+            if (++distance > count && TryAdvanceTo(cell, distance))
+            {
+                return;
+            }
+
+        }
+
+        _nextLeaderRetry = Time.time + 0.1f;
+    }
+
+    private bool TryAdvanceTo(int target, int count)
+    {
+
+        if (!TryMoveToStop(target, _path))
+        {
+            return false;
+        }
+
+        for (int step = 0; step < count; step++)
         {
             _path.Pop();
         }
 
+        return true;
     }
 
-    private void OnStraightPositionChanged()
+    private float GetMovementRadius()
     {
 
-        if (_straightClaims.Count == 0)
+        if (_capsule == null || !_capsule.enabled)
+        {
+            return _navigation.CellSize * 0.25f;
+        }
+
+        Bounds bounds = _capsule.bounds;
+        Vector3 offset = bounds.center - transform.position;
+        return Mathf.Max(bounds.extents.x + Mathf.Abs(offset.x), bounds.extents.z + Mathf.Abs(offset.z));
+    }
+
+    private void OnPositionChanged()
+    {
+
+        if (_reservedCell < 0)
         {
             return;
         }
@@ -660,11 +625,20 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
         if (cell >= 0 && cell != _occupiedCell)
         {
-            RecordVacatedCell();
+
+            if (_unit.Role == EUnitNavigationRole.Leader)
+            {
+                RecordVacatedCell();
+            }
+
             _occupiedCell = cell;
         }
 
-        _navigation.AdvanceStraight(_unit, position, _occupiedCell, _reservedCell, _straightRadius, _straightClaims);
+        if (_straightMoving)
+        {
+            _navigation.AdvanceStraight(position, _occupiedCell, _reservedCell, OccupancyRadius, _transitClaims);
+        }
+
     }
 
     private void RecordVacatedCell()
@@ -679,19 +653,4 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
     }
 
-    private void ReleaseStraightClaims(int keep)
-    {
-
-        foreach (int cell in _straightClaims)
-        {
-
-            if (cell != keep)
-            {
-                _navigation.Release(_unit, cell);
-            }
-
-        }
-
-        _straightClaims.Clear();
-    }
 }

@@ -14,7 +14,8 @@ internal sealed class CNavigationMap : IDisposable
         Width = grid.Width;
         Height = grid.Height;
         ClusterSize = clusterSize;
-        int[] regions = new int[Width * Height];
+        NativeArray<int> regions = new NativeArray<int>(Width * Height, Allocator.Persistent);
+        Regions = regions;
 
         for (int i = 0; i < regions.Length; i++)
         {
@@ -45,7 +46,8 @@ internal sealed class CNavigationMap : IDisposable
                 {
                     int next = CGridSteps.Neighbor(cell, d, Width, Height);
 
-                    if (next < 0 || regions[next] != -2 || !SameCluster(seed, next))
+                    if (!CGridSteps.CanStep(cell, next, Width, regions) ||
+                        regions[next] != -2 || !SameCluster(seed, next))
                     {
                         continue;
                     }
@@ -78,7 +80,7 @@ internal sealed class CNavigationMap : IDisposable
             {
                 int next = CGridSteps.Neighbor(cell, d, Width, Height);
 
-                if (next >= 0 && regions[next] >= 0 && regions[next] != region)
+                if (CGridSteps.CanStep(cell, next, Width, regions) && regions[next] != region)
                 {
                     edges[region].Add(regions[next]);
                 }
@@ -96,7 +98,6 @@ internal sealed class CNavigationMap : IDisposable
             starts[i + 1] = neighbors.Count;
         }
 
-        Regions = new NativeArray<int>(regions, Allocator.Persistent);
         RegionCells = new NativeArray<int>(seeds.ToArray(), Allocator.Persistent);
         EdgeStarts = new NativeArray<int>(starts, Allocator.Persistent);
         Neighbors = new NativeArray<int>(neighbors.ToArray(), Allocator.Persistent);
@@ -125,6 +126,27 @@ internal static class CGridSteps
         int y = cell / width + slot / 3 - 1;
         return x >= 0 && x < width && y >= 0 && y < height ? x + y * width : -1;
     }
+
+    public static bool CanStep(int from, int to, int width, NativeArray<int> regions)
+    {
+
+        if (to < 0 || to >= regions.Length || regions[to] == -1)
+        {
+            return false;
+        }
+
+        int dx = to % width - from % width;
+        int dy = to / width - from / width;
+
+        if (math.abs(dx) > 1 || math.abs(dy) > 1 || from == to)
+        {
+            return false;
+        }
+
+        // Both side cells of a diagonal must be open, even across cluster boundaries.
+        return dx == 0 || dy == 0 || (regions[from + dx] != -1 && regions[to - dx] != -1);
+    }
+
     public static int Distance(int a, int b, int width)
     {
         int dx = math.abs(a % width - b % width);
