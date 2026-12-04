@@ -3,129 +3,178 @@ using UnityEngine;
 
 public interface IPoolabeSO<T> where T : MonoBehaviour
 {
-    public T Prefab { get;}
+    T Prefab { get; }
 }
 
-public class CMultiObjectPool<TPool, TReuslt, TSO> : CSingleton<TPool> where TPool : MonoBehaviour where TReuslt : MonoBehaviour where TSO : IPoolabeSO<TReuslt>
+public class CMultiObjectPool<TPool, TReuslt, TSO> : CSingleton<TPool>
+    where TPool : MonoBehaviour where TReuslt : MonoBehaviour where TSO : IPoolabeSO<TReuslt>
 {
-    #region inspector
     [SerializeField] protected TSO[] _so;
-    [SerializeField] protected int _prewarmCount;
+    [SerializeField, Min(0)] protected int _prewarmCount;
     [SerializeField] protected Transform _poolRoot;
-    #endregion
 
-    #region private var
     protected readonly Dictionary<TSO, Queue<TReuslt>> _pool = new Dictionary<TSO, Queue<TReuslt>>();
     protected readonly Dictionary<TSO, List<TReuslt>> _liveList = new Dictionary<TSO, List<TReuslt>>();
-    #endregion
+    private readonly Dictionary<TReuslt, TSO> _rented = new Dictionary<TReuslt, TSO>();
+    private Transform _inactiveRoot;
 
     protected override void Awake()
     {
         base.Awake();
 
-        PrefabCheck();
-        Prewarm();
+        if ((MonoBehaviour)Instance == this)
+        {
+            PrefabCheck();
+            Prewarm();
+        }
+
     }
 
     protected virtual void PrefabCheck()
     {
-        if (_so.Length == 0)
-        {
-            Debug.LogWarning("Object prefab is not assigned in the inspector.");
-            enabled = false;
-            return;
-        }
+        // The definitions assigned in the Inspector are optional prewarm entries.
     }
 
     public void CreatePoolRoot()
     {
-        if (_poolRoot != null)
+
+        if (_inactiveRoot != null)
         {
             return;
         }
 
-        GameObject root = new GameObject("_Pool_Root_" + (typeof(TReuslt).ToString()));
-
-        _poolRoot = root.transform;
+        GameObject root = new GameObject("Inactive " + typeof(TReuslt).Name + " Pool");
+        root.SetActive(false);
+        _inactiveRoot = root.transform;
+        _inactiveRoot.SetParent(_poolRoot != null ? _poolRoot : transform, false);
     }
 
     public void Prewarm()
     {
-        CreatePoolRoot();
 
-        for (int i = 0; i < _so.Length; i++)
+        if (_so == null)
         {
-            _pool.Add(_so[i], new Queue<TReuslt>());
-            _liveList.Add(_so[i], new List<TReuslt>());
-
-            for (int j = 0; j < _prewarmCount; j++)
-            {
-                TReuslt obj = Instantiate(_so[i].Prefab, _poolRoot);
-                obj.gameObject.SetActive(false);
-                _pool[_so[i]].Enqueue(obj);
-            }
+            return;
         }
+
+        foreach (TSO definition in _so)
+        {
+
+            if (!HasPrefab(definition))
+            {
+                continue;
+            }
+
+            Queue<TReuslt> available = GetQueue(definition);
+
+            for (int i = available.Count + _liveList[definition].Count; i < _prewarmCount; i++)
+            {
+                available.Enqueue(CreateInactive(definition));
+            }
+
+        }
+
     }
 
     public TReuslt GetFromPool(TSO so)
     {
-        TReuslt obj;
 
-        if (!_pool.ContainsKey(so))
+        if (!HasPrefab(so))
         {
-            _pool.Add(so, new Queue<TReuslt>());
-            _liveList.Add(so, new List<TReuslt>());
-            
-            obj = Instantiate(so.Prefab);
-            obj.gameObject.SetActive(false);
-
-            _liveList[so].Add(obj);
-
-            return obj;
+            return null;
         }
 
+        Queue<TReuslt> available = GetQueue(so);
+        TReuslt obj = null;
 
-        if (_pool[so].Count > 0)
+        while (obj == null && available.Count > 0)
         {
-            obj = _pool[so].Dequeue();
+            obj = available.Dequeue();
         }
 
-        else
+        if (obj == null)
         {
-            obj = Instantiate(so.Prefab);
-            obj.gameObject.SetActive(false);
+            obj = CreateInactive(so);
         }
 
+        obj.transform.SetParent(_poolRoot, false);
+        _rented.Add(obj, so);
         _liveList[so].Add(obj);
-        //obj.gameObject.SetActive(true);
         return obj;
     }
 
     public void ReturnToPool(TReuslt obj, TSO so)
     {
-        if (obj == null)
+
+        if (obj != null && _rented.TryGetValue(obj, out TSO rentedFrom) &&
+            EqualityComparer<TSO>.Default.Equals(rentedFrom, so))
         {
-            return;
+            TryReturnToPool(obj);
         }
 
-        if (!_pool.ContainsKey(so))
-        {
-            Debug.LogWarning("Pool does not contain the specified SO. Returning object to pool is not possible.");
-            return;
-        }
-
-        if (_liveList[so].Contains(obj))
-        {
-            _liveList[so].Remove(obj);
-        }
-
-        obj.transform.SetParent(_poolRoot);
-        obj.gameObject.SetActive(false);
-        _pool[so].Enqueue(obj);
     }
 
-    public List<TReuslt> GetAliveList(TSO so)
+    public bool TryReturnToPool(TReuslt obj)
     {
-        return _liveList[so];
+
+        if (obj == null || !_rented.TryGetValue(obj, out TSO definition))
+        {
+            return false;
+        }
+
+        _rented.Remove(obj);
+        _liveList[definition].Remove(obj);
+        obj.gameObject.SetActive(false);
+        CreatePoolRoot();
+        obj.transform.SetParent(_inactiveRoot, false);
+        _pool[definition].Enqueue(obj);
+        return true;
+    }
+
+    public List<TReuslt> GetAliveList(TSO so) => _liveList[so];
+
+    private static bool HasPrefab(TSO definition) =>
+        definition != null && (definition is not Object asset || asset != null) && definition.Prefab != null;
+
+    private Queue<TReuslt> GetQueue(TSO definition)
+    {
+
+        if (!_pool.TryGetValue(definition, out Queue<TReuslt> available))
+        {
+            available = new Queue<TReuslt>();
+            _pool.Add(definition, available);
+            _liveList.Add(definition, new List<TReuslt>());
+        }
+
+        return available;
+    }
+
+    private TReuslt CreateInactive(TSO definition)
+    {
+        CreatePoolRoot();
+        TReuslt obj = Instantiate(definition.Prefab, _inactiveRoot, false);
+        obj.gameObject.SetActive(false);
+        return obj;
+    }
+
+    protected override void OnDestroy()
+    {
+
+        foreach (TReuslt obj in _rented.Keys)
+        {
+
+            if (obj != null)
+            {
+                Destroy(obj.gameObject);
+            }
+
+        }
+
+        if (_inactiveRoot != null)
+        {
+            Destroy(_inactiveRoot.gameObject);
+        }
+
+        base.OnDestroy();
     }
 }

@@ -6,7 +6,7 @@ using UnityEngine;
 
 internal struct SNavigationRequest
 {
-    public CUnitPathFindingHandler Unit;
+    public CUnitManager Unit;
     public ENavigationSearch Mode;
     public int Version, Goal;
 }
@@ -57,17 +57,17 @@ internal sealed class CNavigationScheduler : IDisposable
     private readonly CGrid<bool> _grid;
     private readonly int _maxJobs;
     // Main-thread claims cover standing units and the cells swept by active steps.
-    private readonly CUnitPathFindingHandler[] _claims;
+    private readonly CUnitManager[] _claims;
     // A leader may enter a cell still held by its own support. Keep both owners
     // until their respective steps finish, including diagonal side cells.
-    private readonly Dictionary<int, CUnitPathFindingHandler> _sharedClaims = new Dictionary<int, CUnitPathFindingHandler>();
+    private readonly Dictionary<int, CUnitManager> _sharedClaims = new Dictionary<int, CUnitManager>();
     private readonly Queue<int> _localFrontier = new Queue<int>();
     private readonly Dictionary<int, int> _localFirstSteps = new Dictionary<int, int>();
 
     public CNavigationScheduler(CGrid<bool> grid, int clusterSize, int maxJobs)
     {
         _grid = grid;
-        _claims = new CUnitPathFindingHandler[grid.Width * grid.Height];
+        _claims = new CUnitManager[grid.Width * grid.Height];
         _map = new CNavigationMap(grid, clusterSize);
         _maxJobs = maxJobs;
     }
@@ -123,7 +123,7 @@ internal sealed class CNavigationScheduler : IDisposable
             (StepUsesCell(otherFrom, otherTo, from + delta.x) || StepUsesCell(otherFrom, otherTo, to - delta.x)));
     }
 
-    public int LocalStep(CUnitPathFindingHandler unit, int from, int goal)
+    public int LocalStep(CUnitManager unit, int from, int goal)
     {
         _localFrontier.Clear();
         _localFirstSteps.Clear();
@@ -141,7 +141,7 @@ internal sealed class CNavigationScheduler : IDisposable
             Vector2Int point = origin + Vector2Int.RoundToInt((Vector2)delta * (i / (float)steps));
             int next = WalkableCell(point);
 
-            if (next < 0 || !CanEnterStep(unit, previous, next) || unit.BlocksLeaderStep(previous, next))
+            if (next < 0 || !CanEnterStep(unit, previous, next) || unit.Navigation.BlocksLeaderStep(previous, next))
             {
                 break;
             }
@@ -191,7 +191,7 @@ internal sealed class CNavigationScheduler : IDisposable
                 Vector2Int offset = Coordinates(next) - origin;
 
                 if (Mathf.Max(Mathf.Abs(offset.x), Mathf.Abs(offset.y)) > 5 ||
-                    !CanEnterStep(unit, cell, next) || unit.BlocksLeaderStep(cell, next))
+                    !CanEnterStep(unit, cell, next) || unit.Navigation.BlocksLeaderStep(cell, next))
                 {
                     continue;
                 }
@@ -205,7 +205,7 @@ internal sealed class CNavigationScheduler : IDisposable
         return _localFirstSteps[best];
     }
 
-    public int Register(CUnitPathFindingHandler unit)
+    public int Register(CUnitManager unit)
     {
         Vector3 position = unit.transform.position;
         int cell = Cell(position);
@@ -246,13 +246,13 @@ internal sealed class CNavigationScheduler : IDisposable
         return best;
     }
 
-    private bool CanClaim(CUnitPathFindingHandler unit, int cell)
+    private bool CanClaim(CUnitManager unit, int cell)
     {
-        var occupant = _claims[cell];
+        CUnitManager occupant = _claims[cell];
         return occupant == null || (occupant.IsSupportOf(unit) && !_sharedClaims.ContainsKey(cell));
     }
 
-    private void Claim(CUnitPathFindingHandler unit, int cell)
+    private void Claim(CUnitManager unit, int cell)
     {
 
         if (_claims[cell] == null)
@@ -267,7 +267,7 @@ internal sealed class CNavigationScheduler : IDisposable
 
     }
 
-    private bool CanEnterStep(CUnitPathFindingHandler unit, int from, int to)
+    private bool CanEnterStep(CUnitManager unit, int from, int to)
     {
         int dx = to % _grid.Width - from % _grid.Width;
         int dy = to / _grid.Width - from / _grid.Width;
@@ -280,12 +280,12 @@ internal sealed class CNavigationScheduler : IDisposable
         return dx == 0 || dy == 0 || (CanClaim(unit, from + dx) && CanClaim(unit, to - dx));
     }
 
-    public bool TryReserveStep(CUnitPathFindingHandler unit, int from, int to)
+    public bool TryReserveStep(CUnitManager unit, int from, int to)
     {
 
-        bool ownsSource = _claims[from] == unit || (_sharedClaims.TryGetValue(from, out var other) && other == unit);
+        bool ownsSource = _claims[from] == unit || (_sharedClaims.TryGetValue(from, out CUnitManager other) && other == unit);
 
-        if (!ownsSource || !CanEnterStep(unit, from, to) || unit.BlocksLeaderStep(from, to))
+        if (!ownsSource || !CanEnterStep(unit, from, to) || unit.Navigation.BlocksLeaderStep(from, to))
         {
             return false;
         }
@@ -302,7 +302,7 @@ internal sealed class CNavigationScheduler : IDisposable
         return true;
     }
 
-    public bool TryReserveStraight(CUnitPathFindingHandler unit, int from, int to, float radius,
+    public bool TryReserveStraight(CUnitManager unit, int from, int to, float radius,
         List<int> swept)
     {
         Vector3 start = Position(from);
@@ -349,7 +349,7 @@ internal sealed class CNavigationScheduler : IDisposable
         return true;
     }
 
-    public void AdvanceStraight(CUnitPathFindingHandler unit, Vector3 position, int occupied, int end,
+    public void AdvanceStraight(CUnitManager unit, Vector3 position, int occupied, int end,
         float radius, List<int> swept)
     {
         Vector3 destination = Position(end);
@@ -394,7 +394,7 @@ internal sealed class CNavigationScheduler : IDisposable
         return enter <= exit;
     }
 
-    public void TryClearDestination(CUnitPathFindingHandler requester, int from, int to)
+    public void TryClearDestination(CUnitManager requester, int from, int to)
     {
         Vector2Int delta = Coordinates(to) - Coordinates(from);
 
@@ -410,11 +410,11 @@ internal sealed class CNavigationScheduler : IDisposable
 
     }
 
-    private bool TryYield(CUnitPathFindingHandler requester, int blockedCell, int from, int to)
+    private bool TryYield(CUnitManager requester, int blockedCell, int from, int to)
     {
-        var blocker = _claims[blockedCell];
+        CUnitManager blocker = _claims[blockedCell];
 
-        if (blocker == null || !blocker.CanYieldTo(requester, blockedCell))
+        if (blocker == null || !blocker.Navigation.CanYieldTo(requester, blockedCell))
         {
             return false;
         }
@@ -435,7 +435,7 @@ internal sealed class CNavigationScheduler : IDisposable
             Vector2Int step = Coordinates(candidate) - Coordinates(blockedCell);
 
             if (Mathf.Abs(step.x) + Mathf.Abs(step.y) != 1 ||
-                StepUsesCell(from, to, candidate) || blocker.BlocksLeaderStep(blockedCell, candidate))
+                StepUsesCell(from, to, candidate) || blocker.Navigation.BlocksLeaderStep(blockedCell, candidate))
             {
                 continue;
             }
@@ -452,7 +452,7 @@ internal sealed class CNavigationScheduler : IDisposable
 
         if (best >= 0 && TryReserveStep(blocker, blockedCell, best))
         {
-            blocker.BeginYield(best);
+            blocker.Navigation.BeginYield(best);
             return true;
         }
 
@@ -460,7 +460,7 @@ internal sealed class CNavigationScheduler : IDisposable
     }
 
     // The destination stays claimed on arrival. On removal the caller releases it too.
-    public void LeaveSource(CUnitPathFindingHandler unit, int from, int to)
+    public void LeaveSource(CUnitManager unit, int from, int to)
     {
         Release(unit, from);
 
@@ -473,17 +473,17 @@ internal sealed class CNavigationScheduler : IDisposable
 
     }
 
-    public void Release(CUnitPathFindingHandler unit, int cell)
+    public void Release(CUnitManager unit, int cell)
     {
 
         if (cell >= 0 && _claims[cell] == unit)
         {
-            _sharedClaims.TryGetValue(cell, out var remaining);
+            _sharedClaims.TryGetValue(cell, out CUnitManager remaining);
             _claims[cell] = remaining;
             _sharedClaims.Remove(cell);
         }
 
-        else if (_sharedClaims.TryGetValue(cell, out var other) && other == unit)
+        else if (_sharedClaims.TryGetValue(cell, out CUnitManager other) && other == unit)
         {
             _sharedClaims.Remove(cell);
         }
@@ -495,7 +495,7 @@ internal sealed class CNavigationScheduler : IDisposable
     public void Tick()
     {
 
-        foreach (var slot in _slots)
+        foreach (CSlot slot in _slots)
         {
 
             if (!slot.Running || !slot.Handle.IsCompleted)
@@ -508,7 +508,7 @@ internal sealed class CNavigationScheduler : IDisposable
 
             if (Current(slot.Request))
             {
-                slot.Request.Unit.Accept(slot.Request, slot.Job);
+                slot.Request.Unit.Navigation.Accept(slot.Request, slot.Job);
             }
 
         }
@@ -521,7 +521,7 @@ internal sealed class CNavigationScheduler : IDisposable
                 continue;
             }
 
-            var request = _pending.Dequeue();
+            SNavigationRequest request = _pending.Dequeue();
 
             if (!Current(request))
             {
@@ -530,11 +530,11 @@ internal sealed class CNavigationScheduler : IDisposable
             }
 
             int start = request.Mode == ENavigationSearch.LeaderPath
-                ? request.Unit.PathStart : request.Unit.OccupiedCell;
+                ? request.Unit.Navigation.PathStart : request.Unit.Navigation.OccupiedCell;
 
             if (start < 0)
             {
-                request.Unit.Reject(request);
+                request.Unit.Navigation.Reject(request);
                 i--;
                 continue;
             }
@@ -544,7 +544,7 @@ internal sealed class CNavigationScheduler : IDisposable
                 _slots.Add(new CSlot(_map));
             }
 
-            var slot = _slots[i];
+            CSlot slot = _slots[i];
             slot.Request = request;
             slot.Job.Start = start;
             slot.Job.Goal = request.Mode == ENavigationSearch.FlowField ? start : request.Goal;
@@ -557,12 +557,13 @@ internal sealed class CNavigationScheduler : IDisposable
     }
 
     private static bool Current(SNavigationRequest request) =>
-        request.Unit != null && request.Unit.isActiveAndEnabled && request.Unit.IsCurrent(request);
+        request.Unit != null && request.Unit.isActiveAndEnabled && request.Unit.Navigation.isActiveAndEnabled &&
+        request.Unit.Navigation.IsCurrent(request);
 
     public void Dispose()
     {
 
-        foreach (var slot in _slots)
+        foreach (CSlot slot in _slots)
         {
             slot.Dispose();
         }

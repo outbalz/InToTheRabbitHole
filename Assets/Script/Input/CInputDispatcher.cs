@@ -63,9 +63,9 @@ public class CInputDispatcher : CSingletonDontDstroyAtLoad<CInputDispatcher>
         }
 
         _ownsActions = true;
-        var references = new HashSet<InputAction>();
+        HashSet<InputAction> references = new HashSet<InputAction>();
 
-        foreach (var data in _inputActions ?? new List<CInputActionData>())
+        foreach (CInputActionData data in _inputActions ?? new List<CInputActionData>())
         {
             InputAction source = data?.Reference != null ? data.Reference.action : null;
 
@@ -96,7 +96,7 @@ public class CInputDispatcher : CSingletonDontDstroyAtLoad<CInputDispatcher>
             return;
         }
 
-        foreach (var data in _actionMap.Values)
+        foreach (CInputActionData data in _actionMap.Values)
         {
             InputAction action = data.RuntimeAction;
             action.started += data.OnStarted;
@@ -110,7 +110,7 @@ public class CInputDispatcher : CSingletonDontDstroyAtLoad<CInputDispatcher>
     private void OnDisable()
     {
 
-        foreach (var data in _actionMap.Values)
+        foreach (CInputActionData data in _actionMap.Values)
         {
             InputAction action = data.RuntimeAction;
             action.started -= data.OnStarted;
@@ -124,7 +124,7 @@ public class CInputDispatcher : CSingletonDontDstroyAtLoad<CInputDispatcher>
     protected override void OnDestroy()
     {
 
-        foreach (var data in _actionMap.Values)
+        foreach (CInputActionData data in _actionMap.Values)
         {
             data.RuntimeAction.Dispose();
             data.RuntimeAction = null;
@@ -139,7 +139,7 @@ public class CInputDispatcher : CSingletonDontDstroyAtLoad<CInputDispatcher>
 
     public bool TryGetAction(string actionName, out InputAction action)
     {
-        TryGetActionData(actionName, out var data);
+        TryGetActionData(actionName, out CInputActionData data);
         action = data?.RuntimeAction;
         return action != null;
     }
@@ -147,7 +147,7 @@ public class CInputDispatcher : CSingletonDontDstroyAtLoad<CInputDispatcher>
     public void ToggleAction(string actionName, bool enable)
     {
 
-        if (!isActiveAndEnabled || !TryGetAction(actionName, out var action))
+        if (!isActiveAndEnabled || !TryGetAction(actionName, out InputAction action))
         {
             return;
         }

@@ -21,8 +21,8 @@ internal sealed class CNavigationMap : IDisposable
             regions[i] = grid[i % Width, i / Width] ? -2 : -1;
         }
 
-        var seeds = new List<int>();
-        var frontier = new Queue<int>();
+        List<int> seeds = new List<int>();
+        Queue<int> frontier = new Queue<int>();
 
         for (int seed = 0; seed < regions.Length; seed++)
         {
@@ -58,7 +58,7 @@ internal sealed class CNavigationMap : IDisposable
 
         }
 
-        var edges = new HashSet<int>[seeds.Count];
+        HashSet<int>[] edges = new HashSet<int>[seeds.Count];
 
         for (int i = 0; i < edges.Length; i++)
         {
@@ -87,8 +87,8 @@ internal sealed class CNavigationMap : IDisposable
 
         }
 
-        var starts = new int[edges.Length + 1];
-        var neighbors = new List<int>();
+        int[] starts = new int[edges.Length + 1];
+        List<int> neighbors = new List<int>();
 
         for (int i = 0; i < edges.Length; i++)
         {

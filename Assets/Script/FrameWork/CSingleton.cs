@@ -12,7 +12,7 @@ public abstract class CSingleton<T> : MonoBehaviour where T : MonoBehaviour
         {
             if (_instance == null)
             {
-                var go = new GameObject(typeof(T).ToString());
+                GameObject go = new GameObject(typeof(T).ToString());
                 _instance = go.AddComponent<T>();
                 Debug.Log($"[CSingleton] no {typeof(T).ToString()} instance was found, new instance was created.");
             }

@@ -49,6 +49,7 @@ MonoBehaviour:
   - rid: 4022787670745022589
   - rid: 4022787670745022590
   - rid: 4022787670745022591
+  - rid: 4022787675443691667
   references:
     version: 2
     RefIds:
@@ -72,3 +73,8 @@ MonoBehaviour:
       data:
         _reference: {fileID: -6359461089060942872, guid: 052faaac586de48259a63d0c4782560b, type: 3}
         _actionName: MouseScroll
+    - rid: 4022787675443691667
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: 5347910105818514521, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: WheelClick

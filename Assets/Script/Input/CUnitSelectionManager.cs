@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
@@ -12,13 +13,30 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
     [SerializeField] private Canvas _overlay;
     [SerializeField] private RectTransform _selectionBox;
 
-    private readonly List<CUnitPathFindingHandler> _selection = new List<CUnitPathFindingHandler>();
+    private readonly List<CUnitManager> _selection = new List<CUnitManager>();
+    private InputAction _mouseClick;
+    private InputAction _mousePosition;
+    private InputAction _mouseRightClick;
     private Vector2 _dragStart;
     private bool _trackingPointer;
     private bool _dragging;
 
-    public IReadOnlyList<CUnitPathFindingHandler> SelectedUnits => _selection;
+    public IReadOnlyList<CUnitManager> SelectedUnits => _selection;
     public event Action SelectionChanged;
+
+    private void Start()
+    {
+
+        if (!CInputDispatcher.HasInstance)
+        {
+            return;
+        }
+
+        CInputDispatcher input = CInputDispatcher.Instance;
+        input.TryGetAction("MouseClick", out _mouseClick);
+        input.TryGetAction("MousePosition", out _mousePosition);
+        input.TryGetAction("MouseRightClick", out _mouseRightClick);
+    }
 
     private void LateUpdate()
     {
@@ -30,24 +48,16 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
         Camera camera = _selectionCamera != null ? _selectionCamera : Camera.main;
 
-        if (!Application.isFocused || camera == null || !CInputDispatcher.HasInstance)
+        if (!Application.isFocused || camera == null ||
+            _mouseClick == null || !_mouseClick.enabled || _mousePosition == null || !_mousePosition.enabled)
         {
             CancelDrag();
             return;
         }
 
-        var input = CInputDispatcher.Instance;
+        Vector2 pointer = _mousePosition.ReadValue<Vector2>();
 
-        if (!input.TryGetAction("MouseClick", out var click) || !click.enabled ||
-            !input.TryGetAction("MousePosition", out var position) || !position.enabled)
-        {
-            CancelDrag();
-            return;
-        }
-
-        Vector2 pointer = position.ReadValue<Vector2>();
-
-        if (click.WasPressedThisFrame())
+        if (_mouseClick.WasPressedThisFrame())
         {
             CancelDrag();
             _trackingPointer = camera.pixelRect.Contains(pointer) && !PointerOverUI();
@@ -61,7 +71,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
                 Mathf.Min(_dragStart.x, pointer.x), Mathf.Min(_dragStart.y, pointer.y),
                 Mathf.Max(_dragStart.x, pointer.x), Mathf.Max(_dragStart.y, pointer.y));
 
-            if (click.WasReleasedThisFrame())
+            if (_mouseClick.WasReleasedThisFrame())
             {
 
                 if (_dragging || !PointerOverUI())
@@ -80,7 +90,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         }
 
         if (!_trackingPointer && camera.pixelRect.Contains(pointer) && !PointerOverUI() &&
-            input.TryGetAction("MouseRightClick", out var command) && command.enabled && command.WasPressedThisFrame())
+            _mouseRightClick != null && _mouseRightClick.enabled && _mouseRightClick.WasPressedThisFrame())
         {
             MoveSelection(camera.ScreenPointToRay(pointer));
         }
@@ -97,7 +107,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         if (_dragging)
         {
 
-            foreach (var unit in FindObjectsByType<CUnitPathFindingHandler>(FindObjectsSortMode.None))
+            foreach (CUnitManager unit in FindObjectsByType<CUnitManager>(FindObjectsSortMode.None))
             {
                 Vector3 screen = camera.WorldToScreenPoint(unit.transform.position);
 
@@ -111,10 +121,10 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
         }
 
-        else if (Physics.Raycast(camera.ScreenPointToRay(pointer), out var hit, camera.farClipPlane,
+        else if (Physics.Raycast(camera.ScreenPointToRay(pointer), out RaycastHit hit, camera.farClipPlane,
             _selectionMask, QueryTriggerInteraction.Collide))
         {
-            var unit = hit.collider.GetComponentInParent<CUnitPathFindingHandler>();
+            CUnitManager unit = hit.collider.GetComponentInParent<CUnitManager>();
 
             if (unit != null && unit.CanBeSelected)
             {
@@ -134,14 +144,14 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             return;
         }
 
-        var grid = CPathableGridHandler.Grid;
+        CGrid<bool> grid = CPathableGridHandler.Grid;
 
         if (grid == null)
         {
             return;
         }
 
-        var plane = new Plane(Vector3.up, grid.OriginPosition);
+        Plane plane = new Plane(Vector3.up, grid.OriginPosition);
 
         if (!plane.Raycast(ray, out float distance))
         {
@@ -168,7 +178,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         }
 
         // Give each selected leader a different walkable goal near the click.
-        var goals = new List<Vector3>();
+        List<Vector3> goals = new List<Vector3>();
 
         for (int y = 0; y < grid.Height; y++)
         {
@@ -186,15 +196,15 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         }
 
         goals.Sort((a, b) => (a - destination).sqrMagnitude.CompareTo((b - destination).sqrMagnitude));
-        var assigned = new HashSet<CUnitPathFindingHandler>();
+        HashSet<CUnitManager> assigned = new HashSet<CUnitManager>();
 
         for (int i = 0; i < goals.Count && i < _selection.Count; i++)
         {
             Vector3 goal = goals[i];
-            CUnitPathFindingHandler nearest = null;
+            CUnitManager nearest = null;
             float bestDistance = float.PositiveInfinity;
 
-            foreach (var unit in _selection)
+            foreach (CUnitManager unit in _selection)
             {
                 float squaredDistance = (unit.transform.position - goal).sqrMagnitude;
 
@@ -217,21 +227,21 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
         if (_selectionBox == null)
         {
-            var canvasObject = new GameObject("Unit Selection Overlay", typeof(RectTransform), typeof(Canvas));
+            GameObject canvasObject = new GameObject("Unit Selection Overlay", typeof(RectTransform), typeof(Canvas));
             UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(canvasObject, gameObject.scene);
             _overlay = canvasObject.GetComponent<Canvas>();
             _overlay.renderMode = RenderMode.ScreenSpaceOverlay;
             _overlay.sortingOrder = 100;
 
-            var boxObject = new GameObject("Selection Box", typeof(RectTransform), typeof(Image), typeof(Outline));
+            GameObject boxObject = new GameObject("Selection Box", typeof(RectTransform), typeof(Image), typeof(Outline));
             _selectionBox = boxObject.GetComponent<RectTransform>();
             _selectionBox.SetParent(_overlay.transform, false);
             _selectionBox.anchorMin = _selectionBox.anchorMax = _selectionBox.pivot = Vector2.zero;
 
-            var image = boxObject.GetComponent<Image>();
+            Image image = boxObject.GetComponent<Image>();
             image.color = new Color(0.25f, 0.8f, 1f, 0.18f);
             image.raycastTarget = false;
-            var outline = boxObject.GetComponent<Outline>();
+            Outline outline = boxObject.GetComponent<Outline>();
             outline.effectColor = new Color(0.25f, 0.8f, 1f, 0.95f);
         }
 

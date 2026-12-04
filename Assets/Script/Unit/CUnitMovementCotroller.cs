@@ -65,5 +65,13 @@ public class CUnitMovementCotroller : MonoBehaviour
         _isMoving = true;
     }
 
+    internal void InitializeSpawn(float moveSpeed, float rotationSpeed)
+    {
+        StopMoving();
+        _targetPos = transform.position;
+        _moveSpeed = Mathf.Max(0.01f, moveSpeed);
+        _rotationSpeed = Mathf.Max(0f, rotationSpeed);
+    }
+
     public void StopMoving() => _isMoving = false;
 }

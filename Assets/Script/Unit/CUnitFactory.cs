@@ -1,0 +1,82 @@
+﻿using UnityEngine;
+
+[DisallowMultipleComponent]
+[RequireComponent(typeof(CUnitObjectPool))]
+public class CUnitFactory : CMultiObjectPoolFactory<CUnitFactory, CUnitObjectPool, CUnitManager, SOUnitDefinition>
+{
+    protected override void PoolCheck()
+    {
+
+        if (_pool == null)
+        {
+            _pool = GetComponent<CUnitObjectPool>();
+        }
+
+        base.PoolCheck();
+    }
+
+    public CUnitManager Spawn(SOUnitDefinition definition, Vector3 position,
+        Quaternion rotation, CUnitManager leader = null, Transform parent = null)
+    {
+
+        if (!isActiveAndEnabled || _pool == null || definition == null || definition.Prefab == null ||
+            !CPathableGridHandler.HasInstance || CPathableGridHandler.Instance.Navigation == null)
+        {
+            return null;
+        }
+
+        if (definition.Role == EUnitNavigationRole.Support &&
+            (leader == null || !leader.CanBeSelected || !leader.IsRegistered))
+        {
+            Debug.LogWarning("Spawning a support requires an active leader registered on the grid.", this);
+            return null;
+        }
+
+        Transform spawnParent = parent != null ? parent : transform;
+
+        if (!spawnParent.gameObject.activeInHierarchy)
+        {
+            return null;
+        }
+
+        CUnitManager unit = _pool.GetFromPool(definition);
+
+        if (unit == null)
+        {
+            return null;
+        }
+
+        unit.transform.SetParent(spawnParent, false);
+        unit.transform.SetPositionAndRotation(position, rotation);
+
+        if (unit.InitializeSpawn(definition, leader))
+        {
+            unit.gameObject.SetActive(true);
+
+            if (unit.isActiveAndEnabled && unit.IsRegistered)
+            {
+                return unit;
+            }
+
+        }
+
+        _pool.TryReturnToPool(unit);
+        return null;
+    }
+
+    public bool Despawn(CUnitManager unit) => _pool != null && _pool.TryReturnToPool(unit);
+
+    public override CUnitManager Creat()
+    {
+        Debug.LogWarning("A unit definition is required.", this);
+        return null;
+    }
+
+    public override CUnitManager Creat(Transform tr) => Creat();
+
+    public override CUnitManager Creat(SOUnitDefinition so) =>
+        Spawn(so, transform.position, transform.rotation);
+
+    public override CUnitManager Creat(SOUnitDefinition so, Transform tr) =>
+        tr != null ? Spawn(so, tr.position, tr.rotation, parent: tr) : Creat(so);
+}

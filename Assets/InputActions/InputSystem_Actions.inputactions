@@ -1010,6 +1010,16 @@
                     "interactions": "",
                     "initialStateCheck": true,
                     "priority": 0
+                },
+                {
+                    "name": "WheelClick",
+                    "type": "Button",
+                    "id": "5c0f1c95-46a6-4eea-b417-7cf3c10782b8",
+                    "expectedControlType": "",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": false,
+                    "priority": 0
                 }
             ],
             "bindings": [
@@ -1078,6 +1088,17 @@
                     "action": "MouseScroll",
                     "isComposite": false,
                     "isPartOfComposite": true
+                },
+                {
+                    "name": "",
+                    "id": "eab3459b-90d7-4d68-94f4-e3209a52cf82",
+                    "path": "<Mouse>/middleButton",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "WheelClick",
+                    "isComposite": false,
+                    "isPartOfComposite": false
                 }
             ]
         }

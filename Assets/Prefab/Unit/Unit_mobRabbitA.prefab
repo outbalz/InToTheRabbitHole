@@ -3266,6 +3266,7 @@ GameObject:
   - component: {fileID: 5843609817341215235}
   - component: {fileID: 797134409748865171}
   - component: {fileID: 729464114912143190}
+  - component: {fileID: 4803900789812334002}
   m_Layer: 6
   m_Name: Unit_mobRabbitA
   m_TagString: Untagged
@@ -3363,10 +3364,23 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 196250ad8c2605d40816ca09ff3d20a7, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CUnitPathFindingHandler
-  _unitMovementController: {fileID: 797134409748865171}
+  _targetTransform: {fileID: 0}
+--- !u!114 &4803900789812334002
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4116143186327146792}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3aab82312b914efbafd2f998e20430ce, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CUnitManager
+  _movement: {fileID: 797134409748865171}
+  _navigation: {fileID: 729464114912143190}
   _role: 0
   _leader: {fileID: 0}
-  _targetTransform: {fileID: 0}
   _pushPriority: 10
   _teamId: 0
 --- !u!1 &4156404047758115458

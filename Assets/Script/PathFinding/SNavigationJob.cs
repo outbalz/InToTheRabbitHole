@@ -193,7 +193,7 @@ internal struct SNavigationJob : IJob
     private void Place(int id, int slot)
     {
         Heap[slot] = id;
-        var node = Nodes[id];
+        SSearchNode node = Nodes[id];
         node.HeapIndex = slot;
         Nodes[id] = node;
     }
