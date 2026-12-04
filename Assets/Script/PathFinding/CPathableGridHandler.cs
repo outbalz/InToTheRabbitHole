@@ -8,6 +8,7 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
     [SerializeField] private int _gridWidth = 10;
     [SerializeField] private int _gridHeight = 10;
     [SerializeField] private bool _drawDebug = true;
+    [SerializeField, Min(0.1f)] private float _cellSize = 1f;
     [SerializeField, Min(1)] private int _clusterSize = 8;
     [SerializeField, Min(1)] private int _maxConcurrentJobs = 4;
     internal CNavigationScheduler Navigation { get; private set; }
@@ -30,7 +31,7 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
             return;
         }
 
-        _grid = new CGrid<bool>(_gridWidth, _gridHeight, 1f, transform.position, _drawDebug);
+        _grid = new CGrid<bool>(_gridWidth, _gridHeight, _cellSize, transform.position, _drawDebug);
 
         for (int i = 0; i < _grid.Width; i++)
         {

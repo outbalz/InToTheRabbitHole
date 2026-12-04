@@ -39,6 +39,11 @@ internal struct SNavigationJob : IJob
             return;
         }
 
+        if (TryDirectPath())
+        {
+            return;
+        }
+
         int source = Regions[Start];
         int destination = Regions[Goal];
         Relax(source, -1, 0, 0, Stamp);
@@ -71,6 +76,41 @@ internal struct SNavigationJob : IJob
 
         }
 
+    }
+
+    private bool TryDirectPath()
+    {
+        int x = Start % Width;
+        int y = Start / Width;
+        int dx = Goal % Width - x;
+        int dy = Goal / Width - y;
+        int steps = math.max(math.abs(dx), math.abs(dy));
+        int previous = Start;
+
+        for (int i = 1; i <= steps; i++)
+        {
+            int nextX = x + (int)math.round(dx * (i / (float)steps));
+            int nextY = y + (int)math.round(dy * (i / (float)steps));
+            int cell = nextX + nextY * Width;
+
+            if (Regions[cell] < 0)
+            {
+                return false;
+            }
+
+            Heap[i - 1] = cell;
+        }
+
+        Nodes[Start] = new SSearchNode { Stamp = -Stamp, Parent = -1 };
+
+        for (int i = 0; i < steps; i++)
+        {
+            int cell = Heap[i];
+            Nodes[cell] = new SSearchNode { Stamp = -Stamp, Parent = previous };
+            previous = cell;
+        }
+
+        return true;
     }
 
     private void SearchCells(int seed, bool flow)

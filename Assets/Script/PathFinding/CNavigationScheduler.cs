@@ -58,6 +58,11 @@ internal sealed class CNavigationScheduler : IDisposable
     private readonly int _maxJobs;
     // Main-thread claims cover standing units and the cells swept by active steps.
     private readonly CUnitPathFindingHandler[] _claims;
+    // A leader may enter a cell still held by its own support. Keep both owners
+    // until their respective steps finish, including diagonal side cells.
+    private readonly Dictionary<int, CUnitPathFindingHandler> _sharedClaims = new Dictionary<int, CUnitPathFindingHandler>();
+    private readonly Queue<int> _localFrontier = new Queue<int>();
+    private readonly Dictionary<int, int> _localFirstSteps = new Dictionary<int, int>();
 
     public CNavigationScheduler(CGrid<bool> grid, int clusterSize, int maxJobs)
     {
@@ -81,6 +86,124 @@ internal sealed class CNavigationScheduler : IDisposable
     }
 
     public Vector3 Position(int cell) => _grid.GetWorldPosition(cell % _map.Width, cell / _map.Width);
+    public float CellSize => _grid.CellSize;
+
+    public Vector2Int Coordinates(int cell) => new Vector2Int(cell % _grid.Width, cell / _grid.Width);
+
+    public int WalkableCell(Vector2Int point)
+    {
+
+        if (point.x < 0 || point.x >= _grid.Width || point.y < 0 || point.y >= _grid.Height)
+        {
+            return -1;
+        }
+
+        int cell = point.x + point.y * _grid.Width;
+        return _map.Regions[cell] >= 0 ? cell : -1;
+    }
+
+    public bool StepUsesCell(int from, int to, int cell)
+    {
+
+        if (from < 0 || to < 0 || cell < 0)
+        {
+            return false;
+        }
+
+        Vector2Int delta = Coordinates(to) - Coordinates(from);
+        return cell == from || cell == to ||
+            (delta.x != 0 && delta.y != 0 && (cell == from + delta.x || cell == to - delta.x));
+    }
+
+    public bool OverlapsStep(int from, int to, int otherFrom, int otherTo)
+    {
+        Vector2Int delta = Coordinates(to) - Coordinates(from);
+        return StepUsesCell(otherFrom, otherTo, to) ||
+            (delta.x != 0 && delta.y != 0 &&
+            (StepUsesCell(otherFrom, otherTo, from + delta.x) || StepUsesCell(otherFrom, otherTo, to - delta.x)));
+    }
+
+    public int LocalStep(CUnitPathFindingHandler unit, int from, int goal)
+    {
+        _localFrontier.Clear();
+        _localFirstSteps.Clear();
+        _localFrontier.Enqueue(from);
+        _localFirstSteps.Add(from, -1);
+        Vector2Int origin = Coordinates(from);
+        Vector2Int target = Coordinates(goal);
+        Vector2Int delta = target - origin;
+        int steps = Mathf.Max(Mathf.Abs(delta.x), Mathf.Abs(delta.y));
+        int previous = from;
+        int directStep = -1;
+
+        for (int i = 1; i <= Mathf.Min(steps, 5); i++)
+        {
+            Vector2Int point = origin + Vector2Int.RoundToInt((Vector2)delta * (i / (float)steps));
+            int next = WalkableCell(point);
+
+            if (next < 0 || !CanEnterStep(unit, previous, next) || unit.BlocksLeaderStep(previous, next))
+            {
+                break;
+            }
+
+            if (i == 1)
+            {
+                directStep = next;
+            }
+
+            if (i == steps || i == 5)
+            {
+                return directStep;
+            }
+
+            previous = next;
+        }
+
+        int best = from;
+        int bestDistance = (target - origin).sqrMagnitude;
+
+        while (_localFrontier.Count > 0)
+        {
+            int cell = _localFrontier.Dequeue();
+
+            if (cell == goal)
+            {
+                return _localFirstSteps[cell];
+            }
+
+            int distance = (target - Coordinates(cell)).sqrMagnitude;
+
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = cell;
+            }
+
+            for (int direction = 0; direction < 8; direction++)
+            {
+                int next = CGridSteps.Neighbor(cell, direction, _grid.Width, _grid.Height);
+
+                if (next < 0 || _localFirstSteps.ContainsKey(next))
+                {
+                    continue;
+                }
+
+                Vector2Int offset = Coordinates(next) - origin;
+
+                if (Mathf.Max(Mathf.Abs(offset.x), Mathf.Abs(offset.y)) > 5 ||
+                    !CanEnterStep(unit, cell, next) || unit.BlocksLeaderStep(cell, next))
+                {
+                    continue;
+                }
+
+                _localFirstSteps.Add(next, cell == from ? next : _localFirstSteps[cell]);
+                _localFrontier.Enqueue(next);
+            }
+
+        }
+
+        return _localFirstSteps[best];
+    }
 
     public int Register(CUnitPathFindingHandler unit)
     {
@@ -123,79 +246,201 @@ internal sealed class CNavigationScheduler : IDisposable
         return best;
     }
 
-    public bool TryReserveStep(CUnitPathFindingHandler unit, int from, int to)
+    private bool CanClaim(CUnitPathFindingHandler unit, int cell)
+    {
+        var occupant = _claims[cell];
+        return occupant == null || (occupant.IsSupportOf(unit) && !_sharedClaims.ContainsKey(cell));
+    }
+
+    private void Claim(CUnitPathFindingHandler unit, int cell)
+    {
+
+        if (_claims[cell] == null)
+        {
+            _claims[cell] = unit;
+        }
+
+        else
+        {
+            _sharedClaims.Add(cell, unit);
+        }
+
+    }
+
+    private bool CanEnterStep(CUnitPathFindingHandler unit, int from, int to)
     {
         int dx = to % _grid.Width - from % _grid.Width;
         int dy = to / _grid.Width - from / _grid.Width;
 
-        if (_claims[from] != unit || _claims[to] != null || Mathf.Abs(dx) > 1 || Mathf.Abs(dy) > 1)
+        if (_map.Regions[to] < 0 || !CanClaim(unit, to) || Mathf.Abs(dx) > 1 || Mathf.Abs(dy) > 1)
         {
             return false;
         }
 
-        if (dx != 0 && dy != 0)
+        return dx == 0 || dy == 0 || (CanClaim(unit, from + dx) && CanClaim(unit, to - dx));
+    }
+
+    public bool TryReserveStep(CUnitPathFindingHandler unit, int from, int to)
+    {
+
+        bool ownsSource = _claims[from] == unit || (_sharedClaims.TryGetValue(from, out var other) && other == unit);
+
+        if (!ownsSource || !CanEnterStep(unit, from, to) || unit.BlocksLeaderStep(from, to))
         {
-            int sideX = from + dx;
-            int sideY = to - dx;
-
-            if (_claims[sideX] != null || _claims[sideY] != null)
-            {
-                return false;
-            }
-
-            _claims[sideX] = unit;
-            _claims[sideY] = unit;
+            return false;
         }
 
-        _claims[to] = unit;
+        Vector2Int delta = Coordinates(to) - Coordinates(from);
+
+        if (delta.x != 0 && delta.y != 0)
+        {
+            Claim(unit, from + delta.x);
+            Claim(unit, to - delta.x);
+        }
+
+        Claim(unit, to);
         return true;
+    }
+
+    public bool TryReserveStraight(CUnitPathFindingHandler unit, int from, int to, float radius,
+        List<int> swept)
+    {
+        Vector3 start = Position(from);
+        Vector3 end = Position(to);
+        float padding = radius + _grid.CellSize * 0.0001f;
+        _grid.GetXY(Vector3.Min(start, end) - Vector3.one * padding, out int minX, out int minY);
+        _grid.GetXY(Vector3.Max(start, end) + Vector3.one * padding, out int maxX, out int maxY);
+
+        for (int y = minY; y <= maxY; y++)
+        {
+
+            for (int x = minX; x <= maxX; x++)
+            {
+                Vector3 center = _grid.GetWorldPosition(x, y);
+
+                if (!IntersectsCell(start, end, center, radius))
+                {
+                    continue;
+                }
+
+                int cell = WalkableCell(new Vector2Int(x, y));
+
+                if (cell < 0 || (cell != from && !CanClaim(unit, cell)))
+                {
+                    swept.Clear();
+                    return false;
+                }
+
+                swept.Add(cell);
+            }
+
+        }
+
+        foreach (int cell in swept)
+        {
+
+            if (cell != from)
+            {
+                Claim(unit, cell);
+            }
+
+        }
+
+        return true;
+    }
+
+    public void AdvanceStraight(CUnitPathFindingHandler unit, Vector3 position, int occupied, int end,
+        float radius, List<int> swept)
+    {
+        Vector3 destination = Position(end);
+
+        for (int i = swept.Count - 1; i >= 0; i--)
+        {
+            int cell = swept[i];
+
+            if (cell == occupied || IntersectsCell(position, destination, Position(cell), radius))
+            {
+                continue;
+            }
+
+            Release(unit, cell);
+            swept[i] = swept[swept.Count - 1];
+            swept.RemoveAt(swept.Count - 1);
+        }
+
+    }
+
+    private bool IntersectsCell(Vector3 start, Vector3 end, Vector3 center, float radius)
+    {
+        float extent = _grid.CellSize * 0.5f + radius;
+        float enter = 0f;
+        float exit = 1f;
+        return ClipAxis(start.x - center.x, end.x - start.x, extent, ref enter, ref exit) &&
+            ClipAxis(start.z - center.z, end.z - start.z, extent, ref enter, ref exit);
+    }
+
+    private static bool ClipAxis(float start, float delta, float extent, ref float enter, ref float exit)
+    {
+
+        if (Mathf.Approximately(delta, 0f))
+        {
+            return Mathf.Abs(start) <= extent;
+        }
+
+        float near = (-extent - start) / delta;
+        float far = (extent - start) / delta;
+        enter = Mathf.Max(enter, Mathf.Min(near, far));
+        exit = Mathf.Min(exit, Mathf.Max(near, far));
+        return enter <= exit;
     }
 
     public void TryClearDestination(CUnitPathFindingHandler requester, int from, int to)
     {
-        var blocker = _claims[to];
+        Vector2Int delta = Coordinates(to) - Coordinates(from);
 
-        if (blocker == null || !blocker.CanYieldTo(requester, to))
+        if (Mathf.Abs(delta.x) > 1 || Mathf.Abs(delta.y) > 1 || TryYield(requester, to, from, to))
         {
             return;
         }
 
-        int width = _grid.Width;
-        int dx = to % width - from % width;
-        int dy = to / width - from / width;
-
-        if (Mathf.Abs(dx) > 1 || Mathf.Abs(dy) > 1)
+        if (delta.x != 0 && delta.y != 0 && !TryYield(requester, from + delta.x, from, to))
         {
-            return;
+            TryYield(requester, to - delta.x, from, to);
         }
 
+    }
+
+    private bool TryYield(CUnitPathFindingHandler requester, int blockedCell, int from, int to)
+    {
+        var blocker = _claims[blockedCell];
+
+        if (blocker == null || !blocker.CanYieldTo(requester, blockedCell))
+        {
+            return false;
+        }
+
+        Vector2Int delta = Coordinates(to) - Coordinates(from);
         int best = -1;
         int bestScore = int.MaxValue;
 
         for (int direction = 0; direction < 8; direction++)
         {
-            int candidate = CGridSteps.Neighbor(to, direction, width, _grid.Height);
+            int candidate = CGridSteps.Neighbor(blockedCell, direction, _grid.Width, _grid.Height);
 
             if (candidate < 0 || _claims[candidate] != null || _map.Regions[candidate] < 0)
             {
                 continue;
             }
 
-            int stepX = candidate % width - to % width;
-            int stepY = candidate / width - to / width;
+            Vector2Int step = Coordinates(candidate) - Coordinates(blockedCell);
 
-            if (Mathf.Abs(stepX) + Mathf.Abs(stepY) != 1)
+            if (Mathf.Abs(step.x) + Mathf.Abs(step.y) != 1 ||
+                StepUsesCell(from, to, candidate) || blocker.BlocksLeaderStep(blockedCell, candidate))
             {
                 continue;
             }
 
-            // Keep the two cells swept by the requester's diagonal step free.
-            if (dx != 0 && dy != 0 && (candidate == from + dx || candidate == to - dx))
-            {
-                continue;
-            }
-
-            int score = Mathf.Abs(stepX * dx + stepY * dy);
+            int score = Mathf.Abs(step.x * delta.x + step.y * delta.y);
 
             if (score < bestScore)
             {
@@ -205,11 +450,13 @@ internal sealed class CNavigationScheduler : IDisposable
 
         }
 
-        if (best >= 0 && TryReserveStep(blocker, to, best))
+        if (best >= 0 && TryReserveStep(blocker, blockedCell, best))
         {
             blocker.BeginYield(best);
+            return true;
         }
 
+        return false;
     }
 
     // The destination stays claimed on arrival. On removal the caller releases it too.
@@ -231,7 +478,14 @@ internal sealed class CNavigationScheduler : IDisposable
 
         if (cell >= 0 && _claims[cell] == unit)
         {
-            _claims[cell] = null;
+            _sharedClaims.TryGetValue(cell, out var remaining);
+            _claims[cell] = remaining;
+            _sharedClaims.Remove(cell);
+        }
+
+        else if (_sharedClaims.TryGetValue(cell, out var other) && other == unit)
+        {
+            _sharedClaims.Remove(cell);
         }
 
     }
@@ -276,7 +530,7 @@ internal sealed class CNavigationScheduler : IDisposable
             }
 
             int start = request.Mode == ENavigationSearch.LeaderPath
-                ? request.Unit.PathStart : Cell(request.Unit.transform.position);
+                ? request.Unit.PathStart : request.Unit.OccupiedCell;
 
             if (start < 0)
             {

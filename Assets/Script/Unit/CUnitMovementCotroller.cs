@@ -14,6 +14,7 @@ public class CUnitMovementCotroller : MonoBehaviour
 
     #region property
     public System.Action OnReachTargetPos;
+    internal event System.Action OnPositionChanged;
     #endregion
 
     public void Update()
@@ -29,6 +30,7 @@ public class CUnitMovementCotroller : MonoBehaviour
     private void OnDestroy()
     {
         OnReachTargetPos = null;
+        OnPositionChanged = null;
     }
 
     private void MoveToTarget()
@@ -44,6 +46,7 @@ public class CUnitMovementCotroller : MonoBehaviour
         {
             transform.position = _targetPos;
             _isMoving = false;
+            OnPositionChanged?.Invoke();
             OnReachTargetPos?.Invoke();
         }
 
@@ -51,6 +54,7 @@ public class CUnitMovementCotroller : MonoBehaviour
         {
             transform.position += moveDirection * moveVector;
             transform.rotation = Quaternion.RotateTowards(transform.rotation, quaternion, _rotationSpeed * Time.deltaTime);
+            OnPositionChanged?.Invoke();
         }
 
     }
