@@ -187,7 +187,7 @@ public static class COuterMapBuilder
         int kind = rng.Next(5);
         string path = kind switch
         {
-            0 => MegaKit + "CommonTree_2.fbx",
+            0 => MegaKit + "CommonTree_2_LOD0.fbx",
             1 => MegaKit + "TwistedTree_2.fbx",
             2 => MegaKit + "CommonTree_4.fbx",
             3 => MegaKit + "TwistedTree_3.fbx",

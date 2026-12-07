@@ -13,6 +13,7 @@ public static class COuterTerrainRefinement
     private const string Chromisu = "Assets/Model/Extra/Handpainted_Grass_and_Ground_Textures/Demo/terrain_layers/";
     private const string MegaKit = "Assets/Model/Extra/Stylized Nature MegaKit/FBX (Unity)/";
     private const string TerrainName = "Handpainted Terrain";
+    private const string TreeLodPrefab = Folder + "CommonTree_2_LOD.prefab";
     private const float Size = 384;
     private const float Half = Size / 2;
     private const float LegacyExteriorScale = 1.5f;
@@ -362,13 +363,93 @@ public static class COuterTerrainRefinement
         return true;
     }
 
+    private static GameObject GetTreeLodPrefab()
+    {
+        GameObject existing = AssetDatabase.LoadAssetAtPath<GameObject>(TreeLodPrefab);
+
+        if (existing)
+        {
+            return existing;
+        }
+
+        GameObject root = new GameObject("CommonTree_2_LOD");
+
+        try
+        {
+            float[] screenHeights = { .08f, .035f, .003f };
+            LOD[] levels = new LOD[screenHeights.Length];
+            GameObject original = Require<GameObject>(MegaKit + "CommonTree_2_LOD0.fbx");
+            Material[] materials = original.GetComponentInChildren<MeshRenderer>().sharedMaterials;
+
+            for (int index = 0; index < levels.Length; index++)
+            {
+                string name = "CommonTree_2_LOD" + index;
+                GameObject model = Require<GameObject>(MegaKit + name + ".fbx");
+                MeshFilter source = model.GetComponentInChildren<MeshFilter>();
+                GameObject child = new GameObject(name);
+                child.transform.SetParent(root.transform, false);
+                child.transform.SetLocalPositionAndRotation(source.transform.position, source.transform.rotation);
+                child.transform.localScale = source.transform.lossyScale;
+                child.AddComponent<MeshFilter>().sharedMesh = source.sharedMesh;
+                MeshRenderer renderer = child.AddComponent<MeshRenderer>();
+                renderer.sharedMaterials = materials;
+                levels[index] = new LOD(screenHeights[index], new Renderer[] { renderer });
+            }
+
+            LODGroup group = root.AddComponent<LODGroup>();
+            group.SetLODs(levels);
+            group.RecalculateBounds();
+            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, TreeLodPrefab);
+
+            if (!prefab)
+            {
+                throw new IOException(TreeLodPrefab);
+            }
+
+            return prefab;
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(root);
+        }
+    }
+
+    public static string UpdateTreeLod()
+    {
+        GameObject lodPrefab = GetTreeLodPrefab();
+        GameObject original = Require<GameObject>(MegaKit + "CommonTree_2_LOD0.fbx");
+        int count = 0;
+
+        foreach (string scene in Scenes)
+        {
+            TerrainData data = Require<TerrainData>(Folder + scene + "_Terrain.asset");
+            TreePrototype[] prototypes = data.treePrototypes;
+            TreePrototype prototype = prototypes.Single(item => item.prefab == original || item.prefab == lodPrefab);
+
+            if (prototype.prefab == original)
+            {
+                TreeInstance[] instances = data.treeInstances;
+                data.SetTreeInstances(Array.Empty<TreeInstance>(), false);
+                prototype.prefab = lodPrefab;
+                data.treePrototypes = prototypes;
+                data.SetTreeInstances(instances, false);
+                EditorUtility.SetDirty(data);
+                count++;
+            }
+        }
+
+        AssetDatabase.SaveAssets();
+        return $"Updated {count} terrain tree prototypes.";
+    }
+
     private static void PlantForest(TerrainData data, SRoute[] roads, List<Vector2> crowns, Bounds[] landmarks, int variant)
     {
         string[] names = {
-            "CommonTree_2", "TwistedTree_2", "CommonTree_4", "TwistedTree_3", "CommonTree_5",
+            "TwistedTree_2", "CommonTree_4", "TwistedTree_3", "CommonTree_5",
             "Bush_Common", "Rock_Medium_2"
         };
-        GameObject[] models = names.Select(name => Require<GameObject>(MegaKit + name + ".fbx")).ToArray();
+        GameObject[] models = new[] { GetTreeLodPrefab() }
+            .Concat(names.Select(name => Require<GameObject>(MegaKit + name + ".fbx"))).ToArray();
 
         if (!data.treePrototypes.Select(prototype => prototype.prefab).SequenceEqual(models))
         {
@@ -416,7 +497,7 @@ public static class COuterTerrainRefinement
 
                 bool isTree = roll < treeChance;
                 int kind = isTree ? random.Next(TreeKinds) :
-                    (random.NextDouble() < .68 ? TreeKinds : names.Length - 1);
+                    (random.NextDouble() < .68 ? TreeKinds : models.Length - 1);
                 float variation = (float)random.NextDouble();
                 float height = isTree ? Mathf.Lerp(1.98f, 3.35f, variation) : Mathf.Lerp(.24f, .63f, variation);
                 float width = isTree ? height * Mathf.Lerp(.67f, .81f, perimeter) : height * 1.55f;
