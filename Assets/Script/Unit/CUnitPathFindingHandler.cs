@@ -1,7 +1,7 @@
 ﻿using System.Collections.Generic;
 using UnityEngine;
 
-public enum EUnitNavigationRole { Leader, Support }
+public enum EUnitNavigationRole { Leader, Support, Enemy }
 
 public class CUnitPathFindingHandler : MonoBehaviour
 {
@@ -216,6 +216,11 @@ public class CUnitPathFindingHandler : MonoBehaviour
         if (_unit.Role == EUnitNavigationRole.Leader)
         {
             AdvanceLeader();
+            return;
+        }
+
+        if (_unit.Role != EUnitNavigationRole.Support)
+        {
             return;
         }
 
