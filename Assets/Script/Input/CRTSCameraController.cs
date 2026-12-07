@@ -17,7 +17,19 @@ public class CRTSCameraController : MonoBehaviour
 
     private void Awake()
     {
-        _camera = GetComponent<Camera>();
+        _camera = Camera.main;
+
+        if(_camera == null)
+        {
+            _camera = GetComponent<Camera>();
+        }
+
+        if(_camera == null)
+        {
+            Debug.LogError("No main camera found. Assign a camera with the 'MainCamera' tag.", this);
+            enabled = false;
+            return;
+        }
     }
 
     private void Start()

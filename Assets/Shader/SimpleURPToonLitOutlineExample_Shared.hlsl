@@ -21,6 +21,10 @@
 // lighting and shadow functions
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
+#ifdef LOD_FADE_CROSSFADE
+#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/LODCrossFade.hlsl"
+#endif
+
 // Material shader variables are not defined in SRP or URP shader library.
 // This means _BaseColor, _BaseMap, _BaseMap_ST, and all variables in the Properties section of a shader
 // must be defined by the shader itself. If you define all those properties in CBUFFER named
@@ -309,9 +313,22 @@ ToonLightingData InitializeLightingData(Varyings input)
 // just by editing this .hlsl can control most of the visual result.
 #include "SimpleURPToonLitOutlineExample_LightingEquation.hlsl"
 
+half3 ShadeToonAdditionalLight(uint index, ToonSurfaceData surfaceData, ToonLightingData lightingData,
+    float3 shadowTestPosWS)
+{
+    #if USE_CLUSTER_LIGHT_LOOP
+    int lightIndex = index;
+    #else
+    int lightIndex = GetPerObjectLightIndex(index);
+    #endif
+    Light light = GetAdditionalPerObjectLight(lightIndex, lightingData.positionWS);
+    light.shadowAttenuation = AdditionalLightRealtimeShadow(lightIndex, shadowTestPosWS);
+    return ShadeSingleLight(surfaceData, lightingData, light, true);
+}
+
 // this function contains no lighting logic, it just pass lighting results data around
 // the job done in this function is "do shadow mapping depth test positionWS offset"
-half3 ShadeAllLights(ToonSurfaceData surfaceData, ToonLightingData lightingData)
+half3 ShadeAllLights(ToonSurfaceData surfaceData, ToonLightingData lightingData, float4 positionCS)
 {
     // Indirect lighting
     half3 indirectResult = ShadeGI(surfaceData, lightingData);
@@ -358,21 +375,22 @@ half3 ShadeAllLights(ToonSurfaceData surfaceData, ToonLightingData lightingData)
     half3 additionalLightSumResult = 0;
 
 #ifdef _ADDITIONAL_LIGHTS
-    // Returns the amount of lights affecting the object being renderer.
-    // These lights are culled per-object in the forward renderer of URP.
-    int additionalLightsCount = GetAdditionalLightsCount();
-    for (int i = 0; i < additionalLightsCount; ++i)
-    {
-        // Similar to GetMainLight(), but it takes a for-loop index. This figures out the
-        // per-object light index and samples the light buffer accordingly to initialized the
-        // Light struct. If ADDITIONAL_LIGHT_CALCULATE_SHADOWS is defined it will also compute shadows.
-        int perObjectLightIndex = GetPerObjectLightIndex(i);
-        Light light = GetAdditionalPerObjectLight(perObjectLightIndex, lightingData.positionWS); // use original positionWS for lighting
-        light.shadowAttenuation = AdditionalLightRealtimeShadow(perObjectLightIndex, shadowTestPosWS); // use offseted positionWS for shadow test
+    InputData inputData = (InputData)0;
+    inputData.positionWS = lightingData.positionWS;
+    inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(positionCS);
 
-        // Different function used to shade additional lights.
-        additionalLightSumResult += ShadeSingleLight(surfaceData, lightingData, light, true);
+    #if USE_CLUSTER_LIGHT_LOOP
+    [loop] for (uint lightIndex = 0; lightIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); lightIndex++)
+    {
+        CLUSTER_LIGHT_LOOP_SUBTRACTIVE_LIGHT_CHECK
+        additionalLightSumResult += ShadeToonAdditionalLight(lightIndex, surfaceData, lightingData, shadowTestPosWS);
     }
+    #endif
+
+    uint additionalLightsCount = GetAdditionalLightsCount();
+    LIGHT_LOOP_BEGIN(additionalLightsCount)
+        additionalLightSumResult += ShadeToonAdditionalLight(lightIndex, surfaceData, lightingData, shadowTestPosWS);
+    LIGHT_LOOP_END
 #endif
     //==============================================================================================
 
@@ -417,7 +435,7 @@ half4 ShadeFinalColor(Varyings input) : SV_TARGET
     ToonLightingData lightingData = InitializeLightingData(input);
  
     // apply all lighting calculation
-    half3 color = ShadeAllLights(surfaceData, lightingData);
+    half3 color = ShadeAllLights(surfaceData, lightingData, input.positionCS);
 
 #ifdef ToonShaderIsOutline
     color = ConvertSurfaceColorToOutlineColor(color);
