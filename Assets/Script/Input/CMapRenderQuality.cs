@@ -24,6 +24,7 @@ public sealed class CMapRenderQuality : MonoBehaviour
     [SerializeField, Min(0f)] private float _farShadowDistance = 35f;
 
     private Camera _camera;
+    private CRTSCameraController _controller;
     private EZoomTier _tier;
     private Terrain _managedTerrain;
     private float _originalDetailDistance;
@@ -38,6 +39,7 @@ public sealed class CMapRenderQuality : MonoBehaviour
         }
 
         _camera = GetComponent<Camera>();
+        _controller = GetComponent<CRTSCameraController>();
         _managedTerrain = _terrain;
         _originalDetailDistance = _terrain.detailObjectDistance;
         _tier = EZoomTier.Near;
@@ -63,7 +65,8 @@ public sealed class CMapRenderQuality : MonoBehaviour
     private void UpdateZoomTier()
     {
         bool orthographic = _camera.orthographic;
-        float zoom = orthographic ? _camera.orthographicSize : _camera.fieldOfView;
+        float coverage = _controller != null && _controller.isActiveAndEnabled ? _controller.PerspectiveCoverage : 0f;
+        float zoom = orthographic ? _camera.orthographicSize : coverage > 0f ? coverage : _camera.fieldOfView;
         Vector2 thresholds = orthographic ? _orthographicThresholds : _perspectiveThresholds;
         float hysteresis = orthographic ? 2f : .5f;
         float midThreshold = thresholds.x - (_tier == EZoomTier.Near ? 0f : hysteresis);

@@ -617,8 +617,6 @@ public static class COuterTerrainRefinement
         {
             SerializedObject settings = new SerializedObject(camera);
             settings.FindProperty("_mapBounds").rectValue = new Rect(-Half, -Half, Size, Size);
-            SerializedProperty range = settings.FindProperty("_orthographicZoomRange");
-            range.vector2Value = new Vector2(range.vector2Value.x, 76f);
             settings.FindProperty("_edgePanSpeed").floatValue = 42f;
             settings.ApplyModifiedPropertiesWithoutUndo();
             camera.GetComponent<Camera>().farClipPlane = 340f;

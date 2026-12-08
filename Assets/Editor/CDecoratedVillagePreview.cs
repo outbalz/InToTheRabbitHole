@@ -87,6 +87,8 @@ public sealed class CDecoratedVillagePreview : EditorWindow
                     PrefabUtility.RecordPrefabInstancePropertyModifications(building);
                 }
             }
+
+            CVillageRoadsideLayout.Apply(next.transform);
         }
         catch
         {

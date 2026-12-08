@@ -8,6 +8,7 @@ public class CUnitManager : MonoBehaviour
     [SerializeField] private CUnitMovementCotroller _movement;
     [SerializeField] private CUnitPathFindingHandler _navigation;
     [SerializeField] private CUnitAnimationController _animation;
+    [SerializeField] private CUnitCombatController _combat;
     [SerializeField] private EUnitNavigationRole _role = EUnitNavigationRole.Leader;
     [SerializeField] private CUnitManager _leader;
     [SerializeField] private int _pushPriority;
@@ -21,6 +22,7 @@ public class CUnitManager : MonoBehaviour
     public CUnitMovementCotroller Movement => _movement;
     public CUnitPathFindingHandler Navigation => _navigation;
     public CUnitAnimationController Animation => _animation;
+    public CUnitCombatController Combat => _combat;
     public SOUnitDefinition Definition { get; private set; }
     public EUnitNavigationRole Role => _role;
     public int PushPriority => _pushPriority;
@@ -29,6 +31,7 @@ public class CUnitManager : MonoBehaviour
     public bool CanBeSelected => isActiveAndEnabled && _navigation != null && _navigation.isActiveAndEnabled &&
         _role == EUnitNavigationRole.Leader;
     internal bool IsRegistered => _navigation != null && _navigation.OccupiedCell >= 0;
+    internal int SpawnVersion => _spawnVersion;
 
     private void Awake() => CacheComponents();
 
@@ -52,6 +55,11 @@ public class CUnitManager : MonoBehaviour
             _animation = GetComponent<CUnitAnimationController>();
         }
 
+        if (_combat == null)
+        {
+            _combat = GetComponent<CUnitCombatController>();
+        }
+
     }
 
     internal bool InitializeSpawn(SOUnitDefinition definition, CUnitManager leader)
@@ -64,6 +72,14 @@ public class CUnitManager : MonoBehaviour
             return false;
         }
 
+        SUnitWeaponSettings weapon = definition.Weapon;
+
+        if (weapon.Type != EUnitWeaponType.None && _combat == null)
+        {
+            Debug.LogWarning("An armed unit prefab requires a CUnitCombatController.", this);
+            return false;
+        }
+
         _spawnVersion++;
         Definition = definition;
         _role = definition.Role;
@@ -73,6 +89,7 @@ public class CUnitManager : MonoBehaviour
         _navigation.InitializeFormation(definition);
         _movement.InitializeSpawn(definition.MoveSpeed, definition.RotationSpeed);
         _animation?.ResetLocomotion();
+        _combat?.Initialize(this, weapon);
         return true;
     }
 

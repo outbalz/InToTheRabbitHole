@@ -20,3 +20,36 @@ MonoBehaviour:
   _teamId: 1
   _formationPairsPerRow: 3
   _formationSideSpacing: 2
+  _weapon:
+    _type: 2
+    _attackPower: 20
+    _maximumRange: 1.6
+    _damageByDistance:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0
+        value: 1
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 1
+        value: 1
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+    _magazineSize: 1
+    _aimDelay: 0.4
+    _cooldown: 1.1
+    _reloadTime: 0
+    _armorPenetration: 3

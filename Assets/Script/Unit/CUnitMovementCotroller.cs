@@ -16,6 +16,7 @@ public class CUnitMovementCotroller : MonoBehaviour
     public System.Action OnReachTargetPos;
     internal event System.Action OnPositionChanged;
     public float PlanarSpeed { get; private set; }
+    internal bool IsMoving => _isMoving;
     #endregion
 
     public void Update()
@@ -74,6 +75,21 @@ public class CUnitMovementCotroller : MonoBehaviour
     {
         _targetPos = targetPos;
         _isMoving = true;
+    }
+
+    internal bool FaceTowards(Vector3 position)
+    {
+        Vector3 direction = position - transform.position;
+        direction.y = 0f;
+
+        if (direction.sqrMagnitude < 0.0001f || _rotationSpeed <= 0f)
+        {
+            return true;
+        }
+
+        Quaternion facing = Quaternion.LookRotation(direction);
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, facing, _rotationSpeed * Time.deltaTime);
+        return Quaternion.Angle(transform.rotation, facing) <= 3f;
     }
 
     internal void InitializeSpawn(float moveSpeed, float rotationSpeed)

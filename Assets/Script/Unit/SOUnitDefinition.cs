@@ -11,6 +11,7 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     [SerializeField] private int _teamId;
     [SerializeField, Range(1, 8)] private int _formationPairsPerRow = 3;
     [SerializeField, Min(1)] private int _formationSideSpacing = 2;
+    [SerializeField] private SUnitWeaponSettings _weapon = SUnitWeaponSettings.Default;
 
     public CUnitManager Prefab => _prefab;
     public float MoveSpeed => _moveSpeed;
@@ -20,4 +21,5 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     public int TeamId => _teamId;
     public int FormationPairsPerRow => _formationPairsPerRow;
     public int FormationSideSpacing => _formationSideSpacing;
+    public SUnitWeaponSettings Weapon => _weapon;
 }

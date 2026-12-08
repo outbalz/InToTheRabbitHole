@@ -58,7 +58,10 @@ internal sealed class CNavigationScheduler : IDisposable
     private readonly int _maxJobs;
     // Stops and final goals are exclusive. Transit claims can be shared within one team.
     private readonly CUnitManager[] _stops;
+    private readonly List<CUnitManager>[] _unitsByPosition;
     private readonly CUnitManager[] _goals;
+    private readonly CUnitManager[] _formationGoals;
+    private readonly Dictionary<int, CUnitManager> _yieldingSupports = new Dictionary<int, CUnitManager>();
     private readonly int[] _transitTeams;
     private readonly int[] _transitCounts;
     private float _largestStopRadius;
@@ -72,7 +75,9 @@ internal sealed class CNavigationScheduler : IDisposable
         _grid = grid;
         int cells = grid.Width * grid.Height;
         _stops = new CUnitManager[cells];
+        _unitsByPosition = new List<CUnitManager>[cells];
         _goals = new CUnitManager[cells];
+        _formationGoals = new CUnitManager[cells];
         _transitTeams = new int[cells];
         _transitCounts = new int[cells];
         _map = new CNavigationMap(grid, clusterSize);
@@ -97,6 +102,92 @@ internal sealed class CNavigationScheduler : IDisposable
 
     public Vector2Int Coordinates(int cell) => new Vector2Int(cell % _grid.Width, cell / _grid.Width);
 
+    // Stop reservations move ahead of the unit. Combat uses its current cell and allows shared cells.
+    public int UpdateUnitPosition(CUnitManager unit, int previous)
+    {
+        _grid.GetXY(unit.transform.position, out int x, out int y);
+        int cell = x >= 0 && x < _grid.Width && y >= 0 && y < _grid.Height ? x + y * _grid.Width : -1;
+
+        if (cell == previous)
+        {
+            return cell;
+        }
+
+        RemoveUnitPosition(unit, previous);
+
+        if (cell >= 0)
+        {
+            _unitsByPosition[cell] ??= new List<CUnitManager>(1);
+            _unitsByPosition[cell].Add(unit);
+        }
+
+        return cell;
+    }
+
+    public void RemoveUnitPosition(CUnitManager unit, int cell)
+    {
+
+        if (cell >= 0)
+        {
+            _unitsByPosition[cell]?.Remove(unit);
+        }
+
+    }
+
+    public CUnitManager FindNearestEnemy(CUnitManager seeker, float range)
+    {
+        Vector3 origin = seeker.transform.position;
+        Vector3 extent = new Vector3(range, 0f, range);
+        _grid.GetXY(origin - extent, out int minX, out int minY);
+        _grid.GetXY(origin + extent, out int maxX, out int maxY);
+        float bestDistance = range * range;
+        CUnitManager nearest = null;
+        int maxRow = Mathf.Min(maxY, _grid.Height - 1);
+        int maxColumn = Mathf.Min(maxX, _grid.Width - 1);
+
+        for (int y = Mathf.Max(0, minY); y <= maxRow; y++)
+        {
+
+            for (int x = Mathf.Max(0, minX); x <= maxColumn; x++)
+            {
+                List<CUnitManager> cell = _unitsByPosition[x + y * _grid.Width];
+
+                if (cell == null)
+                {
+                    continue;
+                }
+
+                foreach (CUnitManager unit in cell)
+                {
+
+                    if (unit == null || !unit.isActiveAndEnabled || unit.TeamId == seeker.TeamId)
+                    {
+                        continue;
+                    }
+
+                    float distance = PlanarDistanceSquared(origin, unit.transform.position);
+
+                    if (distance <= bestDistance && (nearest == null || distance < bestDistance))
+                    {
+                        bestDistance = distance;
+                        nearest = unit;
+                    }
+
+                }
+
+            }
+
+        }
+
+        return nearest;
+    }
+
+    internal static float PlanarDistanceSquared(Vector3 from, Vector3 to)
+    {
+        Vector3 delta = to - from;
+        return delta.x * delta.x + delta.z * delta.z;
+    }
+
     public int WalkableCell(Vector2Int point)
     {
 
@@ -109,17 +200,33 @@ internal sealed class CNavigationScheduler : IDisposable
         return _map.Regions[cell] >= 0 ? cell : -1;
     }
 
-    private bool CanStop(CUnitManager unit, int cell)
+    private bool CanStop(CUnitManager unit, int cell, bool allowAlliedSupport = false)
     {
+        bool checkFormation = unit.Role == EUnitNavigationRole.Support;
 
-        if (cell < 0 || (_stops[cell] != null && _stops[cell] != unit) ||
+        if (cell < 0 || BlocksStop(unit, _stops[cell], allowAlliedSupport) ||
             (_goals[cell] != null && _goals[cell] != unit) ||
+            (checkFormation && _formationGoals[cell] != null && _formationGoals[cell] != unit) ||
             (_transitCounts[cell] > 0 && _transitTeams[cell] != unit.TeamId))
         {
             return false;
         }
 
         float radius = unit.Navigation.OccupancyRadius;
+
+        if (_goals[cell] == unit && _yieldingSupports.TryGetValue(cell, out CUnitManager support) &&
+            support != null && support.isActiveAndEnabled)
+        {
+            Vector3 offset = support.transform.position - Position(cell);
+            float distance = offset.x * offset.x + offset.z * offset.z;
+
+            if (OverlapsStop(unit, support, radius, distance))
+            {
+                return false;
+            }
+
+        }
+
         int reach = Mathf.CeilToInt((radius + _largestStopRadius) / _grid.CellSize) - 1;
         Vector2Int center = Coordinates(cell);
 
@@ -131,8 +238,10 @@ internal sealed class CNavigationScheduler : IDisposable
                 int nearby = x + y * _grid.Width;
                 float distance = (new Vector2Int(x, y) - center).sqrMagnitude * _grid.CellSize * _grid.CellSize;
 
-                if (OverlapsStop(unit, _stops[nearby], radius, distance) ||
-                    OverlapsStop(unit, _goals[nearby], radius, distance))
+                if ((BlocksStop(unit, _stops[nearby], allowAlliedSupport) &&
+                     OverlapsStop(unit, _stops[nearby], radius, distance)) ||
+                    OverlapsStop(unit, _goals[nearby], radius, distance) ||
+                    (checkFormation && OverlapsStop(unit, _formationGoals[nearby], radius, distance)))
                 {
                     return false;
                 }
@@ -142,6 +251,41 @@ internal sealed class CNavigationScheduler : IDisposable
         }
 
         return true;
+    }
+
+    private static bool BlocksStop(CUnitManager unit, CUnitManager other, bool allowAlliedSupport) =>
+        other != null && other != unit &&
+        !(allowAlliedSupport && other.Role == EUnitNavigationRole.Support && other.TeamId == unit.TeamId);
+
+    public bool MustYieldToLeaderGoal(CUnitManager support, int cell, bool includeSettledLeaders = false)
+    {
+        float radius = support.Navigation.OccupancyRadius;
+        int reach = Mathf.CeilToInt((radius + _largestStopRadius) / _grid.CellSize) - 1;
+        Vector2Int center = Coordinates(cell);
+
+        for (int y = Mathf.Max(0, center.y - reach); y <= Mathf.Min(_grid.Height - 1, center.y + reach); y++)
+        {
+
+            for (int x = Mathf.Max(0, center.x - reach); x <= Mathf.Min(_grid.Width - 1, center.x + reach); x++)
+            {
+                int nearby = x + y * _grid.Width;
+                CUnitManager leader = _goals[nearby];
+                CUnitManager stop = _stops[nearby];
+                float distance = (new Vector2Int(x, y) - center).sqrMagnitude * _grid.CellSize * _grid.CellSize;
+
+                if ((leader != null && leader.Role == EUnitNavigationRole.Leader &&
+                     leader.TeamId == support.TeamId && OverlapsStop(support, leader, radius, distance)) ||
+                    (includeSettledLeaders && stop != null && stop.Role == EUnitNavigationRole.Leader &&
+                     stop.Navigation.IsSettled && OverlapsStop(support, stop, radius, distance)))
+                {
+                    return true;
+                }
+
+            }
+
+        }
+
+        return false;
     }
 
     private static bool OverlapsStop(CUnitManager unit, CUnitManager other, float radius, float distance)
@@ -171,6 +315,20 @@ internal sealed class CNavigationScheduler : IDisposable
             return -1;
         }
 
+        CUnitManager blocker = _stops[requested];
+
+        if (unit.Role == EUnitNavigationRole.Leader && CanStop(unit, requested, allowAlliedSupport: true))
+        {
+            _goals[requested] = unit;
+
+            if (!BlocksStop(unit, blocker, allowAlliedSupport: true) && blocker != null && blocker != unit)
+            {
+                _yieldingSupports[requested] = blocker;
+            }
+
+            return requested;
+        }
+
         int goal = FindStopNear(unit, requested, start, 4);
 
         if (goal >= 0)
@@ -187,6 +345,7 @@ internal sealed class CNavigationScheduler : IDisposable
         if (cell >= 0 && _goals[cell] == unit)
         {
             _goals[cell] = null;
+            _yieldingSupports.Remove(cell);
         }
 
     }
@@ -234,6 +393,28 @@ internal sealed class CNavigationScheduler : IDisposable
         }
 
         return best;
+    }
+
+    public int ClaimFormationGoal(CUnitManager unit, int requested, int start, int radius)
+    {
+        int goal = requested >= 0 ? FindStopNear(unit, requested, start, radius) : -1;
+
+        if (goal >= 0)
+        {
+            _formationGoals[goal] = unit;
+        }
+
+        return goal;
+    }
+
+    public void ReleaseFormationGoal(CUnitManager unit, int cell)
+    {
+
+        if (cell >= 0 && _formationGoals[cell] == unit)
+        {
+            _formationGoals[cell] = null;
+        }
+
     }
 
     public int LocalStep(CUnitManager unit, int from, int goal, float radius)
