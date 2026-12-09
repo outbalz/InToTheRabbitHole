@@ -369,6 +369,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 9020923570140075784}
+  - component: {fileID: 2096761387834435823}
   m_Layer: 0
   m_Name: Hall_Bluebell_L16
   m_TagString: Untagged
@@ -404,6 +405,20 @@ Transform:
   - {fileID: 3436475124358454078}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2096761387834435823
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2699515902059022297}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1910a1117e8db34ab92f454df859447, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CBuildingGridFootprint
+  _localSize: {x: 0, y: 0}
+  _localCenter: {x: 0, y: 0}
 --- !u!1 &3307822219184508362
 GameObject:
   m_ObjectHideFlags: 0

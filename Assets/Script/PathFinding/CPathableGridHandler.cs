@@ -1,21 +1,35 @@
-﻿using UnityEngine;
+﻿using System.Collections.Generic;
+using UnityEngine;
 
 [DefaultExecutionOrder(-100)]
 public class CPathableGridHandler : CSingleton<CPathableGridHandler>
 {
     #region inspector
     [SerializeField] private LayerMask _pathBlockLayerMask;
+    [SerializeField, Tooltip("Optional mesh-map ground colliders. Terrain and common ground colliders are detected automatically.")]
+    private Collider[] _groundColliders;
+    [Header("Fallback for scenes without a ground surface")]
     [SerializeField] private int _gridWidth = 10;
     [SerializeField] private int _gridHeight = 10;
+    [Header("Grid settings")]
     [SerializeField] private bool _drawDebug = true;
     [SerializeField, Min(0.1f)] private float _cellSize = 1f;
     [SerializeField, Min(1)] private int _clusterSize = 8;
     [SerializeField, Min(1)] private int _maxConcurrentJobs = 4;
+    [SerializeField, Tooltip("Optional override. If empty, use the objective marker nearest the map center.")]
+    private CEnemyMarchObjective _enemyObjective;
     internal CNavigationScheduler Navigation { get; private set; }
     #endregion
 
     #region private var
     private CGrid<bool> _grid;
+    private List<CNavigationGroundSurface> _groundSurfaces;
+    private readonly HashSet<CBuildingGridFootprint> _footprints = new HashSet<CBuildingGridFootprint>();
+    private HashSet<int> _blocked = new HashSet<int>();
+    private HashSet<int> _nextBlocked = new HashSet<int>();
+    private bool _footprintsDirty;
+    private bool _objectiveDirty = true;
+    private CEnemyMarchObjective _activeEnemyObjective;
     #endregion
 
     #region property
@@ -31,33 +45,217 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
             return;
         }
 
-        _grid = new CGrid<bool>(_gridWidth, _gridHeight, _cellSize, transform.position, _drawDebug);
+        _grid = CNavigationGridBuilder.Build(gameObject.scene, transform.position, Mathf.Max(1, _gridWidth),
+            Mathf.Max(1, _gridHeight), Mathf.Max(0.1f, _cellSize), _drawDebug, _pathBlockLayerMask, _groundColliders,
+            out _groundSurfaces);
 
-        for (int i = 0; i < _grid.Width; i++)
+        foreach (CBuildingGridFootprint footprint in FindObjectsByType<CBuildingGridFootprint>(FindObjectsSortMode.None))
         {
 
-            for (int j = 0; j < _grid.Height; j++)
+            if (footprint.isActiveAndEnabled && footprint.gameObject.scene == gameObject.scene)
             {
-                Vector3 pos = _grid.GetWorldPosition(i, j);
-
-                if (Physics.CheckBox(pos, new Vector3(_grid.CellSize, _grid.CellSize, _grid.CellSize) * 0.5f, Quaternion.identity, _pathBlockLayerMask))
-                {
-                    _grid.SetValue(i, j, false);
-                }
-
-                else
-                {
-                    _grid.SetValue(i, j, true);
-                }
-
+                _footprints.Add(footprint);
             }
 
         }
 
-        Navigation = new CNavigationScheduler(_grid, Mathf.Max(1, _clusterSize), Mathf.Max(1, _maxConcurrentJobs));
+        UpdateFootprintCells();
+        Navigation = CreateNavigation();
     }
 
-    private void LateUpdate() => Navigation?.Tick();
+    private void ResolveEnemyObjective()
+    {
+        _objectiveDirty = false;
+        _activeEnemyObjective = _enemyObjective != null && _enemyObjective.isActiveAndEnabled ? _enemyObjective : null;
+
+        if (_activeEnemyObjective != null)
+        {
+            return;
+        }
+
+        Vector3 center = _grid.OriginPosition +
+            new Vector3(_grid.Width - 1, 0f, _grid.Height - 1) * (_grid.CellSize * 0.5f);
+        float nearest = float.PositiveInfinity;
+
+        foreach (CEnemyMarchObjective objective in FindObjectsByType<CEnemyMarchObjective>(FindObjectsSortMode.None))
+        {
+            float distance = CNavigationScheduler.PlanarDistanceSquared(center, objective.Position);
+
+            if (objective.isActiveAndEnabled && objective.gameObject.scene == gameObject.scene && distance < nearest)
+            {
+                nearest = distance;
+                _activeEnemyObjective = objective;
+            }
+
+        }
+
+    }
+
+    internal void InvalidateEnemyObjective() => _objectiveDirty = true;
+
+    internal void RegisterFootprint(CBuildingGridFootprint footprint)
+    {
+
+        if (footprint.gameObject.scene == gameObject.scene && _footprints.Add(footprint))
+        {
+            InvalidateFootprints();
+        }
+
+    }
+
+    internal void UnregisterFootprint(CBuildingGridFootprint footprint)
+    {
+
+        if (_footprints.Remove(footprint))
+        {
+            InvalidateFootprints();
+        }
+
+    }
+
+    internal void InvalidateFootprints() => _footprintsDirty = true;
+
+    public bool TryGetGroundPoint(Ray ray, out Vector3 position)
+    {
+        position = default;
+
+        if (_grid == null)
+        {
+            return false;
+        }
+
+        float closest = Mathf.Infinity;
+        bool hasCollider = false;
+
+        foreach (CNavigationGroundSurface surface in _groundSurfaces)
+        {
+
+            if (!surface.HasCollider)
+            {
+                continue;
+            }
+
+            hasCollider = true;
+
+            if (surface.Raycast(ray, closest, out RaycastHit hit))
+            {
+                closest = hit.distance;
+                position = hit.point;
+            }
+
+        }
+
+        if (hasCollider)
+        {
+            return closest < Mathf.Infinity;
+        }
+
+        Plane fallback = new Plane(Vector3.up, _grid.OriginPosition);
+
+        if (!fallback.Raycast(ray, out float distance))
+        {
+            return false;
+        }
+
+        position = ray.GetPoint(distance);
+        position.y = _grid.GetSurfaceHeight(position);
+        return true;
+    }
+
+    private bool UpdateFootprintCells()
+    {
+        _footprintsDirty = false;
+        _nextBlocked.Clear();
+
+        foreach (CBuildingGridFootprint footprint in _footprints)
+        {
+            footprint.CollectCells(_grid, _nextBlocked);
+        }
+
+        // Only remember cells that a building changed from passable to blocked.
+        bool changed = false;
+        _nextBlocked.RemoveWhere(cell => !_blocked.Contains(cell) && !_grid[cell % _grid.Width, cell / _grid.Width]);
+
+        foreach (int cell in _blocked)
+        {
+
+            if (!_nextBlocked.Contains(cell))
+            {
+                _grid[cell % _grid.Width, cell / _grid.Width] = true;
+                changed = true;
+            }
+
+        }
+
+        foreach (int cell in _nextBlocked)
+        {
+
+            if (_grid[cell % _grid.Width, cell / _grid.Width])
+            {
+                _grid[cell % _grid.Width, cell / _grid.Width] = false;
+                changed = true;
+            }
+
+        }
+
+        (_blocked, _nextBlocked) = (_nextBlocked, _blocked);
+        return changed;
+    }
+
+    private CNavigationScheduler CreateNavigation()
+    {
+        CNavigationScheduler navigation = new CNavigationScheduler(_grid,
+            Mathf.Max(1, _clusterSize), Mathf.Max(1, _maxConcurrentJobs));
+        navigation.SetObjective(_activeEnemyObjective);
+        return navigation;
+    }
+
+    private void LateUpdate()
+    {
+
+        if (_objectiveDirty)
+        {
+            ResolveEnemyObjective();
+            Navigation.SetObjective(_activeEnemyObjective);
+        }
+
+        if (_footprintsDirty && UpdateFootprintCells())
+        {
+            RebuildNavigation();
+        }
+
+        Navigation?.Tick();
+    }
+
+    private void RebuildNavigation()
+    {
+        CUnitPathFindingHandler[] units = FindObjectsByType<CUnitPathFindingHandler>(FindObjectsSortMode.None);
+        Vector3?[] destinations = new Vector3?[units.Length];
+
+        for (int i = 0; i < units.Length; i++)
+        {
+            destinations[i] = units[i].PrepareForGridRebuild(Navigation);
+        }
+
+        Navigation.Dispose();
+        Navigation = CreateNavigation();
+
+        for (int i = 0; i < units.Length; i++)
+        {
+            units[i].ResumeAfterGridRebuild();
+        }
+
+        for (int i = 0; i < units.Length; i++)
+        {
+
+            if (destinations[i] is Vector3 destination)
+            {
+                units[i].RequestMove(destination);
+            }
+
+        }
+
+    }
 
     protected override void OnDestroy()
     {

@@ -8,6 +8,7 @@ internal sealed class CNavigationMap : IDisposable
 {
     public readonly int Width, Height, ClusterSize;
     public readonly NativeArray<int> Regions, EdgeStarts, Neighbors, RegionCells;
+    private readonly int[] _connectivity;
 
     public CNavigationMap(CGrid<bool> grid, int clusterSize)
     {
@@ -98,10 +99,45 @@ internal sealed class CNavigationMap : IDisposable
             starts[i + 1] = neighbors.Count;
         }
 
+        _connectivity = new int[edges.Length];
+        Array.Fill(_connectivity, -1);
+
+        for (int i = 0; i < edges.Length; i++)
+        {
+
+            if (_connectivity[i] >= 0)
+            {
+                continue;
+            }
+
+            _connectivity[i] = i;
+            frontier.Enqueue(i);
+
+            while (frontier.Count > 0)
+            {
+
+                foreach (int neighbor in edges[frontier.Dequeue()])
+                {
+
+                    if (_connectivity[neighbor] < 0)
+                    {
+                        _connectivity[neighbor] = i;
+                        frontier.Enqueue(neighbor);
+                    }
+
+                }
+
+            }
+
+        }
+
         RegionCells = new NativeArray<int>(seeds.ToArray(), Allocator.Persistent);
         EdgeStarts = new NativeArray<int>(starts, Allocator.Persistent);
         Neighbors = new NativeArray<int>(neighbors.ToArray(), Allocator.Persistent);
     }
+
+    public bool AreConnected(int from, int to) =>
+        Regions[to] >= 0 && _connectivity[Regions[from]] == _connectivity[Regions[to]];
 
     private bool SameCluster(int a, int b) =>
         a % Width / ClusterSize == b % Width / ClusterSize &&

@@ -253,14 +253,11 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             return;
         }
 
-        Plane plane = new Plane(Vector3.up, grid.OriginPosition);
-
-        if (!plane.Raycast(ray, out float distance))
+        if (!CPathableGridHandler.Instance.TryGetGroundPoint(ray, out Vector3 destination))
         {
             return;
         }
 
-        Vector3 destination = ray.GetPoint(distance);
         grid.GetXY(destination, out int goalX, out int goalY);
 
         if (goalX < 0 || goalX >= grid.Width || goalY < 0 || goalY >= grid.Height)
@@ -279,30 +276,11 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             return;
         }
 
-        // Give each selected leader a different walkable goal near the click.
-        List<Vector3> goals = new List<Vector3>();
-
-        for (int y = 0; y < grid.Height; y++)
-        {
-
-            for (int x = 0; x < grid.Width; x++)
-            {
-
-                if (grid[x, y])
-                {
-                    goals.Add(grid.GetWorldPosition(x, y));
-                }
-
-            }
-
-        }
-
-        goals.Sort((a, b) => (a - destination).sqrMagnitude.CompareTo((b - destination).sqrMagnitude));
+        List<Vector3> goals = FindMoveGoals(grid, destination, goalX, goalY, _selection.Count);
         HashSet<CUnitManager> assigned = new HashSet<CUnitManager>();
 
-        for (int i = 0; i < goals.Count && i < _selection.Count; i++)
+        foreach (Vector3 goal in goals)
         {
-            Vector3 goal = goals[i];
             CUnitManager nearest = null;
             float bestDistance = float.PositiveInfinity;
 
@@ -322,6 +300,84 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             nearest.RequestMove(goal);
         }
 
+    }
+
+    private static List<Vector3> FindMoveGoals(CGrid<bool> grid, Vector3 destination, int goalX, int goalY, int count)
+    {
+        List<Vector3> goals = new List<Vector3>(count);
+        int maxRadius = Mathf.Max(Mathf.Max(goalX, grid.Width - 1 - goalX), Mathf.Max(goalY, grid.Height - 1 - goalY));
+        int radius = 0;
+
+        while (radius <= maxRadius && goals.Count < count)
+        {
+            AddWalkableRing(grid, goalX, goalY, radius, goals);
+            radius++;
+        }
+
+        Comparison<Vector3> nearestFirst = (a, b) =>
+            (a - destination).sqrMagnitude.CompareTo((b - destination).sqrMagnitude);
+        goals.Sort(nearestFirst);
+
+        if (goals.Count >= count && radius <= maxRadius)
+        {
+            // A later ring may be closer on uneven terrain. Its horizontal distance
+            // bounds its full distance to the click.
+            Vector3 center = grid.GetWorldPosition(goalX, goalY);
+            float offset = Mathf.Max(Mathf.Abs(destination.x - center.x), Mathf.Abs(destination.z - center.z));
+            float cutoff = Vector3.Distance(goals[count - 1], destination);
+            int lastRadius = Mathf.Min(maxRadius, Mathf.CeilToInt((cutoff + offset) / grid.CellSize));
+
+            if (radius <= lastRadius)
+            {
+                for (; radius <= lastRadius; radius++)
+                {
+                    AddWalkableRing(grid, goalX, goalY, radius, goals);
+                }
+
+                goals.Sort(nearestFirst);
+            }
+        }
+
+        if (goals.Count > count)
+        {
+            goals.RemoveRange(count, goals.Count - count);
+        }
+
+        return goals;
+    }
+
+    private static void AddWalkableRing(CGrid<bool> grid, int centerX, int centerY, int radius, List<Vector3> goals)
+    {
+        int left = centerX - radius;
+        int right = centerX + radius;
+        int bottom = centerY - radius;
+        int top = centerY + radius;
+
+        for (int x = Mathf.Max(0, left); x <= Mathf.Min(grid.Width - 1, right); x++)
+        {
+            if (grid[x, bottom])
+            {
+                goals.Add(grid.GetWorldPosition(x, bottom));
+            }
+
+            if (top != bottom && grid[x, top])
+            {
+                goals.Add(grid.GetWorldPosition(x, top));
+            }
+        }
+
+        for (int y = Mathf.Max(0, bottom + 1); y <= Mathf.Min(grid.Height - 1, top - 1); y++)
+        {
+            if (grid[left, y])
+            {
+                goals.Add(grid.GetWorldPosition(left, y));
+            }
+
+            if (grid[right, y])
+            {
+                goals.Add(grid.GetWorldPosition(right, y));
+            }
+        }
     }
 
     private void DrawSelectionBox(Rect box)

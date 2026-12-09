@@ -233,6 +233,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 8008567430252935622}
+  - component: {fileID: 3005525063080115893}
   m_Layer: 0
   m_Name: Clinic_L1
   m_TagString: Untagged
@@ -274,6 +275,20 @@ Transform:
   - {fileID: 3550472576492266153}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &3005525063080115893
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6941731698329451025}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1910a1117e8db34ab92f454df859447, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CBuildingGridFootprint
+  _localSize: {x: 0, y: 0}
+  _localCenter: {x: 0, y: 0}
 --- !u!1 &8510756949618625920
 GameObject:
   m_ObjectHideFlags: 0

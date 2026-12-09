@@ -7,6 +7,7 @@ public class CGrid<T>
     private float _cellSize;
     private Vector3 _originPosition;
     private T[,] _gridArray;
+    private readonly float[,] _surfaceHeights;
 
     public int Width => _width;
     public int Height => _height;
@@ -19,13 +20,15 @@ public class CGrid<T>
         set { SetValue(x, y, value); }
     }
 
-    public CGrid(int width, int height, float cellSize, Vector3 originPosition, bool showDebugLine = false)
+    public CGrid(int width, int height, float cellSize, Vector3 originPosition, bool showDebugLine = false,
+        float[,] surfaceHeights = null)
     {
         _width = width;
         _height = height;
         _cellSize = cellSize;
         _originPosition = originPosition;
         _gridArray = new T[width, height];
+        _surfaceHeights = surfaceHeights;
 
         if (showDebugLine)
         {
@@ -50,7 +53,32 @@ public class CGrid<T>
 
     public Vector3 GetWorldPosition(int x, int y)
     {
-        return new Vector3(x, 0f, y) * _cellSize + _originPosition;
+        Vector3 position = new Vector3(x, 0f, y) * _cellSize + _originPosition;
+
+        if (_surfaceHeights != null && x >= 0 && x < _width && y >= 0 && y < _height)
+        {
+            position.y = _surfaceHeights[x, y];
+        }
+
+        return position;
+    }
+
+    public float GetSurfaceHeight(Vector3 position)
+    {
+
+        if (_surfaceHeights == null)
+        {
+            return _originPosition.y;
+        }
+
+        float x = Mathf.Clamp((position.x - _originPosition.x) / _cellSize, 0f, _width - 1);
+        float y = Mathf.Clamp((position.z - _originPosition.z) / _cellSize, 0f, _height - 1);
+        int left = (int)x;
+        int bottom = (int)y;
+        int right = Mathf.Min(left + 1, _width - 1);
+        int top = Mathf.Min(bottom + 1, _height - 1);
+        return Mathf.Lerp(Mathf.Lerp(_surfaceHeights[left, bottom], _surfaceHeights[right, bottom], x - left),
+            Mathf.Lerp(_surfaceHeights[left, top], _surfaceHeights[right, top], x - left), y - bottom);
     }
 
     public void GetXY(Vector3 worldPosition, out int x, out int y)

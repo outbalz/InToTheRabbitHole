@@ -1,12 +1,13 @@
 using UnityEngine;
 
-public enum EUnitCombatState { Hold, Aim, Attack, Reload }
+public enum EUnitCombatState { Hold, Aim, Attack, Reload, Pursue }
 
 [DefaultExecutionOrder(10)]
 [DisallowMultipleComponent]
 public class CUnitCombatController : MonoBehaviour
 {
     private const float ScanInterval = 0.2f;
+    private const float RepathInterval = 0.35f;
 
     private CUnitManager _unit;
     private SUnitWeaponSettings _weapon;
@@ -15,10 +16,19 @@ public class CUnitCombatController : MonoBehaviour
     private float _aimReadyAt;
     private float _reloadEndsAt;
     private float _readyToAttackAt;
+    private float _nextRepath;
+    private float _searchPendingUntil;
+    private int _searchTicket;
 
     public CUnitManager Target { get; private set; }
     public EUnitCombatState State { get; private set; }
     public int RoundsRemaining { get; private set; }
+    internal bool CanAdvanceObjective => !isActiveAndEnabled || (State == EUnitCombatState.Hold && Target == null);
+    private float ChaseRange => _unit.Role == EUnitNavigationRole.Support ? 0f : _unit.Definition.ChaseRange;
+    private float DetectionRange => Mathf.Max(_weapon.MaximumRange, ChaseRange);
+    private bool TargetInAttackRange => IsTargetValid(Target, _targetVersion, _weapon.MaximumRange);
+    internal bool ShouldContinuePursuit => State == EUnitCombatState.Pursue && ChaseRange > _weapon.MaximumRange &&
+        IsTargetValid(Target, _targetVersion, DetectionRange) && !TargetInAttackRange;
 
     internal void Initialize(CUnitManager unit, SUnitWeaponSettings weapon)
     {
@@ -33,11 +43,15 @@ public class CUnitCombatController : MonoBehaviour
 
     private void ResetCombat()
     {
+        _unit?.Navigation.CancelPursuit();
         Target = null;
         State = EUnitCombatState.Hold;
         _readyToAttackAt = 0f;
         _aimReadyAt = 0f;
         _reloadEndsAt = 0f;
+        _nextRepath = 0f;
+        _searchPendingUntil = 0f;
+        _searchTicket++;
         _nextScan = Time.time + ((uint)GetInstanceID() % 8u) * (ScanInterval / 8f);
     }
 
@@ -51,7 +65,7 @@ public class CUnitCombatController : MonoBehaviour
 
         float now = Time.time;
         bool moving = _unit.Movement.IsMoving || !_unit.Navigation.IsSettled;
-        RefreshTarget(now, !moving || State != EUnitCombatState.Hold);
+        RefreshTarget(now, _unit.Role == EUnitNavigationRole.Enemy || !moving || State != EUnitCombatState.Hold);
 
         switch (State)
         {
@@ -67,16 +81,20 @@ public class CUnitCombatController : MonoBehaviour
             case EUnitCombatState.Reload:
                 UpdateReload(now);
                 break;
+            case EUnitCombatState.Pursue:
+                UpdatePursuit(now);
+                break;
         }
 
     }
 
     private void UpdateHold(float now)
     {
+        EUnitCombatState next = EngagementState();
 
-        if (Target != null)
+        if (next != EUnitCombatState.Hold)
         {
-            EnterState(EUnitCombatState.Aim, now);
+            EnterState(next, now);
             return;
         }
 
@@ -86,9 +104,14 @@ public class CUnitCombatController : MonoBehaviour
     private void UpdateAim(float now, bool moving)
     {
 
-        if (Target == null)
+        if (!TargetInAttackRange)
         {
-            EnterState(EUnitCombatState.Hold, now);
+
+            if (_searchPendingUntil <= now || Target != null)
+            {
+                EnterState(EngagementState(), now);
+            }
+
             return;
         }
 
@@ -125,7 +148,7 @@ public class CUnitCombatController : MonoBehaviour
                 _aimReadyAt = now + _weapon.AimDelay;
             }
 
-            bool canContinue = Target != null && !moving && RoundsRemaining > 0 &&
+            bool canContinue = TargetInAttackRange && !moving && RoundsRemaining > 0 &&
                 now >= _aimReadyAt && _unit.Movement.FaceTowards(Target.transform.position);
 
             if (now < _readyToAttackAt)
@@ -146,8 +169,8 @@ public class CUnitCombatController : MonoBehaviour
             return;
         }
 
-        EnterState(Target != null ? EUnitCombatState.Aim : EUnitCombatState.Hold, now,
-            immediateAnimation: _weapon.AutomaticFire);
+        EUnitCombatState next = _searchPendingUntil > now ? EUnitCombatState.Aim : EngagementState();
+        EnterState(next, now, immediateAnimation: _weapon.AutomaticFire);
     }
 
     private void Fire(float now)
@@ -168,7 +191,60 @@ public class CUnitCombatController : MonoBehaviour
         }
 
         RoundsRemaining = _weapon.MagazineSize;
-        EnterState(Target != null ? EUnitCombatState.Aim : EUnitCombatState.Hold, now);
+        EnterState(EngagementState(), now);
+    }
+
+    private void UpdatePursuit(float now)
+    {
+        EUnitCombatState next = EngagementState();
+
+        if (next != EUnitCombatState.Pursue)
+        {
+            EnterState(next, now);
+            return;
+        }
+
+        if (TryReload(now) || now < _nextRepath)
+        {
+            return;
+        }
+
+        _nextRepath = now + RepathInterval;
+        _unit.Navigation.RequestPursuit(Target.transform.position, _weapon.MaximumRange);
+    }
+
+    internal void RefreshPursuitPath() => _nextRepath = 0f;
+
+    internal bool TryEngagePursuitBlocker(CUnitManager blocker)
+    {
+
+        if (State != EUnitCombatState.Pursue || blocker == null || blocker == Target ||
+            !IsTargetValid(blocker, blocker.SpawnVersion, DetectionRange))
+        {
+            return false;
+        }
+
+        _unit.Navigation.CancelPursuit();
+        Target = blocker;
+        _targetVersion = blocker.SpawnVersion;
+        float now = Time.time;
+        _aimReadyAt = now + _weapon.AimDelay;
+        RefreshPursuitPath();
+        EnterState(EngagementState(), now);
+        return true;
+    }
+
+    private EUnitCombatState EngagementState()
+    {
+
+        if (TargetInAttackRange)
+        {
+            return EUnitCombatState.Aim;
+        }
+
+        return Target != null && ChaseRange > _weapon.MaximumRange && !_unit.Navigation.HasManualMove
+            ? EUnitCombatState.Pursue
+            : EUnitCombatState.Hold;
     }
 
     private bool TryReload(float now)
@@ -185,7 +261,8 @@ public class CUnitCombatController : MonoBehaviour
             return false;
         }
 
-        if (State == EUnitCombatState.Aim && _unit.Animation?.IsAimTransitionFinished() == false)
+        if (State == EUnitCombatState.Aim && !_unit.Movement.IsMoving &&
+            _unit.Animation?.IsAimTransitionFinished() == false)
         {
             return false;
         }
@@ -197,7 +274,7 @@ public class CUnitCombatController : MonoBehaviour
     private void RefreshTarget(float now, bool canSearch)
     {
 
-        if (IsTargetValid())
+        if (IsTargetValid(Target, _targetVersion, DetectionRange))
         {
             return;
         }
@@ -205,28 +282,40 @@ public class CUnitCombatController : MonoBehaviour
         bool lostTarget = !ReferenceEquals(Target, null);
         Target = null;
 
-        if (!canSearch || (!lostTarget && now < _nextScan))
+        if (!canSearch || _searchPendingUntil > now || (!lostTarget && now < _nextScan))
         {
             return;
         }
 
         _nextScan = now + ScanInterval;
-        Target = _unit.Navigation.FindNearestEnemy(_weapon.MaximumRange);
+        _searchPendingUntil = now + ScanInterval;
+        _unit.Navigation.RequestEnemySearch(DetectionRange, ++_searchTicket);
+    }
 
-        if (Target != null)
+    internal void AcceptTarget(int ticket, CUnitManager target, int spawnVersion)
+    {
+
+        if (ticket != _searchTicket || !isActiveAndEnabled)
         {
-            _targetVersion = Target.SpawnVersion;
-            _aimReadyAt = now + _weapon.AimDelay;
+            return;
+        }
+
+        _searchPendingUntil = 0f;
+
+        if (Target == null && IsTargetValid(target, spawnVersion, DetectionRange))
+        {
+            Target = target;
+            _targetVersion = spawnVersion;
+            _aimReadyAt = Time.time + _weapon.AimDelay;
         }
 
     }
 
-    private bool IsTargetValid()
+    private bool IsTargetValid(CUnitManager target, int spawnVersion, float range)
     {
-        float range = _weapon.MaximumRange;
-        return Target != null && Target.isActiveAndEnabled && Target.IsRegistered &&
-            Target.SpawnVersion == _targetVersion && Target.TeamId != _unit.TeamId &&
-            CNavigationScheduler.PlanarDistanceSquared(transform.position, Target.transform.position) <= range * range;
+        return target != null && target.isActiveAndEnabled && target.IsRegistered &&
+            target.SpawnVersion == spawnVersion && target.TeamId != _unit.TeamId &&
+            CNavigationScheduler.PlanarDistanceSquared(transform.position, target.transform.position) <= range * range;
     }
 
     private void EnterState(EUnitCombatState state, float now, bool immediateAnimation = false)
@@ -235,6 +324,11 @@ public class CUnitCombatController : MonoBehaviour
         if (State == state)
         {
             return;
+        }
+
+        if (State == EUnitCombatState.Pursue)
+        {
+            _unit.Navigation.CancelPursuit();
         }
 
         State = state;
@@ -250,6 +344,9 @@ public class CUnitCombatController : MonoBehaviour
             case EUnitCombatState.Reload:
                 _reloadEndsAt = now + _weapon.ReloadTime;
                 _unit.Animation?.SetReloadProgress(0f);
+                break;
+            case EUnitCombatState.Pursue:
+                _nextRepath = now;
                 break;
         }
 

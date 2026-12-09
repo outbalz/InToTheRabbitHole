@@ -11,6 +11,8 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     [SerializeField] private int _teamId;
     [SerializeField, Range(1, 8)] private int _formationPairsPerRow = 3;
     [SerializeField, Min(1)] private int _formationSideSpacing = 2;
+    [SerializeField, Min(0f), Tooltip("Maximum distance for an autonomous pursuit. Supports ignore this value.")]
+    private float _chaseRange;
     [SerializeField] private SUnitWeaponSettings _weapon = SUnitWeaponSettings.Default;
 
     public CUnitManager Prefab => _prefab;
@@ -21,5 +23,6 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     public int TeamId => _teamId;
     public int FormationPairsPerRow => _formationPairsPerRow;
     public int FormationSideSpacing => _formationSideSpacing;
+    public float ChaseRange => Mathf.Max(0f, _chaseRange);
     public SUnitWeaponSettings Weapon => _weapon;
 }

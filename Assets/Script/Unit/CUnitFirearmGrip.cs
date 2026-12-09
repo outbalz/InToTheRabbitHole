@@ -20,6 +20,7 @@ public class CUnitFirearmGrip : MonoBehaviour
     [SerializeField] private AnimationCurve _reloadGripWeight = AnimationCurve.Constant(0f, 1f, 1f);
 
     private Animator _animator;
+    private CUnitAnimationController _unitAnimation;
     private RuntimeAnimatorController _controller;
     private Transform _upperArm;
     private Transform _forearm;
@@ -33,6 +34,7 @@ public class CUnitFirearmGrip : MonoBehaviour
     private void Awake()
     {
         _animator = GetComponent<Animator>();
+        _unitAnimation = GetComponentInParent<CUnitAnimationController>();
 
         if (!_animator.isHuman || _weaponAnchor == null || _leftHandGrip == null)
         {
@@ -69,6 +71,11 @@ public class CUnitFirearmGrip : MonoBehaviour
     {
 
         if (!_animator.isActiveAndEnabled || !_animator.isInitialized || _leftHandGrip == null)
+        {
+            return;
+        }
+
+        if (_unitAnimation != null && !_unitAnimation.ShouldUpdateGrip(_animator))
         {
             return;
         }

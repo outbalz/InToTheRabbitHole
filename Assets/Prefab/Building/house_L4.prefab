@@ -9,6 +9,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 5955498872650222389}
+  - component: {fileID: 3462469485088073292}
   m_Layer: 0
   m_Name: house_L4
   m_TagString: Untagged
@@ -50,6 +51,20 @@ Transform:
   - {fileID: 3790184971534438090}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &3462469485088073292
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 42803215225233026}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1910a1117e8db34ab92f454df859447, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CBuildingGridFootprint
+  _localSize: {x: 0, y: 0}
+  _localCenter: {x: 0, y: 0}
 --- !u!1001 &208232561496575220
 PrefabInstance:
   m_ObjectHideFlags: 0

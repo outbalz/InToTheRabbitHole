@@ -9,6 +9,8 @@ public class CUnitManager : MonoBehaviour
     [SerializeField] private CUnitPathFindingHandler _navigation;
     [SerializeField] private CUnitAnimationController _animation;
     [SerializeField] private CUnitCombatController _combat;
+    [SerializeField, Tooltip("Optional definition for units placed directly in a scene.")]
+    private SOUnitDefinition _sceneDefinition;
     [SerializeField] private EUnitNavigationRole _role = EUnitNavigationRole.Leader;
     [SerializeField] private CUnitManager _leader;
     [SerializeField] private int _pushPriority;
@@ -33,7 +35,16 @@ public class CUnitManager : MonoBehaviour
     internal bool IsRegistered => _navigation != null && _navigation.OccupiedCell >= 0;
     internal int SpawnVersion => _spawnVersion;
 
-    private void Awake() => CacheComponents();
+    private void Awake()
+    {
+        CacheComponents();
+
+        if (Definition == null && _sceneDefinition != null)
+        {
+            InitializeSpawn(_sceneDefinition, _leader);
+        }
+
+    }
 
     private void OnDisable() => Deactivated?.Invoke(this);
 

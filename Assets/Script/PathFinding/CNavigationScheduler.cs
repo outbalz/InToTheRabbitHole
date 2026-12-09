@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Unity.Collections;
 using Unity.Jobs;
+using Unity.Mathematics;
 using UnityEngine;
 
 internal struct SNavigationRequest
@@ -58,7 +59,7 @@ internal sealed class CNavigationScheduler : IDisposable
     private readonly int _maxJobs;
     // Stops and final goals are exclusive. Transit claims can be shared within one team.
     private readonly CUnitManager[] _stops;
-    private readonly List<CUnitManager>[] _unitsByPosition;
+    private readonly CCombatTargetSearch _combatSearch;
     private readonly CUnitManager[] _goals;
     private readonly CUnitManager[] _formationGoals;
     private readonly Dictionary<int, CUnitManager> _yieldingSupports = new Dictionary<int, CUnitManager>();
@@ -69,13 +70,18 @@ internal sealed class CNavigationScheduler : IDisposable
     private readonly HashSet<int> _routeCells = new HashSet<int>();
     private readonly Queue<int> _localFrontier = new Queue<int>();
     private readonly Dictionary<int, int> _localFirstSteps = new Dictionary<int, int>();
+    private CEnemyMarchObjective _objective;
+    private NativeArray<int> _objectiveFlow;
+    private NativeArray<int> _objectiveFrontier;
+    private JobHandle _objectiveJob;
+    private bool _objectiveJobRunning;
 
     public CNavigationScheduler(CGrid<bool> grid, int clusterSize, int maxJobs)
     {
         _grid = grid;
         int cells = grid.Width * grid.Height;
         _stops = new CUnitManager[cells];
-        _unitsByPosition = new List<CUnitManager>[cells];
+        _combatSearch = new CCombatTargetSearch(grid);
         _goals = new CUnitManager[cells];
         _formationGoals = new CUnitManager[cells];
         _transitTeams = new int[cells];
@@ -97,7 +103,45 @@ internal sealed class CNavigationScheduler : IDisposable
         return _map.Regions[cell] < 0 ? -1 : cell;
     }
 
+    public void SetObjective(CEnemyMarchObjective objective)
+    {
+
+        if (!ReferenceEquals(_objective, objective))
+        {
+            ReleaseObjectiveFlow();
+            _objective = objective;
+        }
+
+    }
+
+    public int ObjectiveStep(int cell)
+    {
+
+        if (_objective == null || !_objective.isActiveAndEnabled)
+        {
+            return -1;
+        }
+
+        if (!_objectiveFlow.IsCreated)
+        {
+            Vector3 offset = (_objective.Position - _grid.OriginPosition) / _grid.CellSize;
+            _objectiveFlow = new NativeArray<int>(_map.Regions.Length, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            _objectiveFrontier = new NativeArray<int>(_map.Regions.Length, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            SObjectiveFlowJob job = new SObjectiveFlowJob
+            {
+                Regions = _map.Regions, Flow = _objectiveFlow, Frontier = _objectiveFrontier, Width = _map.Width,
+                Height = _map.Height, Center = new float2(offset.x, offset.z), Radius = _objective.ArrivalRadius / _grid.CellSize
+            };
+            _objectiveJob = job.Schedule();
+            _objectiveJobRunning = true;
+            JobHandle.ScheduleBatchedJobs();
+        }
+
+        return _objectiveJobRunning ? -1 : _objectiveFlow[cell];
+    }
+
     public Vector3 Position(int cell) => _grid.GetWorldPosition(cell % _map.Width, cell / _map.Width);
+    public float SurfaceHeight(Vector3 position) => _grid.GetSurfaceHeight(position);
     public float CellSize => _grid.CellSize;
 
     public Vector2Int Coordinates(int cell) => new Vector2Int(cell % _grid.Width, cell / _grid.Width);
@@ -113,74 +157,12 @@ internal sealed class CNavigationScheduler : IDisposable
             return cell;
         }
 
-        RemoveUnitPosition(unit, previous);
-
-        if (cell >= 0)
-        {
-            _unitsByPosition[cell] ??= new List<CUnitManager>(1);
-            _unitsByPosition[cell].Add(unit);
-        }
-
+        _combatSearch.SetCell(unit, cell);
         return cell;
     }
 
-    public void RemoveUnitPosition(CUnitManager unit, int cell)
-    {
-
-        if (cell >= 0)
-        {
-            _unitsByPosition[cell]?.Remove(unit);
-        }
-
-    }
-
-    public CUnitManager FindNearestEnemy(CUnitManager seeker, float range)
-    {
-        Vector3 origin = seeker.transform.position;
-        Vector3 extent = new Vector3(range, 0f, range);
-        _grid.GetXY(origin - extent, out int minX, out int minY);
-        _grid.GetXY(origin + extent, out int maxX, out int maxY);
-        float bestDistance = range * range;
-        CUnitManager nearest = null;
-        int maxRow = Mathf.Min(maxY, _grid.Height - 1);
-        int maxColumn = Mathf.Min(maxX, _grid.Width - 1);
-
-        for (int y = Mathf.Max(0, minY); y <= maxRow; y++)
-        {
-
-            for (int x = Mathf.Max(0, minX); x <= maxColumn; x++)
-            {
-                List<CUnitManager> cell = _unitsByPosition[x + y * _grid.Width];
-
-                if (cell == null)
-                {
-                    continue;
-                }
-
-                foreach (CUnitManager unit in cell)
-                {
-
-                    if (unit == null || !unit.isActiveAndEnabled || unit.TeamId == seeker.TeamId)
-                    {
-                        continue;
-                    }
-
-                    float distance = PlanarDistanceSquared(origin, unit.transform.position);
-
-                    if (distance <= bestDistance && (nearest == null || distance < bestDistance))
-                    {
-                        bestDistance = distance;
-                        nearest = unit;
-                    }
-
-                }
-
-            }
-
-        }
-
-        return nearest;
-    }
+    public void RemoveUnitPosition(CUnitManager unit) => _combatSearch.SetCell(unit, -1);
+    public void EnqueueTargetSearch(CUnitManager unit, float range, int ticket) => _combatSearch.Enqueue(unit, range, ticket);
 
     internal static float PlanarDistanceSquared(Vector3 from, Vector3 to)
     {
@@ -307,6 +289,77 @@ internal sealed class CNavigationScheduler : IDisposable
             (_transitCounts[cell] == 0 || _transitTeams[cell] == unit.TeamId);
     }
 
+    public CUnitManager FindPursuitBlocker(CUnitManager unit, int from, int to)
+    {
+
+        if (!CGridSteps.CanStep(from, to, _grid.Width, _map.Regions))
+        {
+            return null;
+        }
+
+        CUnitManager blocker = EnemyBlockingTravelCell(unit, to);
+        Vector2Int delta = Coordinates(to) - Coordinates(from);
+
+        if (blocker == null && delta.x != 0 && delta.y != 0)
+        {
+            blocker = EnemyBlockingTravelCell(unit, from + delta.x) ?? EnemyBlockingTravelCell(unit, to - delta.x);
+        }
+
+        if (blocker != null)
+        {
+            return blocker;
+        }
+
+        // A unit can also block the landing through its radius without standing in the landing cell.
+        float radius = unit.Navigation.OccupancyRadius;
+        int reach = Mathf.CeilToInt((radius + _largestStopRadius) / _grid.CellSize) - 1;
+        Vector2Int center = Coordinates(to);
+        Vector3 landing = Position(to);
+        float best = float.PositiveInfinity;
+
+        for (int y = Mathf.Max(0, center.y - reach); y <= Mathf.Min(_grid.Height - 1, center.y + reach); y++)
+        {
+
+            for (int x = Mathf.Max(0, center.x - reach); x <= Mathf.Min(_grid.Width - 1, center.x + reach); x++)
+            {
+                CUnitManager candidate = _stops[x + y * _grid.Width];
+
+                if (candidate == null || candidate.TeamId == unit.TeamId || !candidate.isActiveAndEnabled)
+                {
+                    continue;
+                }
+
+                float distance = PlanarDistanceSquared(landing, candidate.transform.position);
+                float stopDistance = PlanarDistanceSquared(landing, Position(x + y * _grid.Width));
+
+                if (distance < best && OverlapsStop(unit, candidate, radius, distance) &&
+                    OverlapsStop(unit, candidate, radius, stopDistance))
+                {
+                    blocker = candidate;
+                    best = distance;
+                }
+
+            }
+
+        }
+
+        return blocker;
+    }
+
+    private CUnitManager EnemyBlockingTravelCell(CUnitManager unit, int cell)
+    {
+        CUnitManager stop = _stops[cell];
+
+        if (stop != null && stop.isActiveAndEnabled && stop.TeamId != unit.TeamId && _combatSearch.OccupiesCell(stop, cell))
+        {
+            return stop;
+        }
+
+        return _transitCounts[cell] > 0 && _transitTeams[cell] != unit.TeamId
+            ? _combatSearch.GetEnemyInCell(unit, cell)
+            : null;
+    }
+
     public int ClaimGoal(CUnitManager unit, int requested, int start)
     {
 
@@ -349,6 +402,57 @@ internal sealed class CNavigationScheduler : IDisposable
         }
 
     }
+
+    public int ClaimPursuitGoal(CUnitManager unit, int start, Vector3 target, float range)
+    {
+        Vector3 extent = new Vector3(range, 0f, range);
+        _grid.GetXY(target - extent, out int minX, out int minY);
+        _grid.GetXY(target + extent, out int maxX, out int maxY);
+        float rangeSquared = range * range;
+        float preferredRange = Mathf.Max(0f, range - _grid.CellSize * 0.4f);
+        float preferredSquared = preferredRange * preferredRange;
+        int best = -1;
+        float bestCost = float.PositiveInfinity;
+        int lastRow = Mathf.Min(maxY, _grid.Height - 1);
+        int lastColumn = Mathf.Min(maxX, _grid.Width - 1);
+
+        for (int y = Mathf.Max(0, minY); y <= lastRow; y++)
+        {
+
+            for (int x = Mathf.Max(0, minX); x <= lastColumn; x++)
+            {
+                int cell = x + y * _grid.Width;
+                float targetDistance = PlanarDistanceSquared(Position(cell), target);
+
+                if (cell == start || targetDistance > rangeSquared || !_map.AreConnected(start, cell))
+                {
+                    continue;
+                }
+
+                float cost = CGridSteps.Distance(start, cell, _grid.Width) +
+                    (targetDistance > preferredSquared ? 10f : 0f);
+
+                if (cost >= bestCost || !CanStop(unit, cell))
+                {
+                    continue;
+                }
+
+                best = cell;
+                bestCost = cost;
+            }
+
+        }
+
+        if (best >= 0)
+        {
+            _goals[best] = unit;
+        }
+
+        return best;
+    }
+
+    public bool IsUsablePursuitGoal(CUnitManager unit, int goal, Vector3 target, float range) =>
+        PlanarDistanceSquared(Position(goal), target) <= range * range && CanStop(unit, goal);
 
     public int FindStopNear(CUnitManager unit, int requested, int start, int radius)
     {
@@ -798,6 +902,14 @@ internal sealed class CNavigationScheduler : IDisposable
 
     public void Tick()
     {
+        _combatSearch.Tick();
+
+        if (_objectiveJobRunning && _objectiveJob.IsCompleted)
+        {
+            _objectiveJob.Complete();
+            _objectiveJobRunning = false;
+            _objectiveFrontier.Dispose();
+        }
 
         foreach (CSlot slot in _slots)
         {
@@ -864,8 +976,27 @@ internal sealed class CNavigationScheduler : IDisposable
         request.Unit != null && request.Unit.isActiveAndEnabled && request.Unit.Navigation.isActiveAndEnabled &&
         request.Unit.Navigation.IsCurrent(request);
 
+    private void ReleaseObjectiveFlow()
+    {
+
+        if (_objectiveJobRunning)
+        {
+            _objectiveJob.Complete();
+            _objectiveJobRunning = false;
+            _objectiveFrontier.Dispose();
+        }
+
+        if (_objectiveFlow.IsCreated)
+        {
+            _objectiveFlow.Dispose();
+        }
+
+    }
+
     public void Dispose()
     {
+        _combatSearch.Dispose();
+        ReleaseObjectiveFlow();
 
         foreach (CSlot slot in _slots)
         {

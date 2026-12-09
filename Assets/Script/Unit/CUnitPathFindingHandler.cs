@@ -6,6 +6,7 @@ public enum EUnitNavigationRole { Leader, Support, Enemy }
 public class CUnitPathFindingHandler : MonoBehaviour
 {
     private const int StraightLookAhead = 8;
+    private const int ObjectiveLookAhead = 3;
 
     [SerializeField] private Transform _targetTransform;
     [SerializeField, Range(1, 8)] private int _formationPairsPerRow = 3;
@@ -35,14 +36,19 @@ public class CUnitPathFindingHandler : MonoBehaviour
     private int _positionCell = -1;
     private int _reservedCell = -1;
     private int _moveGoal = -1;
+    private bool _pursuitMove;
+    private bool _pursuitLeg;
     private float _nextLeaderRetry;
+    private float _nextObjectiveCheck;
     private bool _straightMoving;
     private CapsuleCollider _capsule;
     internal float OccupancyRadius { get; private set; }
     internal int PathStart => _reservedCell >= 0 ? _reservedCell : _occupiedCell;
     internal int OccupiedCell => _occupiedCell;
     internal bool IsSettled => _moveGoal < 0 && _reservedCell < 0 && _path.Count == 0;
-    internal CUnitManager FindNearestEnemy(float range) => _navigation?.FindNearestEnemy(_unit, range);
+    internal bool HasManualMove => _unit.Role == EUnitNavigationRole.Leader && !_pursuitMove &&
+        (_moveGoal >= 0 || (_reservedCell >= 0 && !_pursuitLeg));
+    internal void RequestEnemySearch(float range, int ticket) => _navigation?.EnqueueTargetSearch(_unit, range, ticket);
     internal void InitializeFormation(SOUnitDefinition definition)
     {
 
@@ -113,6 +119,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         ClearMoveGoal();
         ClearSettledFormation();
         _nextLeaderRetry = 0f;
+        _nextObjectiveCheck = 0f;
         _trail.Clear();
         _heading = Vector2Int.zero;
         _nextFormationCheck = 0f;
@@ -128,14 +135,38 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
         _navigation?.ReleaseTransit(_transitClaims);
         _navigation?.ReleaseStop(_unit, _reservedCell >= 0 ? _reservedCell : _occupiedCell);
-        _navigation?.RemoveUnitPosition(_unit, _positionCell);
+        _navigation?.RemoveUnitPosition(_unit);
         ResetNavigation();
         _occupiedCell = -1;
         _positionCell = -1;
         _reservedCell = -1;
+        _pursuitLeg = false;
         _straightMoving = false;
         _waypoints.Clear();
         _navigation = null;
+    }
+
+    internal Vector3? PrepareForGridRebuild(CNavigationScheduler oldNavigation)
+    {
+
+        if (_navigation != oldNavigation)
+        {
+            return null;
+        }
+
+        Vector3? destination = HasManualMove && _moveGoal >= 0 ? _navigation.Position(_moveGoal) : null;
+        UnbindGrid();
+        return destination;
+    }
+
+    internal void ResumeAfterGridRebuild()
+    {
+
+        if (isActiveAndEnabled && _unitMovementController != null && _unit.isActiveAndEnabled)
+        {
+            BindGrid();
+        }
+
     }
 
     private bool BindGrid()
@@ -204,20 +235,73 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
         if (_moveGoal >= 0)
         {
-
-            foreach (CUnitManager support in _supports)
-            {
-
-                if (support != null)
-                {
-                    support.Navigation.ClearSettledFormation();
-                }
-
-            }
-
-            Queue(ENavigationSearch.LeaderPath, _pathVersion, _moveGoal);
+            QueueMove();
         }
 
+    }
+
+    internal void RequestPursuit(Vector3 target, float range)
+    {
+
+        if (_unit.Role == EUnitNavigationRole.Support || !isActiveAndEnabled || HasManualMove || !BindGrid())
+        {
+            return;
+        }
+
+        if (_pursuitMove && _navigation.IsUsablePursuitGoal(_unit, _moveGoal, target, range))
+        {
+            return;
+        }
+
+        // Plan from the reserved landing cell while the current leg is still in motion.
+        int start = PathStart;
+
+        if (CNavigationScheduler.PlanarDistanceSquared(_navigation.Position(start), target) <= range * range)
+        {
+            return;
+        }
+
+        int goal = _navigation.ClaimPursuitGoal(_unit, start, target, range);
+
+        if (goal < 0)
+        {
+            return;
+        }
+
+        CancelPursuit();
+        _moveGoal = goal;
+        _pursuitMove = true;
+        QueueMove();
+    }
+
+    internal void CancelPursuit()
+    {
+
+        if (!_pursuitMove)
+        {
+            return;
+        }
+
+        _pathVersion++;
+        _path.Clear();
+        _nextLeaderRetry = 0f;
+        ClearMoveGoal();
+    }
+
+    private void QueueMove()
+    {
+
+        foreach (CUnitManager support in _supports)
+        {
+
+            if (support != null)
+            {
+                support.Navigation.ClearSettledFormation();
+            }
+
+        }
+
+        Queue(ENavigationSearch.LeaderPath, _pathVersion, _moveGoal);
     }
 
     internal void ResetFollowing()
@@ -234,14 +318,15 @@ public class CUnitPathFindingHandler : MonoBehaviour
             return;
         }
 
-        if (_unit.Role == EUnitNavigationRole.Leader)
-        {
-            AdvanceLeader();
-            return;
-        }
-
         if (_unit.Role != EUnitNavigationRole.Support)
         {
+            AdvancePath();
+
+            if (_unit.Role == EUnitNavigationRole.Enemy && IsSettled && _unit.Combat?.CanAdvanceObjective != false)
+            {
+                AdvanceObjective();
+            }
+
             return;
         }
 
@@ -487,6 +572,54 @@ public class CUnitPathFindingHandler : MonoBehaviour
         return next;
     }
 
+    private void AdvanceObjective()
+    {
+
+        if (Time.time < _nextObjectiveCheck)
+        {
+            return;
+        }
+
+        _nextObjectiveCheck = Time.time + 0.1f;
+        int count = 0;
+        int cell = _occupiedCell;
+
+        while (count < ObjectiveLookAhead)
+        {
+            int next = _navigation.ObjectiveStep(cell);
+
+            if (next < 0 || next == cell)
+            {
+                break;
+            }
+
+            _straightCandidates[count++] = next;
+            cell = next;
+        }
+
+        for (int i = count - 1; i >= 0; i--)
+        {
+
+            if (TryMoveToStop(_straightCandidates[i]))
+            {
+                return;
+            }
+
+        }
+
+        if (count > 0)
+        {
+            int detour = _navigation.LocalStep(_unit, _occupiedCell, cell, OccupancyRadius);
+
+            if (detour >= 0)
+            {
+                TryMoveToStop(detour);
+            }
+
+        }
+
+    }
+
     private void Queue(ENavigationSearch mode, int version, int goal)
     {
         _navigation.Enqueue(new SNavigationRequest
@@ -495,7 +628,9 @@ public class CUnitPathFindingHandler : MonoBehaviour
         });
     }
 
-    internal bool IsCurrent(SNavigationRequest request) => _unit.Role == EUnitNavigationRole.Leader && request.Version == (request.Mode == ENavigationSearch.FlowField ? _fieldVersion : _pathVersion);
+    internal bool IsCurrent(SNavigationRequest request) => request.Mode == ENavigationSearch.FlowField
+        ? _unit.Role == EUnitNavigationRole.Leader && request.Version == _fieldVersion
+        : _unit.Role != EUnitNavigationRole.Support && request.Version == _pathVersion;
 
     internal void Reject(SNavigationRequest request)
     {
@@ -541,7 +676,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
             _path.Push(cell);
         }
 
-        AdvanceLeader();
+        AdvancePath();
     }
 
     private void TryYieldStop()
@@ -613,6 +748,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         }
 
         _reservedCell = cell;
+        _pursuitLeg = _pursuitMove;
         int waypoint = _waypoints.Count > 0 ? _waypoints[_nextWaypoint++] : cell;
         _unitMovementController.MoveTo(_navigation.Position(waypoint));
         return true;
@@ -622,6 +758,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
     {
         _navigation?.ReleaseGoal(_unit, _moveGoal);
         _moveGoal = -1;
+        _pursuitMove = false;
     }
 
     private void OnArrival()
@@ -642,21 +779,29 @@ public class CUnitPathFindingHandler : MonoBehaviour
         _navigation.ReleaseTransit(_transitClaims);
         _occupiedCell = _reservedCell;
         _reservedCell = -1;
+        _pursuitLeg = false;
         _straightMoving = false;
 
         if (_moveGoal == _occupiedCell)
         {
+            bool reachedPursuitGoal = _pursuitMove;
             ClearMoveGoal();
+
+            if (reachedPursuitGoal)
+            {
+                _unit.Combat?.RefreshPursuitPath();
+            }
+
         }
 
-        if (_unit.Role == EUnitNavigationRole.Leader)
+        if (_unit.Role != EUnitNavigationRole.Support)
         {
-            AdvanceLeader();
+            AdvancePath();
         }
 
     }
 
-    private void AdvanceLeader()
+    private void AdvancePath()
     {
 
         if (_reservedCell >= 0 || _path.Count == 0 || Time.time < _nextLeaderRetry)
@@ -664,13 +809,20 @@ public class CUnitPathFindingHandler : MonoBehaviour
             return;
         }
 
+        if (_pursuitMove && _unit.Combat?.ShouldContinuePursuit != true)
+        {
+            CancelPursuit();
+            return;
+        }
+
         int count = 0;
+        int lookAhead = _pursuitMove ? 3 : StraightLookAhead;
 
         foreach (int cell in _path)
         {
             _straightCandidates[count++] = cell;
 
-            if (count == StraightLookAhead)
+            if (count == lookAhead)
             {
                 break;
             }
@@ -688,16 +840,26 @@ public class CUnitPathFindingHandler : MonoBehaviour
         }
 
         // An allied queue can occupy every nearby stopping cell. Try landing beyond it.
-        int distance = 0;
-
-        foreach (int cell in _path)
+        if (!_pursuitMove)
         {
+            int distance = 0;
 
-            if (++distance > count && TryAdvanceTo(cell, distance))
+            foreach (int cell in _path)
             {
-                return;
+
+                if (++distance > count && TryAdvanceTo(cell, distance))
+                {
+                    return;
+                }
+
             }
 
+        }
+
+        else if (_unit.Combat != null &&
+            _unit.Combat.TryEngagePursuitBlocker(_navigation.FindPursuitBlocker(_unit, _occupiedCell, _path.Peek())))
+        {
+            return;
         }
 
         _nextLeaderRetry = Time.time + 0.1f;
@@ -740,14 +902,16 @@ public class CUnitPathFindingHandler : MonoBehaviour
             return;
         }
 
-        _positionCell = _navigation.UpdateUnitPosition(_unit, _positionCell);
-
         if (_reservedCell < 0)
         {
+            _positionCell = _navigation.UpdateUnitPosition(_unit, _positionCell);
             return;
         }
 
         Vector3 position = transform.position;
+        position.y = _navigation.SurfaceHeight(position);
+        transform.position = position;
+        _positionCell = _navigation.UpdateUnitPosition(_unit, _positionCell);
         int cell = _navigation.Cell(position);
 
         if (cell >= 0 && cell != _occupiedCell)
