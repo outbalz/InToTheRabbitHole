@@ -1848,6 +1848,7 @@ GameObject:
   - component: {fileID: 60830581}
   - component: {fileID: 60830582}
   - component: {fileID: 60830583}
+  - component: {fileID: 60830584}
   m_Layer: 0
   m_Name: Village overview
   m_TagString: MainCamera
@@ -2040,8 +2041,23 @@ MonoBehaviour:
   _worldEnd: 0.94
   _horizonDensity: 1
   _screenColor: {r: 0.9, g: 0.86, b: 0.78, a: 1}
-  _screenDensity: 0.6
+  _screenDensity: 0.18
   _screenWidth: 0.19
+--- !u!114 &60830584
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 60830576}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5469cb69119cf244d93153452f2e7793, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CPixelArtPreview
+  _pixelHeight: 720
+  _colorSteps: 16
+  _paletteStrength: 0.75
 --- !u!1001 &63896355
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -29186,7 +29202,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!4 &1360284062
 Transform:
   m_ObjectHideFlags: 0

@@ -14,6 +14,12 @@ public class CUnitAnimationController : MonoBehaviour
 
     private static readonly int SpeedParameter = Animator.StringToHash("Speed");
     private static readonly int IdleState = Animator.StringToHash("Base Layer.Idle");
+    private static readonly int[] DeathStates =
+    {
+        Animator.StringToHash("Base Layer.Death01"),
+        Animator.StringToHash("Base Layer.Death02"),
+        Animator.StringToHash("Base Layer.Death03")
+    };
     private static readonly int WeaponHoldState = Animator.StringToHash("Weapon.Hold");
     private static readonly int WeaponAimState = Animator.StringToHash("Weapon.Aim");
     private static readonly int WeaponAttackState = Animator.StringToHash("Weapon.Attack");
@@ -44,6 +50,9 @@ public class CUnitAnimationController : MonoBehaviour
     private float _posePhase;
     private float _originalAnimatorSpeed;
     private bool _poseScheduled;
+    private bool _wasEnabledBeforeDeath;
+    private int _mutedWeaponLayer = -1;
+    private float _weaponWeightBeforeDeath;
 
     private void Awake()
     {
@@ -80,6 +89,12 @@ public class CUnitAnimationController : MonoBehaviour
 
         RefreshAnimatorParameters();
 
+        if (_mutedWeaponLayer >= 0)
+        {
+            _animator.SetLayerWeight(_mutedWeaponLayer, _weaponWeightBeforeDeath);
+            _mutedWeaponLayer = -1;
+        }
+
         if (_hasSpeedParameter)
         {
             _animator.SetFloat(SpeedParameter, 0f);
@@ -95,6 +110,44 @@ public class CUnitAnimationController : MonoBehaviour
             _animator.Play(WeaponHoldState, _weaponLayer, 0f);
         }
 
+    }
+
+    internal int PlayDeath()
+    {
+        _wasEnabledBeforeDeath = enabled;
+        enabled = false;
+
+        if (_animator == null || !_animator.isActiveAndEnabled || !_animator.isInitialized)
+        {
+            return 0;
+        }
+
+        int state = DeathStates[Random.Range(0, DeathStates.Length)];
+
+        if (!_animator.HasState(0, state))
+        {
+            return 0;
+        }
+
+        RefreshAnimatorParameters();
+
+        if (_weaponLayer >= 0)
+        {
+            _mutedWeaponLayer = _weaponLayer;
+            _weaponWeightBeforeDeath = _animator.GetLayerWeight(_weaponLayer);
+            _animator.SetLayerWeight(_weaponLayer, 0f);
+        }
+
+        _animator.Play(state, 0, 0f);
+        return state;
+    }
+
+    internal void RestoreAfterDeath() => enabled = _wasEnabledBeforeDeath;
+
+    internal bool IsDeathAnimationPlaying(int state)
+    {
+        AnimatorStateInfo info = _animator.GetCurrentAnimatorStateInfo(0);
+        return info.fullPathHash == state && info.normalizedTime < 1f;
     }
 
     internal void PlayWeaponState(EUnitCombatState state, bool immediate = false)

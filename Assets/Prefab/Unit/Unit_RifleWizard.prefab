@@ -3563,6 +3563,7 @@ GameObject:
   - component: {fileID: 2887149196712986612}
   - component: {fileID: 1206401883482857185}
   - component: {fileID: 1206401883482857186}
+  - component: {fileID: 6286419179509236604}
   m_Layer: 6
   m_Name: Unit_RifleWizard
   m_TagString: Untagged
@@ -3678,6 +3679,7 @@ MonoBehaviour:
   _movement: {fileID: 6507757011998353545}
   _navigation: {fileID: 2887149196712986612}
   _animation: {fileID: 1206401883482857186}
+  _health: {fileID: 6286419179509236604}
   _role: 0
   _leader: {fileID: 0}
   _pushPriority: 10
@@ -8048,3 +8050,18 @@ Transform:
   - {fileID: 3271227734695818539}
   m_Father: {fileID: 1010739055460968825}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &6286419179509236604
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4639552865028462561}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9fac459331f0c7a4ba89036132c183df, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CUnitHealth
+  _corpseDuration: 3
+  _sinkDuration: 0.8
+  _sinkDepth: 2.5

@@ -6365,6 +6365,8 @@ GameObject:
   - component: {fileID: 9218481701416452946}
   - component: {fileID: 6095742124218422117}
   - component: {fileID: 6059413355747533642}
+  - component: {fileID: 4082990582503852041}
+  - component: {fileID: 3949404805922896572}
   m_Layer: 6
   m_Name: Unit_RedRabbitLeader
   m_TagString: Untagged
@@ -6494,6 +6496,7 @@ MonoBehaviour:
   _navigation: {fileID: 5177320058211241430}
   _animation: {fileID: 7261588294066372402}
   _combat: {fileID: 6095742124218422117}
+  _health: {fileID: 3949404805922896572}
   _role: 0
   _leader: {fileID: 0}
   _pushPriority: 10
@@ -6589,6 +6592,21 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
+--- !u!114 &4082990582503852041
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8059401150524966405}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 62a3bdee292f874489af2b4c992d2004, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CUnitShotEffects
+  _muzzle: {fileID: 2907224163506205996}
+  _muzzleFlash: {fileID: 7231981944493977071, guid: b9197009a961d13478149b42609fbe25, type: 3}
+  _projectile: {fileID: 3585985107095250428, guid: d38876811a656f44a88e299d2d04d491, type: 3}
 --- !u!1 &8110807668014967837
 GameObject:
   m_ObjectHideFlags: 0
@@ -7398,6 +7416,11 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: d399d02c70961b141aadb10ccd66dad2, type: 3}
+--- !u!4 &2907224163506205996 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 1224557238907946820, guid: d399d02c70961b141aadb10ccd66dad2, type: 3}
+  m_PrefabInstance: {fileID: 4081959643260514920}
+  m_PrefabAsset: {fileID: 0}
 --- !u!4 &3990546307405308286 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 1136961072547631894, guid: d399d02c70961b141aadb10ccd66dad2, type: 3}
@@ -7408,3 +7431,18 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 5352747379746303724, guid: d399d02c70961b141aadb10ccd66dad2, type: 3}
   m_PrefabInstance: {fileID: 4081959643260514920}
   m_PrefabAsset: {fileID: 0}
+--- !u!114 &3949404805922896572
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8059401150524966405}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9fac459331f0c7a4ba89036132c183df, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CUnitHealth
+  _corpseDuration: 3
+  _sinkDuration: 0.8
+  _sinkDepth: 2.5

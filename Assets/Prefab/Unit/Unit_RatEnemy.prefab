@@ -1034,6 +1034,7 @@ GameObject:
   - component: {fileID: 5532811651530071970}
   - component: {fileID: 4985517774783671850}
   - component: {fileID: 4627137383661669263}
+  - component: {fileID: 2693681246792708040}
   m_Layer: 0
   m_Name: Unit_RatEnemy
   m_TagString: Untagged
@@ -1166,6 +1167,7 @@ MonoBehaviour:
   _animation: {fileID: 5532811651530071970}
   _combat: {fileID: 4627137383661669263}
   _sceneDefinition: {fileID: 11400000, guid: 59de59b169c08e744854d6082e8996ef, type: 2}
+  _health: {fileID: 2693681246792708040}
   _role: 2
   _leader: {fileID: 0}
   _pushPriority: 0
@@ -5789,3 +5791,18 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 1143878443046834707, guid: 4e24c7f146293ca478b12d0a0bcaa231, type: 3}
   m_PrefabInstance: {fileID: 8673264282680882009}
   m_PrefabAsset: {fileID: 0}
+--- !u!114 &2693681246792708040
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1593679460152737581}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9fac459331f0c7a4ba89036132c183df, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CUnitHealth
+  _corpseDuration: 3
+  _sinkDuration: 0.8
+  _sinkDepth: 2.5

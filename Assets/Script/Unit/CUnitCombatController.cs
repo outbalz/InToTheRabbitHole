@@ -11,6 +11,7 @@ public class CUnitCombatController : MonoBehaviour
 
     private CUnitManager _unit;
     private SUnitWeaponSettings _weapon;
+    private CUnitShotEffects _shotEffects;
     private int _targetVersion;
     private float _nextScan;
     private float _aimReadyAt;
@@ -34,6 +35,7 @@ public class CUnitCombatController : MonoBehaviour
     {
         _unit = unit;
         _weapon = weapon;
+        _shotEffects = weapon.UsesMagazine ? GetComponent<CUnitShotEffects>() : null;
         RoundsRemaining = weapon.MagazineSize;
         ResetCombat();
         enabled = weapon.Type != EUnitWeaponType.None && weapon.MaximumRange > 0f;
@@ -175,10 +177,25 @@ public class CUnitCombatController : MonoBehaviour
 
     private void Fire(float now)
     {
+        CUnitManager target = Target;
         RoundsRemaining -= _weapon.UsesMagazine ? 1 : 0;
         _readyToAttackAt = now + _weapon.Cooldown;
 
         _unit.Animation?.PlayWeaponState(EUnitCombatState.Attack, immediate: _weapon.AutomaticFire);
+
+        if (target == null || !target.IsAlive)
+        {
+            return;
+        }
+
+        float distance = Mathf.Sqrt(CNavigationScheduler.PlanarDistanceSquared(transform.position, target.transform.position));
+        float damage = target.Health.CalculateDamage(_weapon, distance);
+
+        if (_shotEffects == null || !_shotEffects.QueueShot(target, damage))
+        {
+            target.Health.ApplyDamage(damage);
+        }
+
     }
 
     private void UpdateReload(float now)
@@ -313,7 +330,7 @@ public class CUnitCombatController : MonoBehaviour
 
     private bool IsTargetValid(CUnitManager target, int spawnVersion, float range)
     {
-        return target != null && target.isActiveAndEnabled && target.IsRegistered &&
+        return target != null && target.IsAlive && target.isActiveAndEnabled && target.IsRegistered &&
             target.SpawnVersion == spawnVersion && target.TeamId != _unit.TeamId &&
             CNavigationScheduler.PlanarDistanceSquared(transform.position, target.transform.position) <= range * range;
     }

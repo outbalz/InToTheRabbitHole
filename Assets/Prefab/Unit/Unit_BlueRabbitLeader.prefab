@@ -5408,6 +5408,8 @@ GameObject:
   - component: {fileID: 7831616513432894065}
   - component: {fileID: 5531429597897051130}
   - component: {fileID: 5258588630664334058}
+  - component: {fileID: 1163281158590395526}
+  - component: {fileID: 3439228286674043255}
   m_Layer: 6
   m_Name: Unit_BlueRabbitLeader
   m_TagString: Untagged
@@ -5521,6 +5523,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CUnitAnimationController
   _animator: {fileID: 7719426139749620529}
+  _useDistanceBasedPoseRate: 1
 --- !u!114 &7831616513432894065
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5537,6 +5540,8 @@ MonoBehaviour:
   _navigation: {fileID: 6974944400988353960}
   _animation: {fileID: 2523626160643653896}
   _combat: {fileID: 5531429597897051130}
+  _sceneDefinition: {fileID: 0}
+  _health: {fileID: 3439228286674043255}
   _role: 0
   _leader: {fileID: 0}
   _pushPriority: 10
@@ -5567,7 +5572,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CUnitFirearmGrip
   _weaponAnchor: {fileID: 7892381227954908993}
   _leftHandGrip: {fileID: 965911801168449025}
-  _aimPosition: {x: 0.05881766, y: -0.011263369, z: -0.0020775832}
+  _aimPosition: {x: 0, y: 0, z: -0.0020775832}
   _aimRotation: {x: 0.47493634, y: 0.49530762, z: 0.5305336, w: 0.49763426}
   _aimGripOffset: {x: 0, y: 0, z: 0}
   _holdWristRotation: {x: 0.033250555, y: 0.083587274, z: -0.995931, w: -0.005464901}
@@ -5632,6 +5637,21 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
+--- !u!114 &1163281158590395526
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7050629882524701096}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 62a3bdee292f874489af2b4c992d2004, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CUnitShotEffects
+  _muzzle: {fileID: 2806062808863950861}
+  _muzzleFlash: {fileID: 7231981944493977071, guid: b9197009a961d13478149b42609fbe25, type: 3}
+  _projectile: {fileID: 3585985107095250428, guid: d38876811a656f44a88e299d2d04d491, type: 3}
 --- !u!1 &7069943167451544408
 GameObject:
   m_ObjectHideFlags: 0
@@ -7442,3 +7462,23 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 5172837304716849925, guid: 140361c5c086957429eaa8b0145a6c62, type: 3}
   m_PrefabInstance: {fileID: 7378182076346722947}
   m_PrefabAsset: {fileID: 0}
+--- !u!4 &2806062808863950861 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 4653822328718336654, guid: 140361c5c086957429eaa8b0145a6c62, type: 3}
+  m_PrefabInstance: {fileID: 7378182076346722947}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &3439228286674043255
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7050629882524701096}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9fac459331f0c7a4ba89036132c183df, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CUnitHealth
+  _corpseDuration: 3
+  _sinkDuration: 0.8
+  _sinkDepth: 2.5

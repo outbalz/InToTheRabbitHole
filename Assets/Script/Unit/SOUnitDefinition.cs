@@ -9,6 +9,8 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     [SerializeField] private EUnitNavigationRole _role;
     [SerializeField] private int _pushPriority = 10;
     [SerializeField] private int _teamId;
+    [SerializeField, Min(1f)] private float _maximumHealth = 100f;
+    [SerializeField, Min(0f)] private float _armor;
     [SerializeField, Range(1, 8)] private int _formationPairsPerRow = 3;
     [SerializeField, Min(1)] private int _formationSideSpacing = 2;
     [SerializeField, Min(0f), Tooltip("Maximum distance for an autonomous pursuit. Supports ignore this value.")]
@@ -21,6 +23,8 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     public EUnitNavigationRole Role => _role;
     public int PushPriority => _pushPriority;
     public int TeamId => _teamId;
+    public float MaximumHealth => Mathf.Max(1f, _maximumHealth);
+    public float Armor => Mathf.Max(0f, _armor);
     public int FormationPairsPerRow => _formationPairsPerRow;
     public int FormationSideSpacing => _formationSideSpacing;
     public float ChaseRange => Mathf.Max(0f, _chaseRange);

@@ -18,6 +18,8 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
     [SerializeField, Min(1)] private int _maxConcurrentJobs = 4;
     [SerializeField, Tooltip("Optional override. If empty, use the objective marker nearest the map center.")]
     private CEnemyMarchObjective _enemyObjective;
+    [Header("Corpses")]
+    [SerializeField, Min(0)] private int _maxCorpses = 40;
     internal CNavigationScheduler Navigation { get; private set; }
     #endregion
 
@@ -30,11 +32,18 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
     private bool _footprintsDirty;
     private bool _objectiveDirty = true;
     private CEnemyMarchObjective _activeEnemyObjective;
+    private readonly CUnitCorpseRegistry _corpses = new CUnitCorpseRegistry();
     #endregion
 
     #region property
     public static CGrid<bool> Grid => Instance._grid;
     #endregion
+
+    internal void TrackCorpse(CUnitHealth health)
+    {
+        _grid.GetXY(health.transform.position, out int x, out int y);
+        _corpses.Add(health, new Vector2Int(x, y), _maxCorpses);
+    }
 
     protected override void Awake()
     {

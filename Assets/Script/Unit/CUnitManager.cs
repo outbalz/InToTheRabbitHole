@@ -1,14 +1,16 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 [DefaultExecutionOrder(-20)]
 [DisallowMultipleComponent]
-[RequireComponent(typeof(CUnitMovementCotroller), typeof(CUnitPathFindingHandler))]
+[RequireComponent(typeof(CUnitMovementCotroller), typeof(CUnitPathFindingHandler), typeof(CUnitHealth))]
 public class CUnitManager : MonoBehaviour
 {
     [SerializeField] private CUnitMovementCotroller _movement;
     [SerializeField] private CUnitPathFindingHandler _navigation;
     [SerializeField] private CUnitAnimationController _animation;
     [SerializeField] private CUnitCombatController _combat;
+    [SerializeField] private CUnitHealth _health;
     [SerializeField, Tooltip("Optional definition for units placed directly in a scene.")]
     private SOUnitDefinition _sceneDefinition;
     [SerializeField] private EUnitNavigationRole _role = EUnitNavigationRole.Leader;
@@ -18,6 +20,10 @@ public class CUnitManager : MonoBehaviour
 
     private int _spawnVersion;
     private int _leaderSpawnVersion;
+    private readonly List<Collider> _suspendedColliders = new List<Collider>();
+    private CUnitShotEffects _suspendedShotEffects;
+    private CUnitFirearmGrip _suspendedGrip;
+    private bool _suspendedAfterDeath;
 
     internal event System.Action<CUnitManager> Deactivated;
 
@@ -25,12 +31,15 @@ public class CUnitManager : MonoBehaviour
     public CUnitPathFindingHandler Navigation => _navigation;
     public CUnitAnimationController Animation => _animation;
     public CUnitCombatController Combat => _combat;
+    public CUnitHealth Health => _health;
+    public bool IsAlive => _health != null && _health.IsAlive;
     public SOUnitDefinition Definition { get; private set; }
     public EUnitNavigationRole Role => _role;
     public int PushPriority => _pushPriority;
     public int TeamId => _teamId;
-    public CUnitManager Leader => _leader != null && _leader._spawnVersion == _leaderSpawnVersion ? _leader : null;
-    public bool CanBeSelected => isActiveAndEnabled && _navigation != null && _navigation.isActiveAndEnabled &&
+    public CUnitManager Leader => _leader != null && _leader.isActiveAndEnabled &&
+        _leader._spawnVersion == _leaderSpawnVersion ? _leader : null;
+    public bool CanBeSelected => IsAlive && isActiveAndEnabled && _navigation != null && _navigation.isActiveAndEnabled &&
         _role == EUnitNavigationRole.Leader;
     internal bool IsRegistered => _navigation != null && _navigation.OccupiedCell >= 0;
     internal int SpawnVersion => _spawnVersion;
@@ -39,9 +48,19 @@ public class CUnitManager : MonoBehaviour
     {
         CacheComponents();
 
-        if (Definition == null && _sceneDefinition != null)
+        if (Definition != null)
+        {
+            return;
+        }
+
+        if (_sceneDefinition != null)
         {
             InitializeSpawn(_sceneDefinition, _leader);
+        }
+
+        else
+        {
+            _health.Initialize(this, null);
         }
 
     }
@@ -71,11 +90,17 @@ public class CUnitManager : MonoBehaviour
             _combat = GetComponent<CUnitCombatController>();
         }
 
+        if (_health == null && !TryGetComponent(out _health))
+        {
+            _health = gameObject.AddComponent<CUnitHealth>();
+        }
+
     }
 
     internal bool InitializeSpawn(SOUnitDefinition definition, CUnitManager leader)
     {
         CacheComponents();
+        RestoreAfterDeath();
 
         if (!enabled || _navigation == null || !_navigation.enabled || _movement == null || !_movement.enabled)
         {
@@ -96,12 +121,92 @@ public class CUnitManager : MonoBehaviour
         _role = definition.Role;
         _teamId = definition.TeamId;
         _pushPriority = definition.PushPriority;
+        _health.Initialize(this, definition);
         SetLeader(_role == EUnitNavigationRole.Support ? leader : null);
         _navigation.InitializeFormation(definition);
         _movement.InitializeSpawn(definition.MoveSpeed, definition.RotationSpeed);
         _animation?.ResetLocomotion();
         _combat?.Initialize(this, weapon);
         return true;
+    }
+
+    internal void DisableForDeath()
+    {
+        _suspendedAfterDeath = true;
+        _navigation.enabled = false;
+        _movement.enabled = false;
+
+        if (_combat != null)
+        {
+            _combat.enabled = false;
+        }
+
+        if (TryGetComponent(out CUnitShotEffects shots) && shots.enabled)
+        {
+            shots.FlushPendingShots();
+            shots.enabled = false;
+            _suspendedShotEffects = shots;
+        }
+
+        CUnitFirearmGrip grip = GetComponentInChildren<CUnitFirearmGrip>(true);
+
+        if (grip != null && grip.enabled)
+        {
+            grip.enabled = false;
+            _suspendedGrip = grip;
+        }
+
+        foreach (Collider collider in GetComponentsInChildren<Collider>(true))
+        {
+
+            if (collider.enabled)
+            {
+                collider.enabled = false;
+                _suspendedColliders.Add(collider);
+            }
+
+        }
+
+        enabled = false;
+    }
+
+    private void RestoreAfterDeath()
+    {
+
+        if (!_suspendedAfterDeath)
+        {
+            return;
+        }
+
+        _suspendedAfterDeath = false;
+        enabled = true;
+        _movement.enabled = true;
+        _navigation.enabled = true;
+        _animation?.RestoreAfterDeath();
+
+        if (_suspendedShotEffects != null)
+        {
+            _suspendedShotEffects.enabled = true;
+            _suspendedShotEffects = null;
+        }
+
+        if (_suspendedGrip != null)
+        {
+            _suspendedGrip.enabled = true;
+            _suspendedGrip = null;
+        }
+
+        foreach (Collider collider in _suspendedColliders)
+        {
+
+            if (collider != null)
+            {
+                collider.enabled = true;
+            }
+
+        }
+
+        _suspendedColliders.Clear();
     }
 
     public void RequestMove(Vector3 destination)
@@ -116,6 +221,12 @@ public class CUnitManager : MonoBehaviour
 
     public void Follow(CUnitManager leader)
     {
+
+        if (!IsAlive)
+        {
+            return;
+        }
+
         _navigation.ResetFollowing();
         _role = EUnitNavigationRole.Support;
         SetLeader(leader);
