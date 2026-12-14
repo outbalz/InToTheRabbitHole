@@ -33,6 +33,8 @@ public class CRTSCameraController : MonoBehaviour
     private float _baseOrthographicSize;
     private float _baseFieldOfView;
     private float _zoomOutLimit;
+    private Vector3 _initialGroundFocus;
+    private Rect _initialCameraSpan;
     private Vector3 _groundFocus;
     private float _zoom = 1f;
     private float _targetZoom = 1f;
@@ -71,11 +73,14 @@ public class CRTSCameraController : MonoBehaviour
             _groundFocus = transform.position + transform.forward * 20f;
         }
 
+        _initialGroundFocus = _groundFocus;
+        _initialCameraSpan = GroundSpan(transform.position, _groundFocus);
         _baseDistance = Vector3.Distance(transform.position, _groundFocus);
         _zoomOutLimit = _farthestZoom;
 
-        if (_limitToMap && TryGetGroundFootprint(GroundPlane, out Rect footprint))
+        if (_limitToMap && _camera.orthographic)
         {
+            Rect footprint = GetOrthographicFootprint(GroundPlane);
             float fit = Mathf.Min(_mapBounds.width / footprint.width, _mapBounds.height / footprint.height);
             _zoomOutLimit = Mathf.Min(_farthestZoom, Mathf.Max(1f, fit));
         }
@@ -129,9 +134,17 @@ public class CRTSCameraController : MonoBehaviour
             if (_dragging && GroundPoint(_camera.ScreenPointToRay(pointer), ground, out Vector3 current))
             {
                 _hasZoomAnchor = false;
-                MoveOnGround(_dragAnchor - current);
-                ClampToMap(ground);
-                GroundPoint(_camera.ScreenPointToRay(pointer), ground, out _dragAnchor);
+
+                if (!_camera.orthographic && _zoom != _targetZoom)
+                {
+                    _dragAnchor = current;
+                }
+                else
+                {
+                    MoveOnGround(_dragAnchor - current);
+                    ClampToMap(ground);
+                    GroundPoint(_camera.ScreenPointToRay(pointer), ground, out _dragAnchor);
+                }
             }
 
             return;
@@ -139,7 +152,7 @@ public class CRTSCameraController : MonoBehaviour
 
         _dragging = false;
 
-        if (scroll == 0f && _edgeBand > 0f && EdgePanReady(pointer))
+        if (scroll == 0f && _zoom == _targetZoom && _edgeBand > 0f && EdgePanReady(pointer))
         {
             PanAtEdge(pointer, viewport, ground);
         }
@@ -163,15 +176,34 @@ public class CRTSCameraController : MonoBehaviour
             return;
         }
 
-        Ray ray = _camera.ScreenPointToRay(pointer);
-        _zoomPointer = pointer;
-        _hasZoomAnchor = _zoom >= CloseViewStart && GroundPoint(ray, ground, out _zoomAnchor);
         _targetZoom = target;
 
+        // In perspective, dolly along the view and keep the ground focus and heading stable.
+        if (!_camera.orthographic)
+        {
+            _hasZoomAnchor = false;
+            return;
+        }
+
+        Ray ray = _camera.ScreenPointToRay(pointer);
+        _zoomPointer = pointer;
+        _hasZoomAnchor = _zoom >= CloseViewStart && TryGetZoomAnchor(ray, ground, out _zoomAnchor);
         if (!_hasCloseFocus && target < CloseViewStart)
         {
             SetCloseFocus(ray);
         }
+    }
+
+    private bool TryGetZoomAnchor(Ray ray, Plane ground, out Vector3 anchor)
+    {
+        if (!GroundPoint(ray, ground, out anchor) ||
+            _camera.transform.InverseTransformPoint(anchor).z > _camera.farClipPlane)
+        {
+            return false;
+        }
+
+        // At a shallow camera angle the cursor can project far beyond the playable map.
+        return !_limitToMap || _mapBounds.Contains(new Vector2(anchor.x, anchor.z));
     }
 
     private void SetCloseFocus(Ray ray)
@@ -241,10 +273,13 @@ public class CRTSCameraController : MonoBehaviour
         {
             Vector3 angles = _baseRotation.eulerAngles;
             rotation = Quaternion.Euler(Mathf.LerpAngle(angles.x, _closePitch, close),
-                Mathf.LerpAngle(angles.y, _closeYaw, close), Mathf.LerpAngle(angles.z, 0f, close));
+                _camera.orthographic ? Mathf.LerpAngle(angles.y, _closeYaw, close) : angles.y,
+                Mathf.LerpAngle(angles.z, 0f, close));
         }
 
-        Vector3 focus = Vector3.Lerp(_groundFocus, _closeFocus, close);
+        Vector3 focus = _camera.orthographic
+            ? Vector3.Lerp(_groundFocus, _closeFocus, close)
+            : _groundFocus + Vector3.up * (_closeFocusHeight * close);
         Vector3 position = focus - rotation * Vector3.forward * (_baseDistance * _zoom);
         transform.SetPositionAndRotation(position, rotation);
 
@@ -264,12 +299,14 @@ public class CRTSCameraController : MonoBehaviour
             _hasCloseFocus = false;
         }
 
-        ClampToMap(ground, moveCloseFocus: false);
+        ClampToMap(ground);
     }
 
     private float CloseViewWeight()
     {
-        float progress = _hasCloseFocus ? Mathf.InverseLerp(CloseViewStart, _closestZoom, _zoom) : 0f;
+        float progress = !_camera.orthographic || _hasCloseFocus
+            ? Mathf.InverseLerp(CloseViewStart, _closestZoom, _zoom)
+            : 0f;
         return Mathf.SmoothStep(0f, 1f, progress);
     }
 
@@ -323,56 +360,86 @@ public class CRTSCameraController : MonoBehaviour
         }
     }
 
-    private void ClampToMap(Plane ground, bool moveCloseFocus = true)
+    private void ClampToMap(Plane ground)
     {
         if (!_limitToMap)
         {
             return;
         }
 
-        // Near eye level the horizon can be visible. Constrain the camera and its focus.
-        float close = CloseViewWeight();
-        Rect footprint;
-
-        if (close > 0f || !TryGetGroundFootprint(ground, out footprint))
+        if (!_camera.orthographic)
         {
-            Vector3 cameraPosition = transform.position;
-            Vector3 focus = Vector3.Lerp(_groundFocus, _closeFocus, close);
-            footprint = Rect.MinMaxRect(Mathf.Min(cameraPosition.x, focus.x), Mathf.Min(cameraPosition.z, focus.z),
-                Mathf.Max(cameraPosition.x, focus.x), Mathf.Max(cameraPosition.z, focus.z));
+            // A perspective frustum can see beyond the map. Only constrain the point it looks at.
+            float focusX = Mathf.Clamp(_groundFocus.x, _mapBounds.xMin, _mapBounds.xMax);
+            float focusZ = Mathf.Clamp(_groundFocus.z, _mapBounds.yMin, _mapBounds.yMax);
+            MoveOnGround(new Vector3(focusX - _groundFocus.x, 0f, focusZ - _groundFocus.z));
+            return;
         }
 
-        float minX = _mapBounds.xMin - footprint.xMin;
-        float minZ = _mapBounds.yMin - footprint.yMin;
-        float x = Mathf.Clamp(0f, minX, Mathf.Max(minX, _mapBounds.xMax - footprint.xMax));
-        float z = Mathf.Clamp(0f, minZ, Mathf.Max(minZ, _mapBounds.yMax - footprint.yMax));
-        MoveOnGround(new Vector3(x, 0f, z), moveCloseFocus);
+        float close = CloseViewWeight();
+        Vector3 focus = Vector3.Lerp(_groundFocus, _closeFocus, close);
+        Rect cameraSpan = GroundSpan(transform.position, focus);
+        Rect footprint = GetOrthographicFootprint(ground);
+
+        if (close > 0f)
+        {
+            footprint = Rect.MinMaxRect(Mathf.Lerp(footprint.xMin, cameraSpan.xMin, close),
+                Mathf.Lerp(footprint.yMin, cameraSpan.yMin, close),
+                Mathf.Lerp(footprint.xMax, cameraSpan.xMax, close),
+                Mathf.Lerp(footprint.yMax, cameraSpan.yMax, close));
+        }
+
+        float x = ClampOffset(_mapBounds.xMin - footprint.xMin, _mapBounds.xMax - footprint.xMax,
+            _initialGroundFocus.x - focus.x, close);
+        float z = ClampOffset(_mapBounds.yMin - footprint.yMin, _mapBounds.yMax - footprint.yMax,
+            _initialGroundFocus.z - focus.z, close);
+        // Allow the authored camera to begin outside the map and ease that allowance out on zoom-in.
+        float overview = Mathf.InverseLerp(CloseViewStart, 1f, _zoom);
+        float west = Mathf.Lerp(_mapBounds.xMin, Mathf.Min(_mapBounds.xMin, _initialCameraSpan.xMin), overview) - cameraSpan.xMin;
+        float east = Mathf.Lerp(_mapBounds.xMax, Mathf.Max(_mapBounds.xMax, _initialCameraSpan.xMax), overview) - cameraSpan.xMax;
+        float south = Mathf.Lerp(_mapBounds.yMin, Mathf.Min(_mapBounds.yMin, _initialCameraSpan.yMin), overview) - cameraSpan.yMin;
+        float north = Mathf.Lerp(_mapBounds.yMax, Mathf.Max(_mapBounds.yMax, _initialCameraSpan.yMax), overview) - cameraSpan.yMax;
+        x = Mathf.Clamp(x, Mathf.Min(west, east), Mathf.Max(west, east));
+        z = Mathf.Clamp(z, Mathf.Min(south, north), Mathf.Max(south, north));
+        MoveOnGround(new Vector3(x, 0f, z));
     }
 
-    private bool TryGetGroundFootprint(Plane ground, out Rect footprint)
+    private static float ClampOffset(float fromMin, float fromMax, float initialFocusOffset, float close)
     {
-        Vector3 cameraPosition = transform.position;
-        Vector2 min = new Vector2(cameraPosition.x, cameraPosition.z);
-        Vector2 max = min;
+        float min = Mathf.Min(fromMin, fromMax);
+        float max = Mathf.Max(fromMin, fromMax);
+        // Keep the authored overview usable even if a shallow corner projects beyond the map.
+        min = Mathf.Lerp(Mathf.Min(min, initialFocusOffset), min, close);
+        max = Mathf.Lerp(Mathf.Max(max, initialFocusOffset), max, close);
+        return Mathf.Clamp(0f, min, max);
+    }
+
+    private Rect GetOrthographicFootprint(Plane ground)
+    {
+        Vector3 forward = _baseRotation * Vector3.forward;
+        Vector3 cameraPosition = _groundFocus - forward * (_baseDistance * _zoom);
+        float extent = _baseOrthographicSize * _zoom;
+        Vector3 right = (_baseRotation * Vector3.right) * (extent * _camera.aspect);
+        Vector3 up = (_baseRotation * Vector3.up) * extent;
+        Rect footprint = GroundSpan(cameraPosition, _groundFocus);
 
         for (int corner = 0; corner < 4; corner++)
         {
-            Ray ray = _camera.ViewportPointToRay(new Vector3(corner % 2, corner / 2, 0f));
+            Vector3 cornerOffset = ((corner & 1) == 0 ? -right : right) + (corner < 2 ? -up : up);
+            Ray ray = new Ray(cameraPosition + cornerOffset, forward);
 
-            if (!GroundPoint(ray, ground, out Vector3 point))
+            if (GroundPoint(ray, ground, out Vector3 point))
             {
-                footprint = default;
-                return false;
+                footprint = Rect.MinMaxRect(Mathf.Min(footprint.xMin, point.x), Mathf.Min(footprint.yMin, point.z),
+                    Mathf.Max(footprint.xMax, point.x), Mathf.Max(footprint.yMax, point.z));
             }
-
-            Vector2 xz = new Vector2(point.x, point.z);
-            min = Vector2.Min(min, xz);
-            max = Vector2.Max(max, xz);
         }
 
-        footprint = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
-        return footprint.width <= _mapBounds.width && footprint.height <= _mapBounds.height;
+        return footprint;
     }
+
+    private static Rect GroundSpan(Vector3 a, Vector3 b) => Rect.MinMaxRect(
+        Mathf.Min(a.x, b.x), Mathf.Min(a.z, b.z), Mathf.Max(a.x, b.x), Mathf.Max(a.z, b.z));
 
     private static bool GroundPoint(Ray ray, Plane ground, out Vector3 point)
     {

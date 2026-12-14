@@ -16,6 +16,7 @@ internal sealed class CCombatTargetSearch : IDisposable
     private struct SRequest
     {
         public CUnitManager Unit;
+        public CRecruitmentBuilding Outpost;
         public int Ticket, SpawnVersion;
         public float Range;
     }
@@ -90,6 +91,7 @@ internal sealed class CCombatTargetSearch : IDisposable
     private readonly int _columns, _rows;
     private readonly Dictionary<CUnitManager, int> _cells = new Dictionary<CUnitManager, int>();
     private readonly Dictionary<CUnitManager, SRequest> _waiting = new Dictionary<CUnitManager, SRequest>();
+    private readonly Dictionary<CRecruitmentBuilding, float> _outpostWaiting = new Dictionary<CRecruitmentBuilding, float>();
     private readonly List<SRequest> _requests = new List<SRequest>();
     private readonly List<(CUnitManager Unit, int SpawnVersion)> _lookup = new List<(CUnitManager, int)>();
     private NativeParallelMultiHashMap<int, STarget> _targets =
@@ -124,8 +126,15 @@ internal sealed class CCombatTargetSearch : IDisposable
         _waiting[unit] = new SRequest { Unit = unit, Range = range, Ticket = ticket, SpawnVersion = unit.SpawnVersion };
     }
 
+    public void Enqueue(CRecruitmentBuilding outpost, float range)
+    {
+        _outpostWaiting[outpost] = range;
+    }
+
     public bool OccupiesCell(CUnitManager unit, int cell) =>
         _cells.TryGetValue(unit, out int occupied) && cell == occupied;
+
+    internal Dictionary<CUnitManager, int>.KeyCollection RegisteredUnits => _cells.Keys;
 
     public CUnitManager GetEnemyInCell(CUnitManager unit, int cell)
     {
@@ -173,6 +182,14 @@ internal sealed class CCombatTargetSearch : IDisposable
                 for (int i = 0; i < _requests.Count; i++)
                 {
                     SRequest request = _requests[i];
+                    int result = _results[i];
+                    (CUnitManager Unit, int SpawnVersion) target = result >= 0 ? _lookup[result] : default;
+
+                    if (request.Outpost != null)
+                    {
+                        request.Outpost.AcceptDefenseTarget(target.Unit, target.SpawnVersion);
+                        continue;
+                    }
 
                     if (request.Unit == null || !request.Unit.isActiveAndEnabled ||
                         request.Unit.SpawnVersion != request.SpawnVersion || !_cells.ContainsKey(request.Unit))
@@ -180,8 +197,6 @@ internal sealed class CCombatTargetSearch : IDisposable
                         continue;
                     }
 
-                    int result = _results[i];
-                    (CUnitManager Unit, int SpawnVersion) target = result >= 0 ? _lookup[result] : default;
                     request.Unit.Combat?.AcceptTarget(request.Ticket, target.Unit, target.SpawnVersion);
                 }
 
@@ -190,7 +205,7 @@ internal sealed class CCombatTargetSearch : IDisposable
             _running = false;
         }
 
-        if (_waiting.Count == 0)
+        if (_waiting.Count == 0 && _outpostWaiting.Count == 0)
         {
             return;
         }
@@ -222,6 +237,20 @@ internal sealed class CCombatTargetSearch : IDisposable
         }
 
         _waiting.Clear();
+
+        foreach (KeyValuePair<CRecruitmentBuilding, float> entry in _outpostWaiting)
+        {
+            CRecruitmentBuilding outpost = entry.Key;
+
+            if (outpost != null && outpost.isActiveAndEnabled && outpost.AssignedGuards > 0 && outpost.DefenseTarget == null)
+            {
+                Vector3 position = outpost.transform.position;
+                _requests.Add(new SRequest { Outpost = outpost });
+                _queries.Add(new SQuery { Position = new float2(position.x, position.z), Team = outpost.DefenseTeam, Range = entry.Value });
+            }
+        }
+
+        _outpostWaiting.Clear();
 
         if (_queries.Length == 0)
         {

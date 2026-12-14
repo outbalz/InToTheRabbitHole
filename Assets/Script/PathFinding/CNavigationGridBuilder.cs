@@ -54,7 +54,7 @@ internal static class CNavigationGridBuilder
 
                 if (heights != null)
                 {
-                    heights[x, z] = surfaceHeight;
+                    heights[x, z] = walkable ? surfaceHeight : float.NaN;
                 }
 
                 grid[x, z] = walkable;

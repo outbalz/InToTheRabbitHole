@@ -22,7 +22,6 @@ internal struct SNavigationJob : IJob
     public NativeArray<int> Heap;
     public NativeArray<long> Corridor;
     public NativeArray<int> Flow;
-    private int _count;
 
     public void Execute()
     {
@@ -46,11 +45,12 @@ internal struct SNavigationJob : IJob
 
         int source = Regions[Start];
         int destination = Regions[Goal];
-        Relax(source, -1, 0, 0, Stamp);
+        SNavigationHeap open = new SNavigationHeap(Nodes, Heap);
+        open.Relax(source, -1, 0, 0, Stamp);
 
-        while (_count > 0)
+        while (open.Count > 0)
         {
-            int region = Pop();
+            int region = open.Pop();
 
             if (region == destination)
             {
@@ -60,7 +60,6 @@ internal struct SNavigationJob : IJob
                     Corridor[r] = Stamp;
                 }
 
-                _count = 0;
                 SearchCells(Start, false);
                 return;
             }
@@ -71,7 +70,7 @@ internal struct SNavigationJob : IJob
                 int a = RegionCells[next], b = RegionCells[destination];
                 int dx = math.abs(a % Width / ClusterSize - b % Width / ClusterSize);
                 int dy = math.abs(a / Width / ClusterSize - b / Width / ClusterSize);
-                Relax(next, region, Nodes[region].Cost + 1, math.max(dx, dy), Stamp);
+                open.Relax(next, region, Nodes[region].Cost + 1, math.max(dx, dy), Stamp);
             }
 
         }
@@ -118,11 +117,12 @@ internal struct SNavigationJob : IJob
     private void SearchCells(int seed, bool flow)
     {
         // Negative stamps distinguish tile state from region state in the same slot.
-        Relax(seed, -1, 0, 0, -Stamp);
+        SNavigationHeap open = new SNavigationHeap(Nodes, Heap);
+        open.Relax(seed, -1, 0, 0, -Stamp);
 
-        while (_count > 0)
+        while (open.Count > 0)
         {
-            int cell = Pop();
+            int cell = open.Pop();
 
             if (flow)
             {
@@ -150,24 +150,39 @@ internal struct SNavigationJob : IJob
 
                 int cost = Nodes[cell].Cost + CGridSteps.Distance(cell, next, Width);
                 int heuristic = flow ? 0 : CGridSteps.Distance(next, Goal, Width);
-                Relax(next, cell, cost, heuristic, -Stamp);
+                open.Relax(next, cell, cost, heuristic, -Stamp);
             }
 
         }
 
     }
 
-    // Indexed binary min-heap. A lower cost only needs a sift toward the root.
-    private void Relax(int id, int parent, int cost, int heuristic, long stamp)
+}
+
+internal struct SNavigationHeap
+{
+    private NativeArray<SSearchNode> _nodes;
+    private NativeArray<int> _heap;
+    public int Count { get; private set; }
+
+    public SNavigationHeap(NativeArray<SSearchNode> nodes, NativeArray<int> heap)
     {
-        SSearchNode node = Nodes[id];
+        _nodes = nodes;
+        _heap = heap;
+        Count = 0;
+    }
+
+    // An existing entry only needs to sift toward the root when its cost decreases.
+    public bool Relax(int id, int parent, int cost, int heuristic, long stamp)
+    {
+        SSearchNode node = _nodes[id];
 
         if (node.Stamp == stamp && cost >= node.Cost)
         {
-            return;
+            return false;
         }
 
-        int slot = node.Stamp == stamp ? node.HeapIndex : _count++;
+        int slot = node.Stamp == stamp ? node.HeapIndex : Count++;
         node.Stamp = stamp;
         node.Cost = cost;
         node.Parent = parent;
@@ -176,9 +191,9 @@ internal struct SNavigationJob : IJob
         while (slot > 0)
         {
             int above = (slot - 1) / 2;
-            int other = Heap[above];
+            int other = _heap[above];
 
-            if (Nodes[other].Priority <= node.Priority)
+            if (_nodes[other].Priority <= node.Priority)
             {
                 break;
             }
@@ -188,45 +203,46 @@ internal struct SNavigationJob : IJob
         }
 
         node.HeapIndex = slot;
-        Nodes[id] = node;
-        Heap[slot] = id;
+        _nodes[id] = node;
+        _heap[slot] = id;
+        return true;
     }
 
     private void Place(int id, int slot)
     {
-        Heap[slot] = id;
-        SSearchNode node = Nodes[id];
+        _heap[slot] = id;
+        SSearchNode node = _nodes[id];
         node.HeapIndex = slot;
-        Nodes[id] = node;
+        _nodes[id] = node;
     }
 
-    private int Pop()
+    public int Pop()
     {
-        int result = Heap[0];
-        int last = Heap[--_count];
+        int result = _heap[0];
+        int last = _heap[--Count];
 
-        if (_count == 0)
+        if (Count == 0)
         {
             return result;
         }
 
         int slot = 0;
 
-        while (slot * 2 + 1 < _count)
+        while (slot * 2 + 1 < Count)
         {
             int child = slot * 2 + 1;
 
-            if (child + 1 < _count && Nodes[Heap[child + 1]].Priority < Nodes[Heap[child]].Priority)
+            if (child + 1 < Count && _nodes[_heap[child + 1]].Priority < _nodes[_heap[child]].Priority)
             {
                 child++;
             }
 
-            if (Nodes[last].Priority <= Nodes[Heap[child]].Priority)
+            if (_nodes[last].Priority <= _nodes[_heap[child]].Priority)
             {
                 break;
             }
 
-            Place(Heap[child], slot);
+            Place(_heap[child], slot);
             slot = child;
         }
 

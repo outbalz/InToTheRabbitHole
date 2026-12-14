@@ -20,6 +20,7 @@ public class CUnitManager : MonoBehaviour
 
     private int _spawnVersion;
     private int _leaderSpawnVersion;
+    private CRecruitmentBuilding _outpost;
     private readonly List<Collider> _suspendedColliders = new List<Collider>();
     private CUnitShotEffects _suspendedShotEffects;
     private CUnitFirearmGrip _suspendedGrip;
@@ -43,6 +44,8 @@ public class CUnitManager : MonoBehaviour
         _role == EUnitNavigationRole.Leader;
     internal bool IsRegistered => _navigation != null && _navigation.OccupiedCell >= 0;
     internal int SpawnVersion => _spawnVersion;
+    internal int SupportCapacity { get; set; } = 8;
+    internal CRecruitmentBuilding AssignedOutpost => _outpost != null && _outpost.isActiveAndEnabled ? _outpost : null;
 
     private void Awake()
     {
@@ -65,7 +68,21 @@ public class CUnitManager : MonoBehaviour
 
     }
 
-    private void OnDisable() => Deactivated?.Invoke(this);
+    private void Start()
+    {
+        // Scene units can run Awake before their assigned leader initializes its definition.
+        if (_sceneDefinition != null && Definition == _sceneDefinition && _role == EUnitNavigationRole.Support &&
+            _leader != null && _leaderSpawnVersion == 0)
+        {
+            SetLeader(_leader);
+        }
+    }
+
+    private void OnDisable()
+    {
+        ReleaseOutpost();
+        Deactivated?.Invoke(this);
+    }
 
     private void CacheComponents()
     {
@@ -117,6 +134,8 @@ public class CUnitManager : MonoBehaviour
         }
 
         _spawnVersion++;
+        SupportCapacity = 8;
+        ReleaseOutpost();
         Definition = definition;
         _role = definition.Role;
         _teamId = definition.TeamId;
@@ -227,9 +246,32 @@ public class CUnitManager : MonoBehaviour
             return;
         }
 
+        ReleaseOutpost();
         _navigation.ResetFollowing();
         _role = EUnitNavigationRole.Support;
         SetLeader(leader);
+    }
+
+    internal void Guard(CRecruitmentBuilding outpost)
+    {
+        Follow(null);
+
+        if (outpost.TryReserveGuard(this))
+        {
+            _outpost = outpost;
+        }
+    }
+
+    internal void ReleaseOutpost()
+    {
+        if (_outpost == null)
+        {
+            return;
+        }
+
+        _outpost.ReleaseGuard(this);
+        _outpost = null;
+        _navigation.ResetFollowing();
     }
 
     private void SetLeader(CUnitManager leader)

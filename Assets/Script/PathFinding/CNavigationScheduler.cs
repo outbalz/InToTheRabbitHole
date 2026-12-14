@@ -72,7 +72,8 @@ internal sealed class CNavigationScheduler : IDisposable
     private readonly Dictionary<int, int> _localFirstSteps = new Dictionary<int, int>();
     private CEnemyMarchObjective _objective;
     private NativeArray<int> _objectiveFlow;
-    private NativeArray<int> _objectiveFrontier;
+    private NativeArray<int> _objectiveHeap;
+    private NativeArray<SSearchNode> _objectiveNodes;
     private JobHandle _objectiveJob;
     private bool _objectiveJobRunning;
 
@@ -126,10 +127,11 @@ internal sealed class CNavigationScheduler : IDisposable
         {
             Vector3 offset = (_objective.Position - _grid.OriginPosition) / _grid.CellSize;
             _objectiveFlow = new NativeArray<int>(_map.Regions.Length, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
-            _objectiveFrontier = new NativeArray<int>(_map.Regions.Length, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            _objectiveHeap = new NativeArray<int>(_map.Regions.Length, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            _objectiveNodes = new NativeArray<SSearchNode>(_map.Regions.Length, Allocator.Persistent);
             SObjectiveFlowJob job = new SObjectiveFlowJob
             {
-                Regions = _map.Regions, Flow = _objectiveFlow, Frontier = _objectiveFrontier, Width = _map.Width,
+                Regions = _map.Regions, Flow = _objectiveFlow, Nodes = _objectiveNodes, Heap = _objectiveHeap, Width = _map.Width,
                 Height = _map.Height, Center = new float2(offset.x, offset.z), Radius = _objective.ArrivalRadius / _grid.CellSize
             };
             _objectiveJob = job.Schedule();
@@ -143,6 +145,139 @@ internal sealed class CNavigationScheduler : IDisposable
     public Vector3 Position(int cell) => _grid.GetWorldPosition(cell % _map.Width, cell / _map.Width);
     public float SurfaceHeight(Vector3 position) => _grid.GetSurfaceHeight(position);
     public float CellSize => _grid.CellSize;
+
+    internal bool IsClearForBuilding(int cell) =>
+        _map.Regions[cell] >= 0 && _stops[cell] == null && _transitCounts[cell] == 0;
+
+    internal bool AllowsConstruction(int cell, int team) =>
+        _map.Regions[cell] >= 0 && (_stops[cell] == null || _stops[cell].TeamId == team) &&
+        (_transitCounts[cell] == 0 || _transitTeams[cell] == team);
+
+    internal bool TryPlanConstructionClearance(HashSet<int> plot, int team,
+        Dictionary<CUnitPathFindingHandler, Vector3> destinations)
+    {
+        destinations.Clear();
+
+        foreach (CUnitManager unit in _combatSearch.RegisteredUnits)
+        {
+            if (unit == null || !unit.isActiveAndEnabled || !unit.IsAlive ||
+                !OverlapsConstruction(unit.transform.position, unit.Navigation.OccupancyRadius, plot))
+            {
+                continue;
+            }
+
+            if (unit.TeamId != team)
+            {
+                return false;
+            }
+
+            Vector3? current = unit.Navigation.ConstructionDestination;
+
+            if (current.HasValue)
+            {
+                destinations.Add(unit.Navigation, current.Value);
+                continue;
+            }
+
+            if (!TryFindClearanceCell(unit, plot, destinations, out Vector3 position))
+            {
+                return false;
+            }
+
+            destinations.Add(unit.Navigation, position);
+        }
+
+        return true;
+    }
+
+    internal bool TryClaimConstructionGoal(CUnitManager unit, Vector3 position, int from, out int goal)
+    {
+        goal = Cell(position);
+
+        if (goal == from || !CanReach(from, goal) || !CanStop(unit, goal))
+        {
+            return false;
+        }
+
+        _goals[goal] = unit;
+        return true;
+    }
+
+    private bool TryFindClearanceCell(CUnitManager unit, HashSet<int> plot,
+        Dictionary<CUnitPathFindingHandler, Vector3> destinations, out Vector3 position)
+    {
+        const float SearchDistance = 8f;
+        Vector3 origin = unit.transform.position;
+        float radius = unit.Navigation.OccupancyRadius;
+        int from = unit.Navigation.PathStart;
+        int reach = Mathf.CeilToInt(SearchDistance / _grid.CellSize);
+        _grid.GetXY(origin, out int x, out int z);
+        float best = SearchDistance * SearchDistance;
+        position = default;
+        bool found = false;
+
+        for (int row = Mathf.Max(0, z - reach); row <= Mathf.Min(_grid.Height - 1, z + reach); row++)
+        {
+            for (int column = Mathf.Max(0, x - reach); column <= Mathf.Min(_grid.Width - 1, x + reach); column++)
+            {
+                int cell = column + row * _grid.Width;
+                Vector3 candidate = Position(cell);
+                float distance = PlanarDistanceSquared(origin, candidate);
+
+                if (distance >= best || !CanReach(from, cell) || OverlapsConstruction(candidate, radius, plot) ||
+                    !CanSpawnAt(unit, cell))
+                {
+                    continue;
+                }
+
+                bool overlaps = false;
+
+                foreach (KeyValuePair<CUnitPathFindingHandler, Vector3> destination in destinations)
+                {
+                    float clearance = radius + destination.Key.OccupancyRadius;
+                    overlaps |= PlanarDistanceSquared(destination.Value, candidate) < clearance * clearance;
+                }
+
+                if (!overlaps)
+                {
+                    best = distance;
+                    position = candidate;
+                    found = true;
+                }
+            }
+        }
+
+        return found;
+    }
+
+    private bool OverlapsConstruction(Vector3 position, float radius, HashSet<int> plot)
+    {
+        Vector3 span = new Vector3(radius, 0f, radius);
+        _grid.GetXY(position - span, out int minX, out int minZ);
+        _grid.GetXY(position + span, out int maxX, out int maxZ);
+
+        for (int z = Mathf.Max(0, minZ); z <= Mathf.Min(_grid.Height - 1, maxZ); z++)
+        {
+            for (int x = Mathf.Max(0, minX); x <= Mathf.Min(_grid.Width - 1, maxX); x++)
+            {
+                if (plot.Contains(x + z * _grid.Width))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    internal bool CanReach(Vector3 start, Vector3 goal)
+    {
+        int from = Cell(start);
+        int to = Cell(goal);
+        return CanReach(from, to);
+    }
+
+    internal bool CanReach(int from, int to) => from >= 0 && to >= 0 && _map.AreConnected(from, to);
 
     public Vector2Int Coordinates(int cell) => new Vector2Int(cell % _grid.Width, cell / _grid.Width);
 
@@ -163,6 +298,7 @@ internal sealed class CNavigationScheduler : IDisposable
 
     public void RemoveUnitPosition(CUnitManager unit) => _combatSearch.SetCell(unit, -1);
     public void EnqueueTargetSearch(CUnitManager unit, float range, int ticket) => _combatSearch.Enqueue(unit, range, ticket);
+    internal void EnqueueDefenseSearch(CRecruitmentBuilding outpost, float range) => _combatSearch.Enqueue(outpost, range);
 
     internal static float PlanarDistanceSquared(Vector3 from, Vector3 to)
     {
@@ -182,7 +318,7 @@ internal sealed class CNavigationScheduler : IDisposable
         return _map.Regions[cell] >= 0 ? cell : -1;
     }
 
-    private bool CanStop(CUnitManager unit, int cell, bool allowAlliedSupport = false)
+    internal bool CanStop(CUnitManager unit, int cell, bool allowAlliedSupport = false)
     {
         bool checkFormation = unit.Role == EUnitNavigationRole.Support;
 
@@ -401,6 +537,45 @@ internal sealed class CNavigationScheduler : IDisposable
             _yieldingSupports.Remove(cell);
         }
 
+    }
+
+    internal int ClaimReturnGoal(CUnitManager unit, Vector3 destination, int start)
+    {
+        int exact = Cell(destination);
+
+        if (CanReach(start, exact) && CanStop(unit, exact))
+        {
+            _goals[exact] = unit;
+            return exact;
+        }
+
+        _grid.GetXY(destination, out int x, out int z);
+        int best = -1;
+        int bestDistance = int.MaxValue;
+
+        for (int row = z - 4; row <= z + 4; row++)
+        {
+            for (int column = x - 4; column <= x + 4; column++)
+            {
+                int distance = (row - z) * (row - z) + (column - x) * (column - x);
+                int cell = WalkableCell(new Vector2Int(column, row));
+
+                if (distance >= bestDistance || !CanReach(start, cell) || !CanStop(unit, cell))
+                {
+                    continue;
+                }
+
+                best = cell;
+                bestDistance = distance;
+            }
+        }
+
+        if (best >= 0)
+        {
+            _goals[best] = unit;
+        }
+
+        return best;
     }
 
     public int ClaimPursuitGoal(CUnitManager unit, int start, Vector3 target, float range)
@@ -908,7 +1083,8 @@ internal sealed class CNavigationScheduler : IDisposable
         {
             _objectiveJob.Complete();
             _objectiveJobRunning = false;
-            _objectiveFrontier.Dispose();
+            _objectiveHeap.Dispose();
+            _objectiveNodes.Dispose();
         }
 
         foreach (CSlot slot in _slots)
@@ -983,7 +1159,8 @@ internal sealed class CNavigationScheduler : IDisposable
         {
             _objectiveJob.Complete();
             _objectiveJobRunning = false;
-            _objectiveFrontier.Dispose();
+            _objectiveHeap.Dispose();
+            _objectiveNodes.Dispose();
         }
 
         if (_objectiveFlow.IsCreated)

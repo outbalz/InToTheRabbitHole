@@ -8,6 +8,7 @@ using UnityEngine.UI;
 public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 {
     [SerializeField] private Camera _selectionCamera;
+    [SerializeField] private CVillageConstruction _construction;
     [SerializeField] private LayerMask _selectionMask = Physics.DefaultRaycastLayers;
     [SerializeField, Min(1f)] private float _dragThreshold = 8f;
     [SerializeField] private Canvas _overlay;
@@ -25,7 +26,11 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
     private bool _dragging;
 
     public IReadOnlyList<CUnitManager> SelectedUnits => _selection;
+    public CRecruitmentBuilding SelectedBuilding { get; private set; }
+    internal Camera SelectionCamera => _selectionCamera != null ? _selectionCamera : Camera.main;
     public event Action SelectionChanged;
+
+    public void ClearBuildingSelection() => SelectedBuilding = null;
 
     private void Start()
     {
@@ -63,9 +68,9 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             SelectionChanged?.Invoke();
         }
 
-        Camera camera = _selectionCamera != null ? _selectionCamera : Camera.main;
+        Camera camera = SelectionCamera;
 
-        if (!Application.isFocused || camera == null ||
+        if (!Application.isFocused || camera == null || (_construction != null && _construction.BlocksWorldInput) ||
             _mouseClick == null || !_mouseClick.enabled || _mousePosition == null || !_mousePosition.enabled)
         {
             CancelDrag();
@@ -120,6 +125,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
     private void Select(Camera camera, Vector2 pointer, Rect box)
     {
         ClearSelection();
+        ClearBuildingSelection();
 
         if (_dragging)
         {
@@ -138,19 +144,30 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
         }
 
-        else if (Physics.Raycast(camera.ScreenPointToRay(pointer), out RaycastHit hit, camera.farClipPlane,
-            _selectionMask, QueryTriggerInteraction.Collide))
+        else
         {
-            CUnitManager unit = hit.collider.GetComponentInParent<CUnitManager>();
-
-            if (unit != null && unit.CanBeSelected)
-            {
-                AddSelection(unit);
-            }
-
+            SelectClickedObject(camera.ScreenPointToRay(pointer), camera.farClipPlane);
         }
 
         SelectionChanged?.Invoke();
+    }
+
+    private void SelectClickedObject(Ray ray, float distance)
+    {
+        bool hitUnit = Physics.Raycast(ray, out RaycastHit unitHit, distance, _selectionMask, QueryTriggerInteraction.Collide);
+        float buildingRange = hitUnit ? unitHit.distance : distance;
+
+        if (Physics.Raycast(ray, out RaycastHit worldHit, buildingRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide) &&
+            worldHit.collider.GetComponentInParent<CRecruitmentBuilding>() is CRecruitmentBuilding building)
+        {
+            SelectedBuilding = building;
+            return;
+        }
+
+        if (hitUnit && unitHit.collider.GetComponentInParent<CUnitManager>() is CUnitManager unit && unit.CanBeSelected)
+        {
+            AddSelection(unit);
+        }
     }
 
     private void AddSelection(CUnitManager unit)
@@ -423,6 +440,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
     private void OnDisable()
     {
         CancelDrag();
+        ClearBuildingSelection();
 
         if (_selection.Count > 0)
         {

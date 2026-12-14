@@ -8,7 +8,8 @@ internal struct SObjectiveFlowJob : IJob
 {
     [ReadOnly] public NativeArray<int> Regions;
     public NativeArray<int> Flow;
-    public NativeArray<int> Frontier;
+    public NativeArray<SSearchNode> Nodes;
+    public NativeArray<int> Heap;
     public int Width, Height;
     public float2 Center;
     public float Radius;
@@ -21,7 +22,8 @@ internal struct SObjectiveFlowJob : IJob
             Flow[i] = -1;
         }
 
-        int tail = 0;
+        const long searchStamp = 1;
+        SNavigationHeap open = new SNavigationHeap(Nodes, Heap);
         int2 first = math.max(0, (int2)math.ceil(Center - Radius));
         int2 last = math.min(new int2(Width - 1, Height - 1), (int2)math.floor(Center + Radius));
         float radiusSquared = Radius * Radius;
@@ -36,14 +38,14 @@ internal struct SObjectiveFlowJob : IJob
                 if (Regions[cell] >= 0 && math.distancesq(new float2(x, y), Center) <= radiusSquared)
                 {
                     Flow[cell] = cell;
-                    Frontier[tail++] = cell;
+                    open.Relax(cell, cell, 0, 0, searchStamp);
                 }
 
             }
 
         }
 
-        if (tail == 0)
+        if (open.Count == 0)
         {
             int nearest = -1;
             float best = float.PositiveInfinity;
@@ -63,29 +65,44 @@ internal struct SObjectiveFlowJob : IJob
             if (nearest >= 0)
             {
                 Flow[nearest] = nearest;
-                Frontier[tail++] = nearest;
+                open.Relax(nearest, nearest, 0, 0, searchStamp);
             }
 
         }
 
-        for (int head = 0; head < tail; head++)
+        while (open.Count > 0)
         {
-            int cell = Frontier[head];
+            int cell = open.Pop();
+            int baseCost = Nodes[cell].Cost;
 
             for (int d = 0; d < 8; d++)
             {
                 int next = CGridSteps.Neighbor(cell, d, Width, Height);
 
-                if (next < 0 || Regions[next] < 0 || Flow[next] >= 0 || !CGridSteps.CanStep(cell, next, Width, Regions))
+                if (!CGridSteps.CanStep(cell, next, Width, Regions))
                 {
                     continue;
                 }
 
-                Flow[next] = cell;
-                Frontier[tail++] = next;
+                int cost = baseCost + CGridSteps.Distance(cell, next, Width);
+
+                if (open.Relax(next, cell, cost, 0, searchStamp) ||
+                    (cost == Nodes[next].Cost && PointsMoreDirectlyAtObjective(next, cell, Flow[next])))
+                {
+                    Flow[next] = cell;
+                }
             }
 
         }
 
+    }
+    private bool PointsMoreDirectlyAtObjective(int from, int candidate, int previous)
+    {
+        float2 start = new float2(from % Width, from / Width);
+        float2 towardCenter = Center - start;
+        float2 candidateDirection = new float2(candidate % Width, candidate / Width) - start;
+        float2 previousDirection = new float2(previous % Width, previous / Width) - start;
+        return math.dot(math.normalize(candidateDirection), towardCenter) >
+            math.dot(math.normalize(previousDirection), towardCenter);
     }
 }

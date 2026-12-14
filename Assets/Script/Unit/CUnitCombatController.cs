@@ -28,8 +28,10 @@ public class CUnitCombatController : MonoBehaviour
     private float ChaseRange => _unit.Role == EUnitNavigationRole.Support ? 0f : _unit.Definition.ChaseRange;
     private float DetectionRange => Mathf.Max(_weapon.MaximumRange, ChaseRange);
     private bool TargetInAttackRange => IsTargetValid(Target, _targetVersion, _weapon.MaximumRange);
-    internal bool ShouldContinuePursuit => State == EUnitCombatState.Pursue && ChaseRange > _weapon.MaximumRange &&
-        IsTargetValid(Target, _targetVersion, DetectionRange) && !TargetInAttackRange;
+    private bool CanPursueTarget => Target != null && (_unit.AssignedOutpost is CRecruitmentBuilding outpost
+        ? outpost.DefenseTarget == Target
+        : ChaseRange > _weapon.MaximumRange && IsTargetValid(Target, _targetVersion, DetectionRange));
+    internal bool ShouldContinuePursuit => State == EUnitCombatState.Pursue && CanPursueTarget && !TargetInAttackRange;
 
     internal void Initialize(CUnitManager unit, SUnitWeaponSettings weapon)
     {
@@ -45,7 +47,7 @@ public class CUnitCombatController : MonoBehaviour
 
     private void ResetCombat()
     {
-        _unit?.Navigation.CancelPursuit();
+        _unit?.Navigation.SetEngaged(false);
         Target = null;
         State = EUnitCombatState.Hold;
         _readyToAttackAt = 0f;
@@ -66,8 +68,25 @@ public class CUnitCombatController : MonoBehaviour
         }
 
         float now = Time.time;
+
+        if (_unit.Navigation.HasPriorityMove)
+        {
+            Target = null;
+            _searchPendingUntil = 0f;
+            EnterState(EUnitCombatState.Hold, now);
+            return;
+        }
+
+        CRecruitmentBuilding outpost = _unit.AssignedOutpost;
         bool moving = _unit.Movement.IsMoving || !_unit.Navigation.IsSettled;
-        RefreshTarget(now, _unit.Role == EUnitNavigationRole.Enemy || !moving || State != EUnitCombatState.Hold);
+        RefreshTarget(now, outpost, _unit.Role != EUnitNavigationRole.Support || !moving || State != EUnitCombatState.Hold);
+        if (outpost == null || !outpost.IsRecheckingDefenseTarget)
+        {
+            bool interruptsRoute = outpost != null || _unit.Role != EUnitNavigationRole.Support;
+            _unit.Navigation.SetEngaged(interruptsRoute && (TargetInAttackRange || CanPursueTarget));
+        }
+
+        moving = _unit.Movement.IsMoving || !_unit.Navigation.IsSettled;
 
         switch (State)
         {
@@ -235,7 +254,7 @@ public class CUnitCombatController : MonoBehaviour
     internal bool TryEngagePursuitBlocker(CUnitManager blocker)
     {
 
-        if (State != EUnitCombatState.Pursue || blocker == null || blocker == Target ||
+        if (_unit.AssignedOutpost != null || State != EUnitCombatState.Pursue || blocker == null || blocker == Target ||
             !IsTargetValid(blocker, blocker.SpawnVersion, DetectionRange))
         {
             return false;
@@ -259,9 +278,7 @@ public class CUnitCombatController : MonoBehaviour
             return EUnitCombatState.Aim;
         }
 
-        return Target != null && ChaseRange > _weapon.MaximumRange && !_unit.Navigation.HasManualMove
-            ? EUnitCombatState.Pursue
-            : EUnitCombatState.Hold;
+        return CanPursueTarget ? EUnitCombatState.Pursue : EUnitCombatState.Hold;
     }
 
     private bool TryReload(float now)
@@ -288,8 +305,23 @@ public class CUnitCombatController : MonoBehaviour
         return true;
     }
 
-    private void RefreshTarget(float now, bool canSearch)
+    private void RefreshTarget(float now, CRecruitmentBuilding outpost, bool canSearch)
     {
+        if (outpost != null)
+        {
+            CUnitManager shared = outpost.DefenseTarget;
+
+            if (Target != shared || (shared != null && _targetVersion != shared.SpawnVersion))
+            {
+                _unit.Navigation.CancelPursuit();
+                _nextRepath = now;
+                Target = shared;
+                _targetVersion = shared != null ? shared.SpawnVersion : 0;
+                _aimReadyAt = now + _weapon.AimDelay;
+            }
+
+            return;
+        }
 
         if (IsTargetValid(Target, _targetVersion, DetectionRange))
         {
@@ -312,7 +344,7 @@ public class CUnitCombatController : MonoBehaviour
     internal void AcceptTarget(int ticket, CUnitManager target, int spawnVersion)
     {
 
-        if (ticket != _searchTicket || !isActiveAndEnabled)
+        if (ticket != _searchTicket || !isActiveAndEnabled || _unit.AssignedOutpost != null || _unit.Navigation.HasPriorityMove)
         {
             return;
         }

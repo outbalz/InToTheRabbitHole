@@ -7,10 +7,16 @@ using UnityEngine.Playables;
 public class CUnitAnimationController : MonoBehaviour
 {
     private const float FullRateDistance = 12f;
-    private const float MediumRateDistance = 24f;
-    private const float MediumPoseInterval = 1f / 20f;
+    private const float FullRateScreenHeight = 0.025f;
+    private const float MediumRateScreenHeight = 0.0125f;
+    private const float LowRateScreenHeight = 0.006f;
+    private const float MediumPoseInterval = 1f / 30f;
+    private const float LowPoseInterval = 1f / 20f;
     private const float DistantPoseInterval = 1f / 10f;
     private const float CombatBlendDuration = 0.06f;
+    private const float MovingWeaponWeight = 0.65f;
+    private const float MovingArmsOverlayWeight = 0.55f;
+    private const float WeaponWeightBlendDuration = 0.12f;
 
     private static readonly int SpeedParameter = Animator.StringToHash("Speed");
     private static readonly int IdleState = Animator.StringToHash("Base Layer.Idle");
@@ -27,7 +33,11 @@ public class CUnitAnimationController : MonoBehaviour
     private static readonly int ReloadProgressParameter = Animator.StringToHash("ReloadProgress");
     private static int _cameraFrame = -1;
     private static bool _hasCamera;
+    private static bool _perspectiveCamera;
     private static Vector3 _cameraPosition;
+    private static Vector3 _cameraForward;
+    private static float _verticalProjectionScale;
+    private static readonly Plane[] CameraPlanes = new Plane[6];
 
     [SerializeField] private Animator _animator;
     [SerializeField] private bool _useDistanceBasedPoseRate = true;
@@ -38,6 +48,8 @@ public class CUnitAnimationController : MonoBehaviour
     private bool _hasSpeedParameter;
     private bool _hasReloadProgressParameter;
     private int _weaponLayer = -1;
+    private int _weaponArmsLayer = -1;
+    private float _defaultWeaponWeight;
     private EUnitCombatState _requestedWeaponState;
     private bool _aimSuppressed;
     private float _lastSpeed;
@@ -51,14 +63,17 @@ public class CUnitAnimationController : MonoBehaviour
     private float _originalAnimatorSpeed;
     private bool _poseScheduled;
     private bool _wasEnabledBeforeDeath;
-    private int _mutedWeaponLayer = -1;
-    private float _weaponWeightBeforeDeath;
+    private float _poseBoundsRadius;
 
     private void Awake()
     {
         _movement = GetComponent<CUnitMovementCotroller>();
         _unit = GetComponent<CUnitManager>();
         _posePhase = (((uint)GetInstanceID() * 2654435761u) % 997u) / 997f;
+        CapsuleCollider capsule = GetComponent<CapsuleCollider>();
+        _poseBoundsRadius = capsule != null
+            ? 0.5f * Mathf.Max(capsule.height, capsule.radius * 2f) * Mathf.Abs(transform.lossyScale.y)
+            : 0.5f;
 
         if (_animator == null)
         {
@@ -89,10 +104,14 @@ public class CUnitAnimationController : MonoBehaviour
 
         RefreshAnimatorParameters();
 
-        if (_mutedWeaponLayer >= 0)
+        if (_weaponLayer >= 0)
         {
-            _animator.SetLayerWeight(_mutedWeaponLayer, _weaponWeightBeforeDeath);
-            _mutedWeaponLayer = -1;
+            _animator.SetLayerWeight(_weaponLayer, _defaultWeaponWeight);
+        }
+
+        if (_weaponArmsLayer >= 0)
+        {
+            _animator.SetLayerWeight(_weaponArmsLayer, 0f);
         }
 
         if (_hasSpeedParameter)
@@ -133,9 +152,12 @@ public class CUnitAnimationController : MonoBehaviour
 
         if (_weaponLayer >= 0)
         {
-            _mutedWeaponLayer = _weaponLayer;
-            _weaponWeightBeforeDeath = _animator.GetLayerWeight(_weaponLayer);
             _animator.SetLayerWeight(_weaponLayer, 0f);
+        }
+
+        if (_weaponArmsLayer >= 0)
+        {
+            _animator.SetLayerWeight(_weaponArmsLayer, 0f);
         }
 
         _animator.Play(state, 0, 0f);
@@ -273,7 +295,39 @@ public class CUnitAnimationController : MonoBehaviour
             PlayWeaponState(EUnitCombatState.Aim);
         }
 
+        UpdateWeaponLayerWeight();
         UpdatePoseRate();
+    }
+
+    private void UpdateWeaponLayerWeight()
+    {
+        if (_weaponLayer < 0)
+        {
+            return;
+        }
+
+        bool carryingWhileMoving = IsMovingForPose &&
+            (_requestedWeaponState == EUnitCombatState.Hold || _requestedWeaponState == EUnitCombatState.Pursue || _aimSuppressed);
+        float blendStep = Time.deltaTime / WeaponWeightBlendDuration;
+        float weaponTarget = _defaultWeaponWeight * (carryingWhileMoving ? MovingWeaponWeight : 1f);
+        BlendLayerWeight(_weaponLayer, weaponTarget, blendStep * _defaultWeaponWeight * (1f - MovingWeaponWeight));
+
+        if (_weaponArmsLayer >= 0)
+        {
+            // The synchronized layer reinforces the same weapon pose on the arms only.
+            float armsWeight = MovingArmsOverlayWeight * _defaultWeaponWeight;
+            BlendLayerWeight(_weaponArmsLayer, carryingWhileMoving ? armsWeight : 0f, blendStep * armsWeight);
+        }
+    }
+
+    private void BlendLayerWeight(int layer, float target, float step)
+    {
+        float weight = _animator.GetLayerWeight(layer);
+
+        if (weight != target)
+        {
+            _animator.SetLayerWeight(layer, Mathf.MoveTowards(weight, target, step));
+        }
     }
 
     private void UpdatePoseRate()
@@ -358,17 +412,55 @@ public class CUnitAnimationController : MonoBehaviour
             if (_hasCamera)
             {
                 _cameraPosition = camera.transform.position;
+                _cameraForward = camera.transform.forward;
+                _verticalProjectionScale = Mathf.Abs(camera.projectionMatrix.m11);
+                _perspectiveCamera = !camera.orthographic;
+                GeometryUtility.CalculateFrustumPlanes(camera, CameraPlanes);
             }
         }
 
-        float distanceSquared = (_cameraPosition - transform.position).sqrMagnitude;
-
-        if (!_hasCamera || distanceSquared <= FullRateDistance * FullRateDistance)
+        if (!_hasCamera)
         {
             return 0f;
         }
 
-        return distanceSquared <= MediumRateDistance * MediumRateDistance ? MediumPoseInterval : DistantPoseInterval;
+        Vector3 center = transform.position + Vector3.up * _poseBoundsRadius;
+
+        foreach (Plane plane in CameraPlanes)
+        {
+            if (plane.GetDistanceToPoint(center) < -_poseBoundsRadius)
+            {
+                return DistantPoseInterval;
+            }
+        }
+
+        Vector3 relativePosition = center - _cameraPosition;
+
+        if (relativePosition.sqrMagnitude <= FullRateDistance * FullRateDistance)
+        {
+            return 0f;
+        }
+
+        // Project the unit's diameter at the near side of its bounds to estimate its screen height.
+        float projectedHeight = _poseBoundsRadius * _verticalProjectionScale;
+
+        if (_perspectiveCamera)
+        {
+            float depth = Vector3.Dot(relativePosition, _cameraForward) - _poseBoundsRadius;
+            projectedHeight /= Mathf.Max(0.01f, depth);
+        }
+
+        if (projectedHeight >= FullRateScreenHeight)
+        {
+            return 0f;
+        }
+
+        if (projectedHeight >= MediumRateScreenHeight)
+        {
+            return MediumPoseInterval;
+        }
+
+        return projectedHeight >= LowRateScreenHeight ? LowPoseInterval : DistantPoseInterval;
     }
 
     private void RestoreAutomaticAnimation(bool catchUp)
@@ -422,6 +514,7 @@ public class CUnitAnimationController : MonoBehaviour
         _hasSpeedParameter = false;
         _hasReloadProgressParameter = false;
         _weaponLayer = -1;
+        _weaponArmsLayer = -1;
         _lastSpeed = float.NaN;
 
         if (controller == null)
@@ -430,6 +523,12 @@ public class CUnitAnimationController : MonoBehaviour
         }
 
         _weaponLayer = _animator.GetLayerIndex("Weapon");
+        _weaponArmsLayer = _animator.GetLayerIndex("Weapon Arms");
+
+        if (_weaponLayer >= 0)
+        {
+            _defaultWeaponWeight = _animator.GetLayerWeight(_weaponLayer);
+        }
 
         foreach (AnimatorControllerParameter parameter in _animator.parameters)
         {

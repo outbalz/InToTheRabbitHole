@@ -259,7 +259,7 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
 
             if (destinations[i] is Vector3 destination)
             {
-                units[i].RequestMove(destination);
+                units[i].RestoreMoveAfterGridRebuild(destination);
             }
 
         }

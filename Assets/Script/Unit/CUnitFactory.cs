@@ -16,7 +16,14 @@ public class CUnitFactory : CMultiObjectPoolFactory<CUnitFactory, CUnitObjectPoo
     }
 
     public CUnitManager Spawn(SOUnitDefinition definition, Vector3 position,
-        Quaternion rotation, CUnitManager leader = null, Transform parent = null)
+        Quaternion rotation, CUnitManager leader = null, Transform parent = null) =>
+        SpawnInternal(definition, position, rotation, leader, parent, false);
+
+    internal CUnitManager SpawnFromBuilding(SOUnitDefinition definition, Vector3 position, Quaternion rotation,
+        CUnitManager leader) => SpawnInternal(definition, position, rotation, leader, null, true);
+
+    private CUnitManager SpawnInternal(SOUnitDefinition definition, Vector3 position,
+        Quaternion rotation, CUnitManager leader, Transform parent, bool allowReserve)
     {
 
         if (!isActiveAndEnabled || _pool == null || definition == null || definition.Prefab == null ||
@@ -26,7 +33,7 @@ public class CUnitFactory : CMultiObjectPoolFactory<CUnitFactory, CUnitObjectPoo
         }
 
         if (definition.Role == EUnitNavigationRole.Support &&
-            (leader == null || !leader.CanBeSelected || !leader.IsRegistered))
+            (leader == null ? !allowReserve : !leader.CanBeSelected || !leader.IsRegistered))
         {
             Debug.LogWarning("Spawning a support requires an active leader registered on the grid.", this);
             return null;

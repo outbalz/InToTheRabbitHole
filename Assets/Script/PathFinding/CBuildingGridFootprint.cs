@@ -92,6 +92,34 @@ public class CBuildingGridFootprint : MonoBehaviour
 
     }
 
+    internal void UsePlot(BoxCollider plot)
+    {
+        _localSize = new Vector2(plot.size.x, plot.size.z);
+        _localCenter = new Vector2(plot.center.x, plot.center.z);
+        RefreshFootprint();
+    }
+
+    internal bool IsInsideGrid(CGrid<bool> grid)
+    {
+        Bounds local = LocalBounds();
+        Vector3 min = grid.OriginPosition - Vector3.one * (grid.CellSize * 0.5f);
+        float maxX = min.x + grid.Width * grid.CellSize;
+        float maxZ = min.z + grid.Height * grid.CellSize;
+
+        for (int corner = 0; corner < 4; corner++)
+        {
+            Vector3 point = transform.TransformPoint(new Vector3(
+                (corner & 1) == 0 ? local.min.x : local.max.x, 0f, corner < 2 ? local.min.z : local.max.z));
+
+            if (point.x < min.x || point.x > maxX || point.z < min.z || point.z > maxZ)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static float ProjectionReach(Vector2 axis, Vector2 u, Vector2 v, float half) =>
         Mathf.Abs(Vector2.Dot(axis, u)) + Mathf.Abs(Vector2.Dot(axis, v)) + half * (Mathf.Abs(axis.x) + Mathf.Abs(axis.y));
 

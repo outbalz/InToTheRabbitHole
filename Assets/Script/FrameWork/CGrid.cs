@@ -57,7 +57,8 @@ public class CGrid<T>
 
         if (_surfaceHeights != null && x >= 0 && x < _width && y >= 0 && y < _height)
         {
-            position.y = _surfaceHeights[x, y];
+            float height = _surfaceHeights[x, y];
+            position.y = float.IsNaN(height) ? _originPosition.y : height;
         }
 
         return position;
@@ -77,8 +78,36 @@ public class CGrid<T>
         int bottom = (int)y;
         int right = Mathf.Min(left + 1, _width - 1);
         int top = Mathf.Min(bottom + 1, _height - 1);
-        return Mathf.Lerp(Mathf.Lerp(_surfaceHeights[left, bottom], _surfaceHeights[right, bottom], x - left),
-            Mathf.Lerp(_surfaceHeights[left, top], _surfaceHeights[right, top], x - left), y - bottom);
+        float u = x - left;
+        float v = y - bottom;
+        float lowerLeft = _surfaceHeights[left, bottom];
+        float lowerRight = _surfaceHeights[right, bottom];
+        float upperLeft = _surfaceHeights[left, top];
+        float upperRight = _surfaceHeights[right, top];
+        float height = Mathf.Lerp(Mathf.Lerp(lowerLeft, lowerRight, u), Mathf.Lerp(upperLeft, upperRight, u), v);
+
+        if (!float.IsNaN(height))
+        {
+            return height;
+        }
+
+        // A hole has no elevation to blend into the edge of a walkable cell.
+        float total = 0f;
+        float weights = 0f;
+        AddHeight(lowerLeft, (1f - u) * (1f - v), ref total, ref weights);
+        AddHeight(lowerRight, u * (1f - v), ref total, ref weights);
+        AddHeight(upperLeft, (1f - u) * v, ref total, ref weights);
+        AddHeight(upperRight, u * v, ref total, ref weights);
+        return weights > 0f ? total / weights : _originPosition.y;
+    }
+
+    private static void AddHeight(float height, float weight, ref float total, ref float weights)
+    {
+        if (!float.IsNaN(height))
+        {
+            total += height * weight;
+            weights += weight;
+        }
     }
 
     public void GetXY(Vector3 worldPosition, out int x, out int y)
