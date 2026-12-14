@@ -6480,6 +6480,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CUnitAnimationController
   _animator: {fileID: 337666250772612436}
+  _useDistanceBasedPoseRate: 1
 --- !u!114 &9218481701416452946
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -6497,6 +6498,7 @@ MonoBehaviour:
   _animation: {fileID: 7261588294066372402}
   _combat: {fileID: 6095742124218422117}
   _health: {fileID: 3949404805922896572}
+  _sceneDefinition: {fileID: 0}
   _role: 0
   _leader: {fileID: 0}
   _pushPriority: 10
@@ -6511,7 +6513,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 2ad855e9b6d7aae42abe1758b9e55fbb, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CUnitCombatController
 --- !u!114 &6059413355747533642
 MonoBehaviour:
@@ -6523,13 +6525,13 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 115948bc68c66e84e8f530af0d87e991, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CUnitFirearmGrip
   _weaponAnchor: {fileID: 3175406031702894276}
   _leftHandGrip: {fileID: 8281785233992031364}
-  _aimPosition: {x: 0.106548995, y: -0.0057168175, z: 0.005253285}
+  _aimPosition: {x: 0, y: 0, z: 0.005253285}
   _aimRotation: {x: 0.41502917, y: 0.45377058, z: 0.5923429, w: 0.5205506}
-  _aimGripOffset: {x: -0, y: -0, z: -0.12}
+  _aimGripOffset: {x: -0, y: -0, z: 0}
   _holdWristRotation: {x: -0.17334257, y: -0.12689088, z: -0.97658855, w: -0.011264067}
   _aimWristRotation: {x: -0.03438106, y: 0.01163549, z: 0.99134237, w: -0.12618804}
   _reloadGripWeight:
@@ -6602,11 +6604,26 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 62a3bdee292f874489af2b4c992d2004, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CUnitShotEffects
   _muzzle: {fileID: 2907224163506205996}
   _muzzleFlash: {fileID: 7231981944493977071, guid: b9197009a961d13478149b42609fbe25, type: 3}
   _projectile: {fileID: 3585985107095250428, guid: d38876811a656f44a88e299d2d04d491, type: 3}
+--- !u!114 &3949404805922896572
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8059401150524966405}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9fac459331f0c7a4ba89036132c183df, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CUnitHealth
+  _corpseDuration: 3
+  _sinkDuration: 0.8
+  _sinkDepth: 2.5
 --- !u!1 &8110807668014967837
 GameObject:
   m_ObjectHideFlags: 0
@@ -7431,18 +7448,3 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 5352747379746303724, guid: d399d02c70961b141aadb10ccd66dad2, type: 3}
   m_PrefabInstance: {fileID: 4081959643260514920}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &3949404805922896572
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8059401150524966405}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 9fac459331f0c7a4ba89036132c183df, type: 3}
-  m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::CUnitHealth
-  _corpseDuration: 3
-  _sinkDuration: 0.8
-  _sinkDepth: 2.5
