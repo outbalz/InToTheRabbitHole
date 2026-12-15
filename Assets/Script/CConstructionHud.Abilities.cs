@@ -59,7 +59,7 @@ public sealed partial class CConstructionHud
                 text.Append($"  ·  사거리 {skill.Range:0.##}m");
             }
 
-            text.Append($"  ·  반경 {radius:0.##}m");
+            text.Append(skill.IsFan ? $"  ·  부채꼴 {skill.Spread(live):0.##}°" : $"  ·  반경 {radius:0.##}m");
         }
 
         if (skill.Kind == EBossSkill.Escort)

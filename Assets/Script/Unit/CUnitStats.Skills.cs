@@ -216,12 +216,19 @@ public sealed partial class CUnitStats
 
         if (_castEffect == null)
         {
-            // The impact stays on the ground even when its caster moves.
             _castEffect = Object.Instantiate(skill.CastEffect, position, skill.CastEffect.transform.rotation);
         }
 
-        _castEffect.transform.position = position;
-        _castEffect.transform.localScale = skill.CastEffect.transform.localScale * (skill.EffectScale * scale);
+        Transform visual = _castEffect.transform;
+        visual.SetParent(null, true);
+        visual.SetPositionAndRotation(position, skill.CastEffect.transform.rotation);
+        visual.localScale = skill.CastEffect.transform.localScale * (skill.EffectScale * scale);
+
+        if (skill.FollowCaster)
+        {
+            visual.SetParent(_owner.transform, true);
+        }
+
         _castEffect.Stop(true, ParticleSystemStopBehavior.StopEmitting);
         _castEffect.Play(true);
         return true;
@@ -285,26 +292,6 @@ public sealed partial class CUnitStats
         }
     }
 
-    private void Trail(Vector3 start, Vector3 end, float arc)
-    {
-        if (_particles == null)
-        {
-            return;
-        }
-
-        for (int i = 0; i <= 18; i++)
-        {
-            float t = i / 18f;
-            _particles.Emit(new ParticleSystem.EmitParams
-            {
-                position = Vector3.Lerp(start + Vector3.up, end + Vector3.up * 0.6f, t) +
-                    Vector3.up * (4 * arc * t * (1 - t)),
-                startLifetime = 0.1f + t * 0.15f,
-                velocity = Vector3.zero
-            }, 1);
-        }
-    }
-
     private bool Support(CNavigationScheduler map, SOBossSkill skill, float radius)
     {
         Vector3 center = _owner.transform.position;
@@ -334,7 +321,9 @@ public sealed partial class CUnitStats
             used = true;
         }
 
-        if (used && !PlayCast(skill, center))
+        float scale = skill.Kind == EBossSkill.Treatment ? radius / skill.Radius : 1;
+
+        if (used && !PlayCast(skill, center, scale))
         {
             Spark(center, radius, 36);
         }
@@ -355,7 +344,7 @@ public sealed partial class CUnitStats
             PlayCast(skill, center, radius / skill.Radius);
         }
 
-        if (skill.Kind == EBossSkill.Spores)
+        if (skill.Kind == EBossSkill.Spores && skill.CastEffect == null)
         {
             Spark(center, radius, 16);
         }
@@ -375,6 +364,11 @@ public sealed partial class CUnitStats
             }
         }
 
+        ApplyStrike(skill);
+    }
+
+    private void ApplyStrike(SOBossSkill skill)
+    {
         foreach (CUnitManager enemy in _targets)
         {
             enemy.Stats.ApplyEffect(skill.Effect, _owner);
@@ -434,7 +428,6 @@ public sealed partial class CUnitStats
             }
 
             float radius = Calculate(EStatType.AreaRadius, skill.Radius);
-            Vector3 origin = _owner.transform.position;
             bool used = false;
 
             if (skill.Kind == EBossSkill.Escort)
@@ -487,7 +480,7 @@ public sealed partial class CUnitStats
 
                         if (pulse)
                         {
-                            nextCloud = Time.time + 1.5f;
+                            nextCloud = skill.FieldReplayInterval > 0 ? Time.time + skill.FieldReplayInterval : end;
                         }
 
                         yield return tick;
@@ -502,13 +495,42 @@ public sealed partial class CUnitStats
                 }
                 else
                 {
-                    int pulses = skill.Kind == EBossSkill.Grenade ? 1 : 3;
+                    int pulses = skill.IsFan ? 3 : 1;
+                    Vector3 aim = point - _owner.transform.position;
+                    aim.y = 0;
+                    aim = aim.sqrMagnitude > 0.0001f ? aim.normalized : Vector3.forward;
 
                     for (int i = 0; i < pulses; i++)
                     {
-                        Trail(origin, point, pulses == 1 ? 2 : 0);
-                        yield return new WaitForSeconds(pulses == 1 ? 0.28f : 0.12f);
-                        Strike(map, skill, point, radius);
+                        Vector3 origin = _owner.transform.position;
+                        float angle = skill.Spread(this);
+                        float start = Time.time;
+                        float sweep = (skill.VisualCount - 1) * skill.TrailInterval;
+                        LaunchTrails(skill, map, origin, point, aim, angle, i);
+
+                        // One hit per pass, timed to the central tracer reaching the target.
+                        float hitAt = start + sweep * 0.5f + skill.FlightSeconds;
+
+                        while (Time.time < hitAt)
+                        {
+                            yield return null;
+                        }
+
+                        if (skill.IsFan)
+                        {
+                            StrikeFan(map, skill, origin, aim, angle);
+                        }
+                        else
+                        {
+                            Strike(map, skill, point, radius);
+                        }
+
+                        float end = start + sweep + (i == pulses - 1 ? skill.FlightSeconds : skill.TrailInterval);
+
+                        while (Time.time < end)
+                        {
+                            yield return null;
+                        }
                     }
 
                     used = true;

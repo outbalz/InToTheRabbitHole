@@ -242,7 +242,7 @@ internal sealed class CCombatTargetSearch : IDisposable
         {
             CRecruitmentBuilding outpost = entry.Key;
 
-            if (outpost != null && outpost.isActiveAndEnabled && outpost.AssignedGuards > 0 && outpost.DefenseTarget == null)
+            if (outpost != null && outpost.isActiveAndEnabled && outpost.NeedsDefenseScan)
             {
                 Vector3 position = outpost.transform.position;
                 _requests.Add(new SRequest { Outpost = outpost });

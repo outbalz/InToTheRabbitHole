@@ -10,15 +10,24 @@ public sealed class CBuildingProgressionEditor : Editor
     {
         serializedObject.Update();
         SerializedProperty facility = serializedObject.FindProperty("Facility");
+        SerializedProperty settings = serializedObject.FindProperty("Settings");
+        EditorGUI.BeginChangeCheck();
         EditorGUILayout.PropertyField(facility, new GUIContent("시설 종류"));
+        bool changed = EditorGUI.EndChangeCheck();
         EFacility type = (EFacility)facility.enumValueIndex;
-        bool future = type >= EFacility.Greenhouse;
 
-        if (future)
+        if (changed || settings.managedReferenceValue == null)
         {
-            EditorGUILayout.HelpBox("현재 건설 메뉴에서는 준비 중입니다. 단계별 외형만 지정합니다.", MessageType.Info);
+            settings.managedReferenceValue = SOBuildingProgression.CreateSettings(type);
+            serializedObject.ApplyModifiedProperties();
+            serializedObject.Update();
+            settings = serializedObject.FindProperty("Settings");
         }
 
+        DrawBase(settings, type);
+        EditorGUILayout.Space();
+        EditorGUILayout.LabelField("1레벨", EditorStyles.boldLabel);
+        DrawEffects(settings, type, 1);
         EditorGUILayout.PropertyField(serializedObject.FindProperty("Level1"), new GUIContent("1레벨 외형"));
 
         if (type == EFacility.RecruitHouse)
@@ -40,12 +49,8 @@ public sealed class CBuildingProgressionEditor : Editor
             {
                 Draw(step, "Model", "외형 프리팹");
 
-                if (future)
-                {
-                    continue;
-                }
-
                 Draw(step, "Cost", "강화 비용 (당근)");
+                DrawEffects(settings, type, level);
 
                 if (type == EFacility.WatchPost)
                 {
@@ -53,7 +58,7 @@ public sealed class CBuildingProgressionEditor : Editor
                     Draw(step, "ExtraDefenseRadius", "방어 반경 증가");
                     Draw(step, "ExtraDetectionRadius", "탐지 반경 증가");
                 }
-                else
+                else if (type == EFacility.RecruitHouse || type == EFacility.BossHall)
                 {
                     Draw(step, "DelayMultiplier", type == EFacility.BossHall ? "재소환 시간 배율" : "재충원 시간 배율");
                     EditorGUILayout.HelpBox("직전 레벨에 곱합니다. 0.85는 대기 시간 15% 단축입니다.", MessageType.None);
@@ -72,6 +77,100 @@ public sealed class CBuildingProgressionEditor : Editor
         }
 
         serializedObject.ApplyModifiedProperties();
+    }
+
+    private static void DrawBase(SerializedProperty settings, EFacility type)
+    {
+        switch (type)
+        {
+            case EFacility.BossHall:
+                Draw(settings, "SupportCapacity", "기본 부대 정원");
+                Draw(settings, "RespawnDelay", "기본 재소환 시간 (초)");
+                Draw(settings, "LevelsPerHallLevel", "레벨당 연구 상한 증가");
+                Draw(settings, "BaseCost", "기본 연구 비용");
+                Draw(settings, "CostStep", "연구 비용 증가");
+                Draw(settings, "StatPercent", "연구당 능력치 증가 (%)");
+                Draw(settings, "PassivePercent", "연구당 패시브 강화 (%)");
+                Draw(settings, "SkillPercent", "연구당 자동시전 강화 (%)");
+                break;
+            case EFacility.RecruitHouse:
+                Draw(settings, "RefillDelay", "기본 재충원 시간 (초)");
+                Draw(settings, "RefillCost", "기본 재충원 비용");
+                break;
+            case EFacility.WatchPost:
+                Draw(settings, "Capacity", "기본 배속 정원");
+                Draw(settings, "DefenseRadius", "기본 방어 반경 (m)");
+                Draw(settings, "DetectionRadius", "기본 탐지 반경 (m)");
+                Draw(settings, "AttackInterval", "소총 공격 간격 (초)");
+                Draw(settings, "RepairCost", "복구 비용 (당근)");
+                Draw(settings, "RepairSafetyRadius", "복구 시 적 확인 반경 (m)");
+                Draw(settings, "GuardRepairPerSecond", "배속 토끼당 초당 수리량");
+                Draw(settings, "RepairDelay", "피격 후 수리 대기 (초)");
+                Draw(settings, "FireThreshold", "화재 시작 체력 비율");
+                Draw(settings, "FireEffect", "화재 파티클");
+                Draw(settings, "StatusPrefab", "체력 및 복구 표시");
+                break;
+            case EFacility.ArmouryForge:
+                Draw(settings, "ResearchLevelsPerLevel", "레벨당 연구 상한 증가");
+                Draw(settings, "BaseCost", "기본 연구 비용");
+                Draw(settings, "CostIncrement", "연구 비용 증가");
+                Draw(settings, "AttackPerResearch", "연구당 공격력 증가 (%)");
+                Draw(settings, "MagazinePerResearch", "연구당 장탄수 증가");
+                Draw(settings, "PenetrationPerResearch", "연구당 관통력 증가");
+                Draw(settings, "DiscountRadius", "연구 할인 반경 (m)");
+                Draw(settings, "DiscountPercent", "연구 할인율 (%)");
+                break;
+        }
+    }
+
+    private static void DrawEffects(SerializedProperty settings, EFacility type, int level)
+    {
+        void Value(string key, string label, int first = 1)
+        {
+            SerializedProperty values = settings.FindPropertyRelative(key);
+            EditorGUILayout.PropertyField(values.GetArrayElementAtIndex(level - first), new GUIContent(label));
+        }
+
+        if (type >= EFacility.Greenhouse)
+        {
+            Value("Radius", "효과 반경 (m)");
+        }
+
+        switch (type)
+        {
+            case EFacility.WatchPost:
+                Value("Durability", "전초기지 체력");
+                Value("Roof", "지붕 화재 위치");
+                Value("AttackPower", "발당 공격력");
+                Value("AttackRange", "사거리 (m)");
+                Value("LookoutPose", "탑 토끼 위치 XYZ · 크기 W");
+
+                if (level >= COutpostOption.MgLevel)
+                {
+                    Value("MgShotsPerSecond", "MG 초당 발사 수", COutpostOption.MgLevel);
+                }
+
+                break;
+            case EFacility.Greenhouse:
+                Value("IncomePerSecond", "초당 당근 수입");
+                Value("HealthPercent", "최대 체력 보너스 (%)");
+                break;
+            case EFacility.Infirmary:
+                Value("HealPerSecond", "초당 치유량");
+                Value("RegenPercent", "초당 체력 재생 보너스 (%p)");
+                break;
+            case EFacility.ArmouryForge:
+                if (level == 1)
+                {
+                    Draw(settings, "AttackPercent", "기본 공격력 보너스 (%)");
+                }
+                else
+                {
+                    Value("AttackIncrease", "공격력 보너스 증가 (%p)", 2);
+                }
+
+                break;
+        }
     }
 
     private static void Draw(SerializedProperty step, string key, string label)

@@ -13,6 +13,8 @@ public class CUnitAnimationController : MonoBehaviour
     private const float MediumPoseInterval = 1f / 30f;
     private const float LowPoseInterval = 1f / 20f;
     private const float DistantPoseInterval = 1f / 10f;
+    private const float CombatPoseInterval = 1f / 24f;
+    private const float AttackEndGuard = 0.1f;
     private const float CombatBlendDuration = 0.06f;
     private const float MovingWeaponWeight = 0.65f;
     private const float MovingArmsOverlayWeight = 0.55f;
@@ -358,11 +360,8 @@ public class CUnitAnimationController : MonoBehaviour
             _poseInterval = interval;
         }
 
-        if (_poseScheduled)
-        {
-            RestoreAnimatorSpeed();
-            _pacedGraph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-        }
+        bool alreadyPlaying = _poseScheduled;
+        RestoreAnimatorSpeed();
 
         if (interval != _poseInterval)
         {
@@ -386,10 +385,19 @@ public class CUnitAnimationController : MonoBehaviour
             // Let Unity batch the due Animators in its normal animation phase.
             _originalAnimatorSpeed = _animator.speed;
             _animator.speed = _originalAnimatorSpeed * (elapsed / Time.deltaTime);
-            _pacedGraph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
-            _pacedGraph.Play();
+
+            if (!alreadyPlaying)
+            {
+                _pacedGraph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
+                _pacedGraph.Play();
+            }
+
             _poseScheduled = true;
             _poseFrame = Time.frameCount;
+        }
+        else if (alreadyPlaying)
+        {
+            _pacedGraph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
         }
     }
 
@@ -397,8 +405,12 @@ public class CUnitAnimationController : MonoBehaviour
     {
         if (!_useDistanceBasedPoseRate || _unit == null || _unit.Role == EUnitNavigationRole.Leader || _validatedController == null ||
             _animator.applyRootMotion || _animator.updateMode != AnimatorUpdateMode.Normal ||
-            (_unit.Combat != null && _unit.Combat.State != EUnitCombatState.Hold) ||
             Time.timeAsDouble < _fullRateUntil)
+        {
+            return 0f;
+        }
+
+        if (NeedsContinuousCombatPose())
         {
             return 0f;
         }
@@ -460,7 +472,37 @@ public class CUnitAnimationController : MonoBehaviour
             return MediumPoseInterval;
         }
 
+        if (_requestedWeaponState == EUnitCombatState.Attack || _requestedWeaponState == EUnitCombatState.Aim)
+        {
+            return CombatPoseInterval;
+        }
+
         return projectedHeight >= LowRateScreenHeight ? LowPoseInterval : DistantPoseInterval;
+    }
+
+    private bool NeedsContinuousCombatPose()
+    {
+
+        if (_weaponLayer < 0 || (_requestedWeaponState != EUnitCombatState.Aim &&
+            _requestedWeaponState != EUnitCombatState.Attack))
+        {
+            return false;
+        }
+
+        // Gameplay reads the end of aiming and the end of non-looping attacks.
+        if (_animator.IsInTransition(_weaponLayer))
+        {
+            return true;
+        }
+
+        if (_requestedWeaponState != EUnitCombatState.Attack)
+        {
+            return false;
+        }
+
+        AnimatorStateInfo state = _animator.GetCurrentAnimatorStateInfo(_weaponLayer);
+        float remaining = (1f - state.normalizedTime) * state.length;
+        return state.fullPathHash != WeaponAttackState || remaining <= AttackEndGuard;
     }
 
     private void RestoreAutomaticAnimation(bool catchUp)

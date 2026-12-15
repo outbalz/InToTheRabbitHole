@@ -44,7 +44,66 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     private Vector3 _plotCenter, _plotSize;
     internal SOBuildingProgression.CStep NextStep => _progression != null ? _progression.Step(Level + 1) : null;
     internal int UpgradeCost => _village.DiscountedCost(NextStep?.Cost ?? 0, transform.position, this);
+    internal int Refund { get; private set; }
+    internal bool CanDemolish => isActiveAndEnabled && (IsHouse || Service != null) && !IsOutpost && TypeIndex != 0;
+
+    internal void RecordConstruction(int paid) => Refund = paid;
+
+    internal void DetachResidents()
+    {
+        foreach (CRecruit slot in _recruits)
+        {
+            if (slot.Alive)
+            {
+                slot.Unit.Stats.SetProduction(default);
+                _village.Unhoused.Enqueue((slot.Unit, slot.Version));
+            }
+        }
+    }
+
+    internal void AssignUnhoused()
+    {
+        if (!IsHouse || _village.Unhoused.Count == 0)
+        {
+            return;
+        }
+
+        foreach (CRecruit slot in _recruits)
+        {
+            if (!slot.Alive && !TryRehouse(slot))
+            {
+                break;
+            }
+        }
+    }
+
+    private bool TryRehouse(CRecruit slot)
+    {
+        while (_village.Unhoused.TryDequeue(out (CUnitManager Unit, int Version) resident))
+        {
+            CUnitManager unit = resident.Unit;
+
+            // A pooled unit may already have returned as a different recruit.
+            if (unit == null || unit.SpawnVersion != resident.Version || !unit.isActiveAndEnabled || !unit.IsAlive)
+            {
+                continue;
+            }
+
+            slot.Unit = unit;
+            slot.Version = resident.Version;
+            slot.Spawned = true;
+            slot.ReadyAt = -1;
+            slot.NextAttempt = 0;
+            ApplyProduction(unit);
+            return true;
+        }
+
+        return false;
+    }
+
     internal bool HitBy(Ray ray, out RaycastHit hit) => _clickVolume.Raycast(ray, out hit, Mathf.Infinity);
+
+    internal SSettlementPlot Plot => new(_clickVolume.transform, _plotCenter, _plotSize);
 
     internal bool OverlapsPlot(BoxCollider plot)
     {
@@ -73,20 +132,33 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         return Mathf.Abs(local.x) <= _plotSize.x / 2 && Mathf.Abs(local.z) <= _plotSize.z / 2;
     }
 
-    internal void ShowModel(bool visible) => _model.SetActive(visible);
+    internal void ShowModel(bool visible)
+    {
+        _model.SetActive(visible);
 
-    internal bool CanUpgrade => NextStep?.Model != null && _wallet.Shrine != null &&
+        if (_lookout != null)
+        {
+            foreach (Renderer part in _lookout.GetComponentsInChildren<Renderer>(true))
+            {
+                part.forceRenderingOff = !visible;
+            }
+        }
+    }
+
+    internal bool CanUpgrade => !ConstructionLocked && NextStep?.Model != null && _wallet.Shrine != null &&
         Level < _wallet.Shrine.Unlocked(TypeIndex);
 
     internal void Upgrade()
     {
-        if (!CanUpgrade || !_wallet.TrySpend(UpgradeCost))
+        int paid = UpgradeCost;
+
+        if (!isActiveAndEnabled || !CanUpgrade || !_wallet.TrySpend(paid))
         {
             return;
         }
 
         SOBuildingProgression.CStep step = NextStep;
-        GameObject next = Instantiate(step.Model, transform);
+        GameObject next = Instantiate(_village.RenderModel(step.Model), transform);
         next.transform.localPosition = Vector3.zero;
         next.transform.localRotation = Quaternion.identity;
         next.transform.localScale = step.Model.transform.localScale * _scale;
@@ -106,6 +178,8 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         _clickVolume.center = _plotCenter;
         _clickVolume.size = _plotSize;
         CVillageConstruction.ExtendClickVolume(gameObject, _clickVolume);
+        Refund += paid;
+        float previousMaximum = IsOutpost ? MaxDurability : 0;
         Level++;
 
         if (Service != null)
@@ -116,6 +190,9 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
         if (IsOutpost)
         {
+            Durability *= MaxDurability / previousMaximum;
+            RefreshFire();
+            PositionLookout();
             System.Array.Resize(ref _guards, GuardCapacity + step.ExtraGuards);
             _defenseRadius += step.ExtraDefenseRadius;
             _detectionRadius = Mathf.Max(_defenseRadius, _detectionRadius + step.ExtraDetectionRadius);
@@ -137,6 +214,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
             if (IsHouse)
             {
                 AddPlaces(step.ExtraSupport);
+                AssignUnhoused();
             }
             else
             {
@@ -271,6 +349,8 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     {
         _teamId = teamId;
         _guards = new CUnitManager[Mathf.Max(1, capacity)];
+        Durability = MaxDurability;
+        _postPlot = Plot;
         _defenseRadius = Mathf.Max(1f, radius);
         _detectionRadius = Mathf.Max(_defenseRadius, detectionRadius);
     }
@@ -291,6 +371,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         }
 
         _defenseTarget = null;
+        HideStatus();
 
         foreach (CUnitManager guard in _guards)
         {
@@ -305,7 +386,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     {
         int slot = System.Array.IndexOf(_guards, null);
 
-        if (slot < 0 || !isActiveAndEnabled || unit.TeamId != _teamId)
+        if (slot < 0 || !isActiveAndEnabled || ConstructionLocked || unit.TeamId != _teamId)
         {
             return false;
         }
@@ -371,6 +452,13 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     {
         if (IsOutpost)
         {
+            if (ConstructionLocked)
+            {
+                return;
+            }
+
+            RepairWithGuards();
+            UpdateLookout();
             UpdateDefense();
             return;
         }
@@ -415,6 +503,11 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
     private void TryRecruit(CNavigationScheduler navigation, CRecruit slot)
     {
+        if (IsHouse && TryRehouse(slot))
+        {
+            return;
+        }
+
         int cost = slot.Spawned ? _refillCost : 0;
 
         if (_wallet.Balance < cost || !TryFindExit(navigation, out Vector3 exit))
@@ -457,25 +550,33 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
     private void UpdateDefense()
     {
-        if (AssignedGuards == 0 || DefenseTarget != null || Time.time < _nextDefenseScan || !CPathableGridHandler.HasInstance)
+        if (Time.time < _nextDefenseScan || !NeedsDefenseScan || !CPathableGridHandler.HasInstance)
         {
             return;
         }
 
         _nextDefenseScan = Time.time + 0.25f;
-        CPathableGridHandler.Instance.Navigation?.EnqueueDefenseSearch(this, _detectionRadius);
+        float range = AssignedGuards > 0 && DefenseTarget == null ? _detectionRadius : 0;
+        CPathableGridHandler.Instance.Navigation?.EnqueueDefenseSearch(this, Mathf.Max(range, LookoutRange));
     }
 
     internal void AcceptDefenseTarget(CUnitManager target, int spawnVersion)
     {
-        if (!isActiveAndEnabled || AssignedGuards == 0 || DefenseTarget != null)
+        if (!isActiveAndEnabled || ConstructionLocked)
+        {
+            return;
+        }
+
+        AcceptLookoutTarget(target, spawnVersion);
+
+        if (AssignedGuards == 0 || DefenseTarget != null)
         {
             return;
         }
 
         if (!ReferenceEquals(target, null) && !IsDefenseTargetValid(target, spawnVersion))
         {
-            _nextDefenseScan = 0f;
+            _defenseTarget = null;
             return;
         }
 
@@ -541,7 +642,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         {
             float distance = CNavigationScheduler.PlanarDistanceSquared(transform.position, outpost.transform.position);
 
-            if (outpost.DefenseTeam != _teamId || outpost.AssignedGuards >= outpost.GuardCapacity ||
+            if (outpost.ConstructionLocked || outpost.DefenseTeam != _teamId || outpost.AssignedGuards >= outpost.GuardCapacity ||
                 distance >= nearestDistance || outpost.FindGuardCell(navigation, from, 0, unit) < 0)
             {
                 continue;
@@ -569,7 +670,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     {
         foreach (CRecruitmentBuilding post in ActiveOutposts)
         {
-            if (post != null && post.DefenseTeam == leader.TeamId &&
+            if (post != null && !post.ConstructionLocked && post.DefenseTeam == leader.TeamId &&
                 CNavigationScheduler.PlanarDistanceSquared(post.transform.position, leader.transform.position) <= radius * radius)
             {
                 return true;

@@ -5,6 +5,7 @@ public sealed partial class CRecruitmentBuilding
     private GameObject _highlightedModel;
     private Renderer[] _litRenderers;
     private MaterialPropertyBlock[] _originalColors;
+    private bool _charred;
 
     internal float HighlightRadius
     {
@@ -18,7 +19,10 @@ public sealed partial class CRecruitmentBuilding
 
     internal void Highlight(bool enabled)
     {
-        if (_highlightedModel == (enabled ? _model : null))
+        bool charred = IsOutpost && ConstructionLocked;
+        enabled |= charred;
+
+        if (_highlightedModel == (enabled ? _model : null) && _charred == charred)
         {
             return;
         }
@@ -34,6 +38,7 @@ public sealed partial class CRecruitmentBuilding
             }
         }
 
+        _charred = charred;
         _highlightedModel = enabled ? _model : null;
         _litRenderers = null;
         _originalColors = null;
@@ -46,7 +51,7 @@ public sealed partial class CRecruitmentBuilding
         _litRenderers = _model.GetComponentsInChildren<MeshRenderer>(true);
         _originalColors = new MaterialPropertyBlock[_litRenderers.Length];
         MaterialPropertyBlock tint = new();
-        Color mint = new(0.38f, 1.8f, 1.12f);
+        Color color = charred ? new Color(0.13f, 0.1f, 0.09f) : new Color(0.38f, 1.8f, 1.12f);
 
         for (int i = 0; i < _litRenderers.Length; i++)
         {
@@ -59,8 +64,8 @@ public sealed partial class CRecruitmentBuilding
             }
 
             mesh.GetPropertyBlock(tint);
-            tint.SetColor("_BaseColor", mint);
-            tint.SetColor("_Color", mint);
+            tint.SetColor("_BaseColor", color);
+            tint.SetColor("_Color", color);
             mesh.SetPropertyBlock(tint);
         }
     }

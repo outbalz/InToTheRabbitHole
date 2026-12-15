@@ -56,6 +56,7 @@ public sealed partial class CConstructionHud : MonoBehaviour
     private string _lastHint;
     private CRecruitmentBuilding _shownBuilding;
     private float _nextBuildingRefresh;
+    private bool _showingRestore;
 
     private void Awake()
     {
@@ -104,6 +105,7 @@ public sealed partial class CConstructionHud : MonoBehaviour
         }
 
         RefreshBuildingInformation();
+        CRecruitmentBuilding.RefreshOutpostBars(_canvas, _selection.SelectionCamera, _shownBuilding);
         _construction.DisplayRanges(_shownBuilding);
     }
 
@@ -120,6 +122,7 @@ public sealed partial class CConstructionHud : MonoBehaviour
             !building.isActiveAndEnabled || !PositionBuildingPanel(building))
         {
             _shownBuilding = null;
+            _pendingDemolition = null;
 
             if (_buildingPanel.activeSelf)
             {
@@ -134,9 +137,22 @@ public sealed partial class CConstructionHud : MonoBehaviour
             return;
         }
 
+        if (_shownBuilding != building)
+        {
+            _pendingDemolition = null;
+        }
+
         _shownBuilding = building;
+        _showingRestore = building.IsRuined;
+        RefreshUpgradeButton();
+
+        if (_demolish != null)
+        {
+            _demolish.gameObject.SetActive(building.CanDemolish);
+            _demolishLabel.text = Confirming(building) ? $"철거 확정 +{building.Refund}" : $"철거 +{building.Refund}";
+        }
         _nextBuildingRefresh = Time.unscaledTime + 0.1f;
-        _buildingName.text = building.DisplayName;
+        _buildingName.text = $"{building.DisplayName} · {building.Settlement.Name}";
         _buildingLevel.text = $"{_levelLabel} {building.Level}";
         string status = DescribeRecruitment(building);
         _buildingStatus.text = building.BossName == null ? status : $"{building.BossName}\n{status}";
@@ -207,6 +223,22 @@ public sealed partial class CConstructionHud : MonoBehaviour
         return true;
     }
 
+    private static string DescribeLookout(CRecruitmentBuilding building, int level)
+    {
+        COutpostOption option = building.LookoutSettings;
+        SUnitWeaponSettings weapon = building.LookoutWeapon(level);
+        string power = Stat(weapon.AttackPower, CServiceOption.At(option.AttackPower, level));
+        string penetration = Stat(weapon.ArmorPenetration, option.LookoutDefinition?.Weapon.ArmorPenetration ?? 0);
+        return $"공격력 {power} x {option.FireRate(level):0.##}rps / AP {penetration}";
+
+        static string Stat(float value, float baseline)
+        {
+            float delta = value - baseline;
+            return Mathf.Approximately(delta, 0) ? $"{value:0.##}" :
+                $"{value:0.##} <color=#A4EBAD>(+{delta:0.##})</color>";
+        }
+    }
+
     private static string DescribeHouse(CRecruitmentBuilding building)
     {
         SProductionBonus bonus = building.NextRecruitInfo(out string weapon);
@@ -247,7 +279,8 @@ public sealed partial class CConstructionHud : MonoBehaviour
 
         if (building.IsOutpost)
         {
-            return $"{_outpostGarrison} {building.AssignedGuards}/{building.GuardCapacity}";
+            string status = building.IsRuined ? "비활성 · 정착지 건설 및 강화 중단" : DescribeLookout(building, building.Level);
+            return $"체력 {Mathf.CeilToInt(building.Durability)}/{building.MaxDurability:0} · {_outpostGarrison} {building.AssignedGuards}/{building.GuardCapacity}\n{status}";
         }
 
         if (building.IsHouse)

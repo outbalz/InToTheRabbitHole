@@ -13,7 +13,10 @@ MonoBehaviour:
   m_Name: ArmouryForge
   m_EditorClassIdentifier: Assembly-CSharp::SOBuildingProgression
   Facility: 5
+  Settings:
+    rid: 4022787943878623397
   Level1: {fileID: 9159143717927421703, guid: 7abe7362998f4154f9b825ed83e46615, type: 3}
+  StartingResidents: 1
   Level2:
     Model: {fileID: 7599356414113849995, guid: ca3faa1cb9922474bb4075ad15ce3b4a, type: 3}
     Cost: 50
@@ -50,3 +53,29 @@ MonoBehaviour:
     ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
+  references:
+    version: 2
+    RefIds:
+    - rid: 4022787943878623397
+      type: {class: SOBuildingProgression/CArmory, ns: , asm: Assembly-CSharp}
+      data:
+        Radius:
+        - 8
+        - 9
+        - 10
+        - 11
+        - 12
+        AttackPercent: 10
+        AttackPerResearch: 5
+        PenetrationPerResearch: 1
+        AttackIncrease:
+        - 5
+        - 5
+        - 5
+        - 5
+        MagazinePerResearch: 2
+        CostIncrement: 50
+        BaseCost: 60
+        ResearchLevelsPerLevel: 1
+        DiscountRadius: 8
+        DiscountPercent: 20

@@ -15,6 +15,9 @@ public class CUnitFactory : CMultiObjectPoolFactory<CUnitFactory, CUnitObjectPoo
         base.PoolCheck();
     }
 
+    internal bool TryPrepareEnemy(SOUnitDefinition definition, int target) =>
+        isActiveAndEnabled && _pool != null && _pool.TryPrewarmOne(definition, target);
+
     public CUnitManager Spawn(SOUnitDefinition definition, Vector3 position,
         Quaternion rotation, CUnitManager leader = null, Transform parent = null) =>
         SpawnInternal(definition, position, rotation, leader, parent, false);

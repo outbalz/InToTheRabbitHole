@@ -24,7 +24,15 @@ MonoBehaviour:
   IsolationRadius: 10
   Effect: {fileID: 0}
   Isolated: {fileID: 0}
-  CastEffect: {fileID: 7755490766519495520, guid: 12ae8a230802b8044a0e6d637c016e4e, type: 3}
-  EffectScale: 0.9
-  EffectHeight: 0.95
+  CastEffect: {fileID: 5739396153984160639, guid: 09bd45f20e0565648a94d8d950b5d065, type: 3}
+  EffectScale: 1.55
+  EffectHeight: 0.9
+  FollowCaster: 0
+  FieldReplayInterval: 0
   Particles: {fileID: 8892583273017258030, guid: 8bad6fda4b5c1904f91d204eb77a8e2f, type: 3}
+  TrailPrefab: {fileID: 3914143631323958260, guid: 00e7d628c2f5edf40b6a2a286566c984, type: 3}
+  FanAngle: 90
+  TrailCount: 19
+  FlightSeconds: 0.12
+  ArcHeight: 2
+  TailFraction: 0.62

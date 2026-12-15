@@ -19,14 +19,14 @@ public sealed class CCarrotShrine : MonoBehaviour
     [SerializeField, Min(0)] private float _greenhouseBonus = 0.1f;
     [SerializeField] private GameObject _carrot;
     [SerializeField] private CEnemyWaveSpawner _waves;
-    [Header("Building progression")]
+    [Header("건물별 전체 건설 상한")]
     [SerializeField] private SOShrineRewards _rewardSettings;
-    [SerializeField, Range(1, 9)] private int _startingHalls = 2;
-    [SerializeField, Min(1)] private int _startingHouses = 6;
-    [SerializeField, Min(1)] private int _startingOutposts = 2;
-    [SerializeField, Min(1)] private int _startingGreenhouses = 2;
-    [SerializeField, Min(1)] private int _startingClinics = 2;
-    [SerializeField, Min(1)] private int _startingArmories = 2;
+    [SerializeField, Range(1, 9)] private int _startingHalls = 9;
+    [SerializeField, Min(1)] private int _startingHouses = 26;
+    [SerializeField, Min(1)] private int _startingOutposts = 8;
+    [SerializeField, Min(1)] private int _startingGreenhouses = 8;
+    [SerializeField, Min(1)] private int _startingClinics = 8;
+    [SerializeField, Min(1)] private int _startingArmories = 8;
 
     private readonly List<CUnitManager> _enemies = new();
     private readonly Dictionary<CUnitManager, float> _attacks = new();
@@ -131,7 +131,7 @@ public sealed class CCarrotShrine : MonoBehaviour
             if (rule.Weight <= 0 || rule.Amount <= 0 || Level < rule.MinLevel || Level > rule.MaxLevel ||
                 (rule.MaxPicks > 0 && taken >= rule.MaxPicks) ||
                 (rule.Effect == EReward.Unlock && _unlocked[type] >= 5) ||
-                (rule.Effect == EReward.Capacity && type == 0 && _limits[type] >= 9))
+                rule.Effect == EReward.Capacity)
             {
                 continue;
             }

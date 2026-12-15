@@ -25,6 +25,17 @@ public class CUnitShotEffects : MonoBehaviour
     private ObjectPool<CShotProjectile> _projectiles;
     private Action<CShotProjectile> _releaseProjectile;
 
+    internal void SetMuzzle(Transform muzzle)
+    {
+        _muzzle = muzzle;
+
+        if (_flash != null)
+        {
+            _flash.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            _flash.transform.SetParent(muzzle, false);
+        }
+    }
+
     internal bool QueueShot(CUnitManager target, SUnitHit hit)
     {
 

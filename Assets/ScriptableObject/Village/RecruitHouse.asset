@@ -13,12 +13,14 @@ MonoBehaviour:
   m_Name: RecruitHouse
   m_EditorClassIdentifier: Assembly-CSharp::SOBuildingProgression
   Facility: 1
-  StartingResidents: 1
+  Settings:
+    rid: 4022787943878623393
   Level1: {fileID: 9074385162288431452, guid: 1dd2e1f856f62a04fb1ddce165f87987, type: 3}
+  StartingResidents: 1
   Level2:
     Model: {fileID: 2902294208190169245, guid: b0fb7f3aa212c4b4099562b745755b8f, type: 3}
     Cost: 50
-    DelayMultiplier: 0.85
+    DelayMultiplier: 0.9
     ExtraSupport: 1
     RefillDiscount: 0
     ExtraGuards: 1
@@ -27,7 +29,7 @@ MonoBehaviour:
   Level3:
     Model: {fileID: 5905306168621248293, guid: 7cc7b93170ab24947bb8760fc82e8cb2, type: 3}
     Cost: 100
-    DelayMultiplier: 0.85
+    DelayMultiplier: 0.9
     ExtraSupport: 1
     RefillDiscount: 0
     ExtraGuards: 1
@@ -36,18 +38,26 @@ MonoBehaviour:
   Level4:
     Model: {fileID: 3440398570115841101, guid: 660a618e88da1fe4bbba5cfb946406d5, type: 3}
     Cost: 150
-    DelayMultiplier: 0.85
+    DelayMultiplier: 0.9
     ExtraSupport: 1
-    RefillDiscount: 0
+    RefillDiscount: 2
     ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   Level5:
     Model: {fileID: 1653759371379182251, guid: 5f77f5eeff439bd46a7d39617a2fca57, type: 3}
     Cost: 200
-    DelayMultiplier: 0.85
+    DelayMultiplier: 0.9
     ExtraSupport: 1
-    RefillDiscount: 0
+    RefillDiscount: 3
     ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
+  references:
+    version: 2
+    RefIds:
+    - rid: 4022787943878623393
+      type: {class: SOBuildingProgression/CHouse, ns: , asm: Assembly-CSharp}
+      data:
+        RefillDelay: 5
+        RefillCost: 10

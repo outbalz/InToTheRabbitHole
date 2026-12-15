@@ -10,14 +10,19 @@ public sealed partial class CConstructionHud
     private static readonly string[] Facilities = { "Boss Hall", "Recruit House", "Outpost", "Greenhouse", "Clinic", "Armory" };
     private static readonly string[] Descriptions =
     {
-        "후보 중 한 명을 대장으로 임명합니다.", "병력을 충원해 대장과 전초기지에 배속합니다.",
-        "배속된 병력이 주변을 방어합니다. 신단 또는 아군 유닛 근처에 건설합니다.", "신단 주변에만 건설합니다. 당근을 생산하고 주변 주택·보스 홀 출신 유닛의 최대 체력을 높입니다.",
-        "주변 아군을 치료하고 가까운 주택·보스 홀 출신 유닛의 체력 재생을 높입니다.", "주변 주택·보스 홀 출신 유닛을 강화합니다. 무기 선택은 이후 주택 충원부터 적용됩니다."
+        "정착지를 관리할 대장 한 명을 임명합니다.", "병력을 충원해 대장과 전초기지에 배속합니다.",
+        "중앙 밖 아군 근처에 새 정착지를 세웁니다. 탑 위 토끼는 배속 병력 없이도 자동 공격합니다.", "신단 주변에만 건설합니다. 당근을 생산하고 주변 주택·보스 홀 출신 유닛의 최대 체력을 높입니다.",
+        "주변 아군을 치료하고 같은 정착지의 주택·보스 홀 출신 유닛의 체력 재생을 높입니다.", "연구는 모든 무기고가 공유합니다. 장비는 같은 정착지에서 새로 충원되는 부하에게 적용됩니다."
     };
 
     private CCarrotShrine _shrine;
     [Header("Village HUD")]
     [SerializeField] private Button _shrineButton, _upgrade;
+    [SerializeField] private Button _demolish;
+    [SerializeField] private TMP_Text _demolishLabel;
+    private CRecruitmentBuilding _pendingDemolition;
+    private float _confirmUntil;
+    private int _confirmedRefund;
     [SerializeField] private TMP_Text _tier, _score, _remain, _notice, _rewardTitle, _upgradeLabel;
     [SerializeField] private RectTransform _rewards;
     [SerializeField] private CPortraitGauge _progress;
@@ -121,15 +126,70 @@ public sealed partial class CConstructionHud
         {
             if (_shownBuilding != null && _selection.SelectedBuilding == _shownBuilding)
             {
-                _shownBuilding.Upgrade();
+                if (_showingRestore)
+                {
+                    _shownBuilding.TryRestore();
+                }
+                else
+                {
+                    _shownBuilding.Upgrade();
+                }
                 _nextBuildingRefresh = 0;
             }
         });
+
+        if (_demolish != null)
+        {
+            _demolish.onClick.AddListener(RequestDemolition);
+            Bind((RectTransform)_demolish.transform, DemolitionTip);
+        }
 
         BindArmory();
         BindRewards();
         BindCandidateTips();
         Bind((RectTransform)_upgrade.transform, UpgradeTip);
+    }
+
+    private bool Confirming(CRecruitmentBuilding building) =>
+        _pendingDemolition == building && Time.unscaledTime < _confirmUntil && _confirmedRefund == building.Refund;
+
+    private void RequestDemolition()
+    {
+        CRecruitmentBuilding building = _shownBuilding;
+
+        if (building == null || building != _selection.SelectedBuilding || !building.CanDemolish)
+        {
+            return;
+        }
+
+        if (!Confirming(building))
+        {
+            _pendingDemolition = building;
+            _confirmUntil = Time.unscaledTime + 4f;
+            _confirmedRefund = building.Refund;
+            _nextBuildingRefresh = 0;
+            return;
+        }
+
+        if (_construction.Demolish(building))
+        {
+            _pendingDemolition = null;
+            _selection.ClearBuildingSelection();
+            _buildingPanel.SetActive(false);
+            Announce($"{building.DisplayName} 철거 · 당근 +{_confirmedRefund}");
+        }
+    }
+
+    private string DemolitionTip()
+    {
+        if (_shownBuilding == null)
+        {
+            return "";
+        }
+
+        string detail = _shownBuilding.IsHouse ? "\n기존 부하는 전사할 때까지 남습니다." :
+            _shownBuilding.Armory != null ? "\n공유 연구는 유지되며 연구비는 제외됩니다." : "";
+        return $"건설·강화 비용 전액 환불  ·  당근 {_shownBuilding.Refund}{detail}\n4초 안에 한 번 더 누르면 철거합니다.";
     }
 
     private string ShrineTip()
@@ -242,14 +302,29 @@ public sealed partial class CConstructionHud
             tip.Panel.anchoredPosition = new Vector2(x, -Mathf.Clamp(top, 10, root.rect.height - size.y - 10));
         }
 
-        if (_shownBuilding != null)
+    }
+
+    private void RefreshUpgradeButton()
+    {
+        if (_showingRestore)
         {
-            int cost = _shownBuilding.UpgradeCost;
-            _upgrade.interactable = _shownBuilding.CanUpgrade && _wallet.Balance >= cost;
-            _upgradeLabel.text = _shownBuilding.Level >= 5 ? "최고 레벨" : _shownBuilding.CanUpgrade ?
-                $"강화  ·  당근 {cost}" : "신단 보상으로 강화 해금";
+            bool safe = _shownBuilding.AreaClear();
+            _upgrade.interactable = safe && _wallet.Balance >= _shownBuilding.RepairCost;
+            _upgradeLabel.text = safe ? $"복구  ·  당근 {_shownBuilding.RepairCost}" : "주변에 적이 있습니다";
+            return;
         }
 
+        if (_shownBuilding.ConstructionLocked)
+        {
+            _upgrade.interactable = false;
+            _upgradeLabel.text = "전초기지 복구 필요";
+            return;
+        }
+
+        int cost = _shownBuilding.UpgradeCost;
+        _upgrade.interactable = _shownBuilding.CanUpgrade && _wallet.Balance >= cost;
+        _upgradeLabel.text = _shownBuilding.Level >= 5 ? "최고 레벨" : _shownBuilding.CanUpgrade ?
+            $"강화  ·  당근 {cost}" : "신단 보상으로 강화 해금";
     }
 
     private void UpdateRespawnFlashes()

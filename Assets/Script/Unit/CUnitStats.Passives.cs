@@ -121,6 +121,7 @@ public sealed partial class CUnitStats
     internal void Clear()
     {
         _readyAt = CooldownLength = 0;
+        ClearTrails();
 
         if (_castEffect != null)
         {

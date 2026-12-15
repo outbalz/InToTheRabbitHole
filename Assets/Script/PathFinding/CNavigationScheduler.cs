@@ -799,30 +799,93 @@ internal sealed class CNavigationScheduler : IDisposable
             return cell;
         }
 
-        float bestDistance = float.PositiveInfinity;
-        int best = -1;
-
-        for (int i = 0; i < _stops.Length; i++)
-        {
-
-            if (!CanSpawnAt(unit, i) || _map.Regions[i] < 0)
-            {
-                continue;
-            }
-
-            float distance = (Position(i) - position).sqrMagnitude;
-
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                best = i;
-            }
-
-        }
+        int best = FindNearestSpawnCell(unit, position);
 
         if (best >= 0)
         {
             _stops[best] = unit;
+        }
+
+        return best;
+    }
+
+    private int FindNearestSpawnCell(CUnitManager unit, Vector3 position)
+    {
+        _grid.GetXY(position, out int x, out int y);
+        int width = _map.Width;
+        int height = _map.Height;
+        x = Mathf.Clamp(x, 0, width - 1);
+        y = Mathf.Clamp(y, 0, height - 1);
+        float bestDistance = float.PositiveInfinity;
+        int best = -1;
+
+        void Consider(int column, int row)
+        {
+            int index = column + row * width;
+
+            if (_map.Regions[index] < 0)
+            {
+                return;
+            }
+
+            float distance = (Position(index) - position).sqrMagnitude;
+
+            // Preserve the original row-major tie break, including on uneven terrain.
+            if ((distance < bestDistance || (distance == bestDistance && index < best)) &&
+                CanSpawnAt(unit, index))
+            {
+                bestDistance = distance;
+                best = index;
+            }
+
+        }
+
+        for (int radius = 0; radius < Mathf.Max(width, height); radius++)
+        {
+            int left = x - radius;
+            int right = x + radius;
+            int bottom = y - radius;
+            int top = y + radius;
+
+            for (int col = Mathf.Max(0, left); col <= Mathf.Min(width - 1, right); col++)
+            {
+
+                if (bottom >= 0)
+                {
+                    Consider(col, bottom);
+                }
+
+                if (radius > 0 && top < height)
+                {
+                    Consider(col, top);
+                }
+
+            }
+
+            for (int row = Mathf.Max(0, bottom + 1); row <= Mathf.Min(height - 1, top - 1); row++)
+            {
+
+                if (left >= 0)
+                {
+                    Consider(left, row);
+                }
+
+                if (right < width)
+                {
+                    Consider(right, row);
+                }
+
+            }
+
+            // GetXY rounds to the nearest cell. Every unvisited cell is at least
+            // (radius + 0.5) cells away on one axis, even for a clamped origin.
+            float lowerBound = radius * _grid.CellSize;
+
+            if (bestDistance < lowerBound * lowerBound)
+            {
+                break;
+            }
+
         }
 
         return best;

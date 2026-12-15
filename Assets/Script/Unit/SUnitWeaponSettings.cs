@@ -35,6 +35,15 @@ public struct SUnitWeaponSettings
     public float ReloadTime => UsesMagazine ? Mathf.Max(0f, _reloadTime) : 0f;
     public float ArmorPenetration => Mathf.Max(0f, _armorPenetration);
 
+    internal SUnitWeaponSettings WithOutpostStats(float power, float range, SProductionBonus bonus)
+    {
+        SUnitWeaponSettings result = this;
+        result._attackPower = power * (1f + bonus.Attack * 0.01f);
+        result._armorPenetration += bonus.Penetration;
+        result._maximumRange = range;
+        return result;
+    }
+
     internal SUnitWeaponSettings WithStats(CUnitStats stats)
     {
         SUnitWeaponSettings result = this;

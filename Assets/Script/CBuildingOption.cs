@@ -15,7 +15,8 @@ public abstract class CBuildingOption
     public int Cost => _cost;
     internal SOBuildingProgression Progression => _progression;
     internal abstract int TeamId { get; }
-    internal virtual bool IsConfigured => Prefab != null;
+    internal virtual bool IsConfigured => Prefab != null && Progression != null &&
+        (int)Progression.Facility == CCarrotShrine.TypeOf(this) && Progression.Settings != null;
     internal abstract void Configure(CRecruitmentBuilding building);
 }
 
@@ -32,12 +33,14 @@ public sealed class CBossHallOption : CBuildingOption
     }
 
     [SerializeField] private int _teamId;
-    [SerializeField, Min(1)] private int _supportCapacity = 8;
-    [SerializeField, Min(0f)] private float _respawnDelay = 8f;
     [SerializeField] private List<SBossCandidate> _bossCandidates = new List<SBossCandidate>();
-    [Header("보스 홀 연구")]
-    [Min(1)] public int BaseCost = 60, CostStep = 30, LevelsPerHallLevel = 1;
-    [Min(0)] public float StatPercent = 5, PassivePercent = 15, SkillPercent = 15;
+    private SOBuildingProgression.CHall Stats => (SOBuildingProgression.CHall)Progression.Settings;
+    public int BaseCost => Stats.BaseCost;
+    public int CostStep => Stats.CostStep;
+    public int LevelsPerHallLevel => Stats.LevelsPerHallLevel;
+    public float StatPercent => Stats.StatPercent;
+    public float PassivePercent => Stats.PassivePercent;
+    public float SkillPercent => Stats.SkillPercent;
 
     internal override int TeamId => _teamId;
     internal IReadOnlyList<SBossCandidate> BossCandidates => _bossCandidates;
@@ -47,7 +50,7 @@ public sealed class CBossHallOption : CBuildingOption
 
     internal override void Configure(CRecruitmentBuilding building)
     {
-        building.ConfigureBossHall(_supportCapacity, _respawnDelay);
+        building.ConfigureBossHall(Stats.SupportCapacity, Stats.RespawnDelay);
         building.HallSettings = this;
     }
 }
@@ -56,36 +59,46 @@ public sealed class CBossHallOption : CBuildingOption
 public sealed class CRecruitHouseOption : CBuildingOption
 {
     [SerializeField] private SOUnitDefinition _support;
-    [SerializeField, Min(0f)] private float _refillDelay = 5f;
-    [SerializeField, Min(0)] private int _refillCost = 10;
+    private SOBuildingProgression.CHouse Stats => (SOBuildingProgression.CHouse)Progression.Settings;
 
     internal override int TeamId => _support.TeamId;
     internal override bool IsConfigured => base.IsConfigured && _support != null && _support.Prefab != null &&
         _support.Role == EUnitNavigationRole.Support;
 
-    internal override void Configure(CRecruitmentBuilding building) => building.ConfigureHouse(_support, _refillDelay, _refillCost);
+    internal override void Configure(CRecruitmentBuilding building) => building.ConfigureHouse(_support, Stats.RefillDelay, Stats.RefillCost);
 }
 
 [Serializable]
 public sealed class COutpostOption : CBuildingOption
 {
     [SerializeField] private int _teamId;
-    [SerializeField, Min(1)] private int _capacity = 4;
-    [SerializeField, Min(1f)] private float _defenseRadius = 6f;
-    [SerializeField, Min(1f)] private float _detectionRadius = 26f;
+    private SOBuildingProgression.CWatchPost Stats => (SOBuildingProgression.CWatchPost)Progression.Settings;
+    [Header("탑 위 경비 토끼")]
+    public CUnitShotEffects LookoutPrefab;
+    public SOUnitDefinition LookoutDefinition;
+    public const int MgLevel = 3;
+    public float[] AttackPower => Stats.AttackPower;
+    public float[] AttackRange => Stats.AttackRange;
+    public float AttackInterval => Stats.AttackInterval;
+    public Vector4[] LookoutPose => Stats.LookoutPose;
+
+    internal float FireRate(int level) => level < MgLevel ? 1f / Mathf.Max(0.1f, AttackInterval) :
+        Mathf.Max(1f, CServiceOption.At(Stats.MgShotsPerSecond, level - MgLevel + 1));
 
     internal override int TeamId => _teamId;
 
-    internal override void Configure(CRecruitmentBuilding building) =>
-        building.ConfigureOutpost(_teamId, _capacity, _defenseRadius, _detectionRadius);
+    internal override void Configure(CRecruitmentBuilding building)
+    {
+        building.ConfigureOutpost(_teamId, Stats.Capacity, Stats.DefenseRadius, Stats.DetectionRadius);
+        building.LookoutSettings = this;
+    }
 }
 
 [Serializable]
 public abstract class CServiceOption : CBuildingOption
 {
     [SerializeField] private int _teamId;
-    [Tooltip("레벨 1~5의 적용 반경 (m)")]
-    public float[] Radius = { 8, 9, 10, 11, 12 };
+    public float[] Radius => ((SOBuildingProgression.CService)Progression.Settings).Radius;
     internal override int TeamId => _teamId;
     internal override void Configure(CRecruitmentBuilding building) => building.ConfigureService(this);
 
@@ -96,32 +109,46 @@ public abstract class CServiceOption : CBuildingOption
 [Serializable]
 public sealed class CGreenhouseOption : CServiceOption
 {
-    public float[] IncomePerSecond = { 0.4f, 1.3f, 3.5f, 8, 17 };
-    public float[] HealthPercent = { 5, 7, 9, 12, 15 };
+    private SOBuildingProgression.CGreenhouse Stats => (SOBuildingProgression.CGreenhouse)Progression.Settings;
+    public float[] IncomePerSecond => Stats.IncomePerSecond;
+    public float[] HealthPercent => Stats.HealthPercent;
 }
 
 [Serializable]
 public sealed class CClinicOption : CServiceOption
 {
-    public float[] HealPerSecond = { 2, 3, 4, 6, 9 };
-    [Tooltip("생산 유닛의 초당 최대 체력 재생률에 더하는 값 (%p)")]
-    public float[] RegenPercent = { 0.25f, 0.4f, 0.6f, 0.8f, 1 };
+    private SOBuildingProgression.CClinic Stats => (SOBuildingProgression.CClinic)Progression.Settings;
+    public float[] HealPerSecond => Stats.HealPerSecond;
+    public float[] RegenPercent => Stats.RegenPercent;
 }
 
 [Serializable]
 public sealed class CArmoryOption : CServiceOption
 {
     public SOUnitDefinition Rifle, Shotgun, Automatic;
-    [Min(0)] public float AttackPercent = 10;
-    [Min(0)] public float AttackPerResearch = 5;
-    [Min(0)] public int MagazinePerResearch = 2;
-    [Min(0)] public float PenetrationPerResearch = 1;
-    [Min(1)] public int BaseCost = 60;
-    [Min(0)] public int CostIncrement = 50;
-    [Min(1)] public int ResearchLevelsPerLevel = 1;
     public SOUnitDefinition DiscountLeader;
-    [Min(0)] public float DiscountRadius = 8;
-    [Range(0, 100)] public int DiscountPercent = 20;
+    private SOBuildingProgression.CArmory Stats => (SOBuildingProgression.CArmory)Progression.Settings;
+    internal float BaseAttackPercent(int level)
+    {
+        float percent = Stats.AttackPercent;
+        float[] increases = Stats.AttackIncrease;
+
+        for (int i = 0; i < level - 1 && i < increases.Length; i++)
+        {
+            percent += Mathf.Max(0, increases[i]);
+        }
+
+        return percent;
+    }
+
+    public float AttackPerResearch => Stats.AttackPerResearch;
+    public float PenetrationPerResearch => Stats.PenetrationPerResearch;
+    public float DiscountRadius => Stats.DiscountRadius;
+    public int MagazinePerResearch => Stats.MagazinePerResearch;
+    public int BaseCost => Stats.BaseCost;
+    public int CostIncrement => Stats.CostIncrement;
+    public int ResearchLevelsPerLevel => Stats.ResearchLevelsPerLevel;
+    public int DiscountPercent => Stats.DiscountPercent;
 
     internal SOUnitDefinition Recruit(int choice) => choice == 1 ? Shotgun : choice == 2 ? Automatic : Rifle;
 }

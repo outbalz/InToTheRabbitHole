@@ -76,6 +76,26 @@ public class CMultiObjectPool<TPool, TReuslt, TSO> : CSingleton<TPool>
 
     }
 
+    // Prepare a single inactive instance without renting it or activating its hierarchy.
+    internal bool TryPrewarmOne(TSO definition, int target)
+    {
+
+        if (!HasPrefab(definition) || target <= 0)
+        {
+            return false;
+        }
+
+        Queue<TReuslt> available = GetQueue(definition);
+
+        if (available.Count >= target)
+        {
+            return false;
+        }
+
+        available.Enqueue(CreateInactive(definition));
+        return true;
+    }
+
     public TReuslt GetFromPool(TSO so)
     {
 

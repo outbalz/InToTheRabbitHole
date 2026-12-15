@@ -59,7 +59,7 @@ public sealed partial class CConstructionHud
         }
 
         int discount = building.Discount;
-        _researchTitle.text = discount > 0 ? $"특수 연구    ·    비용 {discount}% 감소" : "특수 연구";
+        _researchTitle.text = discount > 0 ? $"공유 연구    ·    비용 {discount}% 감소" : "공유 연구";
 
         for (int i = 0; i < _researchButtons.Length; i++)
         {

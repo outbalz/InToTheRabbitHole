@@ -13,6 +13,8 @@ MonoBehaviour:
   m_Name: WatchPost
   m_EditorClassIdentifier: Assembly-CSharp::SOBuildingProgression
   Facility: 2
+  Settings:
+    rid: 4022787943878623394
   Level1: {fileID: 2934153362011984376, guid: caf6e8f6adae8634dab77e604ff8e7f3, type: 3}
   StartingResidents: 1
   Level2:
@@ -51,3 +53,54 @@ MonoBehaviour:
     ExtraGuards: 4
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
+  references:
+    version: 2
+    RefIds:
+    - rid: 4022787943878623394
+      type: {class: SOBuildingProgression/CWatchPost, ns: , asm: Assembly-CSharp}
+      data:
+        Durability:
+        - 500
+        - 700
+        - 950
+        - 1250
+        - 1600
+        RepairCost: 60
+        RepairSafetyRadius: 10
+        GuardRepairPerSecond: 4
+        RepairDelay: 3
+        FireThreshold: 0.7
+        FireEffect: {fileID: 4579487615499756036, guid: bffb6415464ee4b4aa1d5742418cb86e, type: 3}
+        StatusPrefab: {fileID: 2287549042553013172, guid: 8c5cc5c3e750d4240b2b9721b92e6dcb, type: 3}
+        Roof:
+        - {x: -0.72, y: 3.42, z: 0.7}
+        - {x: 0, y: 4.77, z: 0}
+        - {x: -0.88, y: 7.42, z: 0.75}
+        - {x: -1.01, y: 10.06, z: 0.86}
+        - {x: -1.01, y: 10.06, z: 0.86}
+        Capacity: 6
+        DefenseRadius: 4
+        DetectionRadius: 12
+        AttackPower:
+        - 22
+        - 27
+        - 9
+        - 10
+        - 11
+        AttackRange:
+        - 10
+        - 11
+        - 12
+        - 13
+        - 14
+        AttackInterval: 1
+        MgShotsPerSecond:
+        - 10
+        - 12
+        - 14
+        LookoutPose:
+        - {x: -0.707, y: 1.643, z: 0.7, w: 2}
+        - {x: 0, y: 2.744, z: 0, w: 2}
+        - {x: -0.86, y: 4.945, z: 0.75, w: 2}
+        - {x: -0.99, y: 7.235, z: 0.86, w: 2}
+        - {x: -0.99, y: 7.235, z: 0.86, w: 2}

@@ -64,7 +64,7 @@ public sealed partial class CConstructionHud
 
     private static string HallDetails(SOUnitDefinition.CHallBonus bonus)
     {
-        if (bonus == null || bonus.Radius <= 0 || (!bonus.AffectsHouse && bonus.CostDiscount == 0))
+        if (bonus == null || (!bonus.AffectsHouse && bonus.CostDiscount == 0))
         {
             return "\n\n<color=#FFE5AC>보스 홀</color>  추가 효과 없음";
         }
@@ -95,10 +95,10 @@ public sealed partial class CConstructionHud
 
         if (bonus.CostDiscount > 0)
         {
-            description += (bonus.AffectsHouse ? "\n" : "") + $"주변 건설·강화 비용 -{bonus.CostDiscount}%";
+            description += (bonus.AffectsHouse ? "\n" : "") + $"정착지 건설·강화 비용 -{bonus.CostDiscount}%";
         }
 
-        return $"\n\n<color=#FFE5AC>보스 홀  ·  반경 {bonus.Radius:0.#}m</color>\n{description}";
+        return $"\n\n<color=#FFE5AC>보스 홀  ·  소속 정착지</color>\n{description}";
     }
 
     private static string LiveStats(CUnitStats stats, CRecruitmentBuilding hall)
@@ -204,6 +204,16 @@ public sealed partial class CConstructionHud
 
     private string UpgradeTip()
     {
+        if (_shownBuilding != null && _shownBuilding.IsRuined)
+        {
+            return $"전초기지 복구  ·  당근 {_shownBuilding.RepairCost}\n반경 {_shownBuilding.RepairRadius:0.#}m 안에 적이 없으면 체력을 모두 회복하고\n정착지 건설과 강화를 재개합니다.";
+        }
+
+        if (_shownBuilding != null && _shownBuilding.ConstructionLocked)
+        {
+            return "이 정착지의 전초기지를 복구하면 다시 강화할 수 있습니다.";
+        }
+
         SOBuildingProgression.CStep step = _shownBuilding?.NextStep;
 
         if (step == null)
@@ -213,7 +223,8 @@ public sealed partial class CConstructionHud
 
         string effect = _shownBuilding.Service != null ? _shownBuilding.ServiceDescription(_shownBuilding.Level + 1) :
             _shownBuilding.IsOutpost ?
-            $"정원 +{step.ExtraGuards}   방어 반경 +{step.ExtraDefenseRadius:0.#}   탐지 반경 +{step.ExtraDetectionRadius:0.#}" :
+            $"정원 +{step.ExtraGuards}   방어 반경 +{step.ExtraDefenseRadius:0.#}   탐지 반경 +{step.ExtraDetectionRadius:0.#}\n" +
+            DescribeLookout(_shownBuilding, _shownBuilding.Level + 1) :
             _shownBuilding.IsHouse ? $"정원 {_shownBuilding.Capacity} → {_shownBuilding.Capacity + step.ExtraSupport}명\n재충원 시간 ×{step.DelayMultiplier:0.##}   비용 −{step.RefillDiscount}" :
             $"재소환 시간 ×{step.DelayMultiplier:0.##}   정원 +{step.ExtraSupport}";
         return $"{_shownBuilding.DisplayName} Lv. {_shownBuilding.Level + 1}  ·  당근 {_shownBuilding.UpgradeCost}\n{effect}";

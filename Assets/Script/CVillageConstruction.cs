@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -27,6 +27,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
     private CRecruitmentBuilding _hallAwaitingBoss;
     private CCarrotWallet _wallet;
     private readonly List<CRecruitmentBuilding> _built = new();
+    internal readonly Queue<(CUnitManager Unit, int Version)> Unhoused = new();
     internal IReadOnlyList<CRecruitmentBuilding> Buildings => _built;
 
     internal int CountBuilt(int option)
@@ -373,7 +374,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
     private void SetUpgradeTarget(CRecruitmentBuilding target)
     {
-        GameObject model = target != null ? target.NextStep?.Model : null;
+        GameObject model = target != null && !target.ConstructionLocked ? target.NextStep?.Model : null;
 
         if (_upgradeTarget == target && _upgradeModel == model)
         {
@@ -411,7 +412,8 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         _previewMaterial.SetColor("_BaseColor", valid ? new Color(0.36f, 0.92f, 0.64f, 0.58f) :
             new Color(1f, 0.22f, 0.24f, 0.52f));
         string action = !target.CanUpgrade ? "신단 보상으로 강화 해금" : valid ? "클릭하여 강화" : "당근 부족";
-        PlacementMessage = _upgradeModel == null ? "최고 레벨입니다 · 우클릭으로 취소" :
+        PlacementMessage = target.ConstructionLocked ? "전초기지를 먼저 수리하세요" :
+            _upgradeModel == null ? "최고 레벨입니다 · 우클릭으로 취소" :
             $"{target.DisplayName} Lv. {target.Level + 1} · 당근 {target.UpgradeCost} · {action}";
 
         if (pressed)
@@ -481,13 +483,13 @@ public sealed partial class CVillageConstruction : MonoBehaviour
             ? (_clearance.Count > 0 ? "건설 시 아군이 자리를 비웁니다 · 우클릭으로 취소" : "클릭 건설 · Shift 연속 건설 · 드래그 회전 · 우클릭 취소")
             : CountBuilt(_selected) >= Limit(_selected) ? "건설 상한 도달 · 같은 건물 위에서 강화"
             : _wallet.Balance < price ? "건설 당근 부족 · 같은 건물 위에서 강화"
-            : _outside ? _options[_selected] switch
-            {
-                CGreenhouseOption => $"신단 {_shrineBuildRadius}m 이내에만 건설 가능",
-                COutpostOption => $"신단 {_shrineBuildRadius}m 또는 아군 {_allyBuildRadius}m 이내에 건설 가능",
-                _ => $"신단 {_shrineBuildRadius}m · 보스 홀 {_hallBuildRadius}m · 전초기지 {_outpostBuildRadius}m 이내에 건설 가능"
-            }
+            : _outside ? _zoneMessage
             : "이 위치에는 건설할 수 없습니다 · 우클릭으로 취소";
+
+        if (valid)
+        {
+            PlacementMessage = $"{_placement?.Name ?? "새 외곽"} 정착지 · {PlacementMessage}";
+        }
 
         if (price < Cost(_selected))
         {
@@ -601,13 +603,13 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
     private CRecruitmentBuilding CompleteBuild(Vector3 position, Quaternion rotation)
     {
-        if (!InBuildZone(_selected, position))
+        if (!CanPlaceNew(_selected) || !InBuildZone(_selected, position))
         {
             return null;
         }
 
         CBuildingOption option = _options[_selected];
-        GameObject model = CreateBuilding(option.Prefab, position, rotation, out CBuildingGridFootprint footprint);
+        GameObject model = CreateBuilding(RenderModel(option.Prefab), position, rotation, out CBuildingGridFootprint footprint);
         GameObject building = new GameObject(option.Label);
         building.SetActive(false);
         building.transform.SetPositionAndRotation(position, rotation);
@@ -618,18 +620,23 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         recruitment.Initialize(footprint, _factory, _wallet, option, model, _buildingScale);
         option.Configure(recruitment);
 
-        if (!_wallet.TrySpend(DiscountedCost(option.Cost, position)))
+        int paid = DiscountedCost(option.Cost, position);
+
+        if (!_wallet.TrySpend(paid))
         {
             Destroy(building);
             return null;
         }
 
         _builtFrame = Time.frameCount;
+        recruitment.RecordConstruction(paid);
+        recruitment.Settlement = _placement ?? new CSettlement(++_outpostSerial);
         _built.Add(recruitment);
         building.SetActive(true);
 
         ExtendClickVolume(building, footprint.GetComponent<BoxCollider>());
         RefreshServices();
+        recruitment.AssignUnhoused();
         int repeat = _repeat ? _selected : -1;
         Cancel();
 
@@ -644,6 +651,23 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         }
 
         return recruitment;
+    }
+
+    internal bool Demolish(CRecruitmentBuilding building)
+    {
+        if (building == null || !building.CanDemolish || HasPendingBossChoice ||
+            _wallet.Shrine?.Choosing == true || !_built.Remove(building))
+        {
+            return false;
+        }
+
+        Cancel();
+        building.DetachResidents();
+        building.gameObject.SetActive(false);
+        RefreshServices();
+        _wallet.Grant(building.Refund);
+        Destroy(building.gameObject);
+        return true;
     }
 
     private void OfferBossChoices(CBossHallOption hall, CRecruitmentBuilding recruitment)
@@ -683,6 +707,11 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
         foreach (Renderer renderer in building.GetComponentsInChildren<Renderer>())
         {
+            if (renderer is ParticleSystemRenderer)
+            {
+                continue;
+            }
+
             Vector3 worldTop = renderer.bounds.center;
             worldTop.y = renderer.bounds.max.y;
             top = Mathf.Max(top, plot.transform.InverseTransformPoint(worldTop).y);

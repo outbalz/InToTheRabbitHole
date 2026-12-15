@@ -1,87 +1,285 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-public sealed partial class CVillageConstruction
+// Buildings keep the same settlement throughout upgrades and changes to nearby plots.
+internal sealed class CSettlement
 {
-    private readonly struct SZone
+    internal readonly string Name;
+    internal readonly int Number;
+    internal int Weapon;
+    internal bool WeaponSelected;
+    internal bool Disabled;
+
+    internal CSettlement(int number)
     {
-        internal readonly Vector3 Origin;
-        internal readonly float Radius;
+        Number = number;
+        Name = number == 0 ? "중앙" : $"외곽 {number}";
+    }
+}
 
-        internal SZone(Vector3 origin, float radius)
-        {
-            Origin = origin;
-            Radius = radius;
-        }
+internal readonly struct SSettlementPlot
+{
+    internal readonly Vector2 Center;
+    private readonly Vector2 _right, _forward, _extent;
+    internal float Reach => _extent.magnitude;
 
-        internal bool Contains(Vector3 point) =>
-            CNavigationScheduler.PlanarDistanceSquared(point, Origin) <= Radius * Radius;
+    internal SSettlementPlot(Transform marker, Vector3 center, Vector3 size)
+    {
+        Vector3 world = marker.TransformPoint(center);
+        Center = new Vector2(world.x, world.z);
+        _right = new Vector2(marker.right.x, marker.right.z);
+        _forward = new Vector2(marker.forward.x, marker.forward.z);
+        _extent = new Vector2(Mathf.Abs(marker.lossyScale.x * size.x), Mathf.Abs(marker.lossyScale.z * size.z)) * 0.5f;
     }
 
-    private readonly List<SZone> _zones = new();
-    private readonly List<SZone> _lastZones = new();
-    private readonly List<(float Start, float End)> _covered = new();
+    private float PointDistance(Vector2 delta)
+    {
+        float x = Mathf.Max(0, Mathf.Abs(Vector2.Dot(delta, _right)) - _extent.x);
+        float y = Mathf.Max(0, Mathf.Abs(Vector2.Dot(delta, _forward)) - _extent.y);
+        return x * x + y * y;
+    }
+
+    internal Vector3 ClosestPoint(Vector3 point)
+    {
+        Vector2 delta = new Vector2(point.x, point.z) - Center;
+        Vector2 edge = Center + _right * Mathf.Clamp(Vector2.Dot(delta, _right), -_extent.x, _extent.x)
+            + _forward * Mathf.Clamp(Vector2.Dot(delta, _forward), -_extent.y, _extent.y);
+        return new Vector3(edge.x, point.y, edge.y);
+    }
+
+    private float CornerDistance(Vector2 delta, SSettlementPlot other)
+    {
+        Vector2 u = other._right * other._extent.x;
+        Vector2 v = other._forward * other._extent.y;
+        return Mathf.Min(Mathf.Min(PointDistance(delta + u + v), PointDistance(delta + u - v)),
+            Mathf.Min(PointDistance(delta - u + v), PointDistance(delta - u - v)));
+    }
+
+    // Overlaps are separately rejected by the grid. For disjoint rectangles a closest pair includes a corner.
+    internal float GapSquared(SSettlementPlot other, Vector2 delta) =>
+        other._extent == Vector2.zero ? PointDistance(delta) :
+            Mathf.Min(CornerDistance(delta, other), other.CornerDistance(-delta, this));
+}
+
+public sealed partial class CVillageConstruction
+{
+    private readonly CSettlement _central = new(0);
+    private CSettlement _placement;
+    private int _outpostSerial;
+    private string _zoneMessage;
     private readonly List<LineRenderer> _arcs = new();
     private readonly List<LineRenderer> _rings = new();
     private int _usedArcs, _usedRings;
-    private const float Turn = Mathf.PI * 2;
+
+    private readonly struct SZone
+    {
+        internal readonly Vector2 Center;
+        internal readonly float Radius;
+        internal readonly CSettlement Owner;
+        internal readonly SSettlementPlot Plot;
+        internal readonly bool Extension;
+        private readonly Vector2 _plotOffset;
+        private readonly bool _outpost;
+
+        internal SZone(Vector3 position, float radius, CSettlement owner)
+        {
+            Center = new Vector2(position.x, position.z);
+            Radius = radius;
+            Owner = owner;
+            Plot = default;
+            Extension = false;
+            _plotOffset = default;
+            _outpost = false;
+        }
+
+        internal SZone(CRecruitmentBuilding source, float radius, Vector2 offset)
+        {
+            Plot = source.Plot;
+            _outpost = source.IsOutpost;
+            Vector3 pivot = source.transform.position;
+            Center = _outpost ? new Vector2(pivot.x, pivot.z) : Plot.Center - offset;
+            _plotOffset = Center + offset - Plot.Center;
+            Radius = radius;
+            Owner = source.Settlement;
+            Extension = !_outpost;
+        }
+
+        // The outpost grants a circular area, but all competing owners are ranked by the same plot gap.
+        internal float Priority(Vector2 position, SSettlementPlot candidate)
+        {
+            Vector2 delta = position - Center;
+            float distance = Extension ? Plot.GapSquared(candidate, delta) : delta.sqrMagnitude;
+
+            if (distance > Radius * Radius)
+            {
+                return float.PositiveInfinity;
+            }
+
+            return _outpost ? Plot.GapSquared(candidate, delta + _plotOffset) : distance;
+        }
+    }
+
+    private readonly List<SZone> _zones = new();
+    private readonly List<SZone> _exclusions = new();
+    private readonly Dictionary<CSettlement, int> _hallCounts = new();
+    private readonly HashSet<CSettlement> _armoryOwners = new();
+    private SSettlementPlot _candidatePlot;
+    private float Expansion(int type) => type switch
+    {
+        0 => _hallBuildRadius,
+        1 => _houseBuildRadius,
+        4 => _clinicBuildRadius,
+        5 => _armoryBuildRadius,
+        _ => 0
+    };
 
     private void CollectZones(int option)
     {
         _zones.Clear();
+        _exclusions.Clear();
+        _hallCounts.Clear();
+        _armoryOwners.Clear();
+        CBuildingOption choice = _options[option];
+        bool outpost = choice is COutpostOption;
+        Vector2 offset = default;
+        _candidatePlot = default;
+
+        if (_previewPlot != null && !outpost)
+        {
+            _candidatePlot = new SSettlementPlot(_previewPlot.transform, _previewPlot.center, _previewPlot.size);
+            Vector3 pivot = _preview.transform.position;
+            offset = _candidatePlot.Center - new Vector2(pivot.x, pivot.z);
+        }
 
         if (_protectedObjective != null)
         {
-            _zones.Add(new SZone(_protectedObjective.position, _shrineBuildRadius));
+            float radius = choice is CGreenhouseOption ? GreenhouseRange : _shrineBuildRadius;
+            (outpost ? _exclusions : _zones).Add(new SZone(_protectedObjective.position, radius, _central));
         }
-
-        CBuildingOption choice = _options[option];
 
         if (choice is CGreenhouseOption)
         {
             return;
         }
 
-        if (choice is COutpostOption)
-        {
-            if (CPathableGridHandler.HasInstance && CPathableGridHandler.Instance.Navigation != null)
-            {
-                foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
-                {
-                    if (unit.TeamId == choice.TeamId && unit.IsAlive && unit.isActiveAndEnabled &&
-                        unit.Role != EUnitNavigationRole.Enemy)
-                    {
-                        _zones.Add(new SZone(unit.transform.position, _allyBuildRadius));
-                    }
-                }
-            }
-
-            return;
-        }
-
         foreach (CRecruitmentBuilding building in _built)
         {
-            if (building != null && building.isActiveAndEnabled && building.DefenseTeam == choice.TeamId &&
-                (building.TypeIndex == 0 || building.IsOutpost))
+            if (building == null || !building.isActiveAndEnabled || building.DefenseTeam != choice.TeamId)
             {
-                _zones.Add(new SZone(building.transform.position, building.IsOutpost ? _outpostBuildRadius : _hallBuildRadius));
+                continue;
+            }
+
+            if (outpost)
+            {
+                if (building.IsOutpost && _outpostSpacing > 0)
+                {
+                    _exclusions.Add(new SZone(building.transform.position, _outpostSpacing, building.Settlement));
+                }
+
+                continue;
+            }
+
+            if (building.Armory != null)
+            {
+                _armoryOwners.Add(building.Settlement);
+            }
+
+            if (building.TypeIndex == 0)
+            {
+                _hallCounts.TryGetValue(building.Settlement, out int count);
+                _hallCounts[building.Settlement] = count + 1;
+            }
+
+            if (building.IsOutpost)
+            {
+                _zones.Add(new SZone(building, _outpostBuildRadius, offset));
+            }
+            else if (building.Settlement != _central && Expansion(building.TypeIndex) > 0)
+            {
+                _zones.Add(new SZone(building, Expansion(building.TypeIndex), offset));
+            }
+        }
+
+        if (outpost && CPathableGridHandler.HasInstance && CPathableGridHandler.Instance.Navigation != null)
+        {
+            foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
+            {
+                if (unit.TeamId == choice.TeamId && unit.IsAlive && unit.isActiveAndEnabled &&
+                    unit.Role != EUnitNavigationRole.Enemy)
+                {
+                    _zones.Add(new SZone(unit.transform.position, _allyBuildRadius, null));
+                }
             }
         }
     }
 
+    private bool HallFull(CSettlement owner) =>
+        _hallCounts.TryGetValue(owner, out int count) && count >= _hallsPerSettlement;
+
     internal bool InBuildZone(int option, Vector3 point)
     {
         CollectZones(option);
+        _placement = null;
+        Vector2 position = new(point.x, point.z);
 
-        foreach (SZone zone in _zones)
+        foreach (SZone exclusion in _exclusions)
         {
-            if (zone.Contains(point))
+            if ((position - exclusion.Center).sqrMagnitude <= exclusion.Radius * exclusion.Radius)
             {
-                return true;
+                _zoneMessage = exclusion.Owner == _central ? "중앙 정착지 밖에 건설하세요" :
+                    $"다른 전초기지에서 {_outpostSpacing}m 초과 거리를 확보하세요";
+                return false;
             }
         }
 
-        return false;
+        float nearest = float.PositiveInfinity;
+
+        foreach (SZone zone in _zones)
+        {
+            float distance = zone.Priority(position, _candidatePlot);
+
+            if (distance < nearest)
+            {
+                nearest = distance;
+                _placement = zone.Owner;
+
+                if (_placement == _central)
+                {
+                    break;
+                }
+            }
+        }
+
+        if (float.IsPositiveInfinity(nearest))
+        {
+            _zoneMessage = _options[option] switch
+            {
+                CGreenhouseOption => $"신단 반경 {GreenhouseRange}m 이내에만 건설 가능",
+                COutpostOption => $"아군 반경 {_allyBuildRadius}m 이내에 건설하세요",
+                _ => "중앙 정착지 안이나 외곽 정착지에 이어서 건설하세요"
+            };
+            return false;
+        }
+
+        if (_placement?.Disabled == true)
+        {
+            _zoneMessage = $"{_placement.Name} · 전초기지를 먼저 수리하세요";
+            return false;
+        }
+
+        if (_options[option] is CArmoryOption && _armoryOwners.Contains(_placement))
+        {
+            _zoneMessage = $"{_placement.Name} · 정착지당 무기고 1채 한도";
+            return false;
+        }
+
+        if (_options[option] is CBossHallOption && HallFull(_placement))
+        {
+            _zoneMessage = $"{_placement.Name} · 정착지당 보스 홀 {_hallsPerSettlement}채 한도";
+            return false;
+        }
+
+        return true;
     }
 
     private LineRenderer GetLine(List<LineRenderer> pool, Transform prefab, int index)
@@ -104,102 +302,233 @@ public sealed partial class CVillageConstruction
         }
     }
 
-    private void DrawArc(SZone zone, float start, float end)
+    // Zero marks unavailable cells, one marks potential new outposts, and settlements start at two.
+    private const int SettlementOffset = 2;
+    private float[] _nearest;
+    private int[] _territory;
+    private readonly Dictionary<(int Owner, int Edge), (int Next, float Inset)> _edges = new();
+    private readonly List<(int Owner, int Edge)> _edgeStarts = new();
+    private MaterialPropertyBlock _boundaryTint;
+    private static readonly int BoundaryColor = Shader.PropertyToID("_BaseColor");
+    private static readonly int LegacyColor = Shader.PropertyToID("_Color");
+    private readonly List<Vector3> _outline = new();
+    private float _nextBoundary;
+    private Quaternion _boundaryRotation;
+    private int _boundaryCount = -1;
+
+    private void PaintZone(CGrid<bool> grid, SZone zone, bool exclude, bool hall)
     {
-        if (end - start < 0.00001f)
+        float reach = zone.Radius + (zone.Extension ? zone.Plot.Reach + _candidatePlot.Reach : 0);
+        float step = grid.CellSize;
+        Vector2 origin = new(grid.OriginPosition.x, grid.OriginPosition.z);
+        Vector2 cell = (zone.Center - origin) / step;
+        int bottom = Mathf.Max(0, Mathf.FloorToInt(cell.y - reach / step));
+        int top = Mathf.Min(grid.Height - 1, Mathf.CeilToInt(cell.y + reach / step));
+        int owner = zone.Owner == null ? 1 : zone.Owner.Number + SettlementOffset;
+
+        if (exclude || zone.Owner?.Disabled == true || (hall && HallFull(zone.Owner)) ||
+            (_options[_selected] is CArmoryOption && _armoryOwners.Contains(zone.Owner)))
         {
-            return;
+            owner = 0;
         }
 
-        LineRenderer line = GetLine(_arcs, _buildBoundaryPrefab, _usedArcs++);
-        line.loop = false;
-        line.useWorldSpace = false;
-        line.transform.position = zone.Origin + Vector3.up * 0.12f;
-        int segments = Mathf.Max(1, Mathf.CeilToInt(192 * (end - start) / Turn));
-        line.positionCount = segments + 1;
-
-        for (int i = 0; i <= segments; i++)
+        for (int y = bottom; y <= top; y++)
         {
-            float angle = Mathf.Lerp(start, end, (float)i / segments);
-            line.SetPosition(i, new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * zone.Radius);
+            float z = origin.y + y * step;
+            float span = reach * reach - (z - zone.Center.y) * (z - zone.Center.y);
+
+            if (span < 0)
+            {
+                continue;
+            }
+
+            float half = Mathf.Sqrt(span) / step;
+            int left = Mathf.Max(0, Mathf.CeilToInt(cell.x - half));
+            int right = Mathf.Min(grid.Width - 1, Mathf.FloorToInt(cell.x + half));
+
+            if (right < left)
+            {
+                continue;
+            }
+
+            if (exclude || zone.Owner == null)
+            {
+                System.Array.Fill(_territory, owner, y * grid.Width + left, right - left + 1);
+                continue;
+            }
+
+            for (int x = left; x <= right; x++)
+            {
+                int index = y * grid.Width + x;
+                float distance = zone.Priority(new Vector2(origin.x + x * step, z), _candidatePlot);
+
+                if (distance < _nearest[index])
+                {
+                    _nearest[index] = zone.Owner == _central ? -1 : distance;
+                    _territory[index] = owner;
+                }
+            }
         }
     }
 
-    // Each intersecting disc covers one angular interval, split at zero if necessary.
-    private void DrawExposedBoundary(int index)
+    private void AddEdge(int owner, int start, int end, float inset)
     {
-        SZone zone = _zones[index];
-        float r = zone.Radius;
-        _covered.Clear();
+        _edgeStarts.Add((owner, start));
+        _edges.Add((owner, start), (end, inset));
+    }
 
-        for (int j = 0; j < _zones.Count; j++)
+    private void ApplyBoundaryColor(LineRenderer line, int owner)
+    {
+        foreach (CRecruitmentBuilding hall in _built)
         {
-            if (j == index)
+            if (hall == null || !hall.isActiveAndEnabled || hall.TypeIndex != 0 ||
+                hall.Settlement.Number + SettlementOffset != owner || hall.BossDefinition == null)
             {
                 continue;
             }
 
-            SZone other = _zones[j];
-            float s = other.Radius;
-            Vector3 delta = other.Origin - zone.Origin;
-            float d = Mathf.Sqrt(delta.x * delta.x + delta.z * delta.z);
-
-            if (d + r <= s && (s > r || j < index))
-            {
-                return;
-            }
-
-            if (d >= r + s || d + s <= r || d <= 0)
-            {
-                continue;
-            }
-
-            float center = Mathf.Atan2(delta.z, delta.x);
-            float half = Mathf.Acos(Mathf.Clamp((d * d + r * r - s * s) / (2 * d * r), -1, 1));
-            float start = Mathf.Repeat(center - half, Turn);
-            float end = start + 2 * half;
-            _covered.Add((start, Mathf.Min(end, Turn)));
-
-            if (end > Turn)
-            {
-                _covered.Add((0, end - Turn));
-            }
+            Color theme = hall.BossDefinition.PortraitTheme;
+            theme.a = line.sharedMaterial.GetColor(BoundaryColor).a;
+            _boundaryTint ??= new MaterialPropertyBlock();
+            _boundaryTint.SetColor(BoundaryColor, theme);
+            _boundaryTint.SetColor(LegacyColor, theme);
+            line.SetPropertyBlock(_boundaryTint);
+            return;
         }
 
-        _covered.Sort();
-        float cursor = 0;
-
-        foreach ((float start, float end) in _covered)
-        {
-            DrawArc(zone, cursor, start);
-            cursor = Mathf.Max(cursor, end);
-        }
-
-        DrawArc(zone, cursor, Turn);
+        // Reused lines must fall back to the prefab material when no boss has been appointed.
+        line.SetPropertyBlock(null);
     }
 
     private void UpdateBoundary()
     {
-        CollectZones(_selected);
-        bool changed = _zones.Count != _lastZones.Count;
-
-        for (int i = 0; !changed && i < _zones.Count; i++)
-        {
-            changed = _zones[i].Radius != _lastZones[i].Radius || _zones[i].Origin != _lastZones[i].Origin;
-        }
-
-        if (!changed)
+        if (!CPathableGridHandler.HasInstance || _preview == null)
         {
             return;
         }
 
-        _lastZones.Clear();
-        _lastZones.AddRange(_zones);
-        _usedArcs = 0;
+        bool moving = _options[_selected] is COutpostOption;
+        Quaternion rotation = _preview.transform.rotation;
 
-        for (int i = 0; i < _zones.Count; i++)
+        if (_boundaryCount == _built.Count && rotation == _boundaryRotation && Time.unscaledTime < _nextBoundary)
         {
-            DrawExposedBoundary(i);
+            return;
+        }
+
+        _boundaryCount = _built.Count;
+        _boundaryRotation = rotation;
+        _nextBoundary = Time.unscaledTime + (moving ? 0.1f : 1f);
+        CollectZones(_selected);
+        DrawBoundary(CPathableGridHandler.Grid);
+    }
+
+    private void DrawBoundary(CGrid<bool> grid)
+    {
+        int width = grid.Width;
+        int height = grid.Height;
+        int length = width * height;
+
+        if (_territory == null || _territory.Length != length)
+        {
+            _territory = new int[length];
+            _nearest = new float[length];
+        }
+
+        System.Array.Clear(_territory, 0, length);
+        System.Array.Fill(_nearest, float.PositiveInfinity);
+        bool hall = _options[_selected] is CBossHallOption;
+
+        foreach (SZone zone in _zones)
+        {
+            PaintZone(grid, zone, false, hall);
+        }
+
+        foreach (SZone zone in _exclusions)
+        {
+            PaintZone(grid, zone, true, false);
+        }
+
+        _usedArcs = 0;
+        _edgeStarts.Clear();
+        _edges.Clear();
+
+        // Connect edge midpoints at each square of four adjacent samples.
+        int stride = (width + 2) * 2;
+        float inset = Mathf.Min(grid.CellSize * 0.3f, _buildBoundaryPrefab.GetComponent<LineRenderer>().widthMultiplier * 0.8f);
+
+        for (int y = -1; y < height; y++)
+        {
+            for (int x = -1; x < width; x++)
+            {
+                int index = y * width + x;
+                int a = x >= 0 && y >= 0 ? _territory[index] : 0;
+                int b = x + 1 < width && y >= 0 ? _territory[index + 1] : 0;
+                int c = x + 1 < width && y + 1 < height ? _territory[index + width + 1] : 0;
+                int d = x >= 0 && y + 1 < height ? _territory[index + width] : 0;
+
+                if (a == b && b == c && c == d)
+                {
+                    continue;
+                }
+
+                int bottom = (y + 1) * stride + (x + 1) * 2;
+                int right = bottom + 3;
+                int top = bottom + stride;
+                int left = bottom + 1;
+
+                if (a != 0 && a != b)
+                {
+                    AddEdge(a, bottom, d != a ? left : c == a ? right : top, b == 0 ? 0 : -inset);
+                }
+
+                if (b != 0 && b != c)
+                {
+                    AddEdge(b, right, a != b ? bottom : d == b ? top : left, c == 0 ? 0 : -inset);
+                }
+
+                if (c != 0 && c != d)
+                {
+                    AddEdge(c, top, b != c ? right : a == c ? left : bottom, d == 0 ? 0 : inset);
+                }
+
+                if (d != 0 && d != a)
+                {
+                    AddEdge(d, left, c != d ? top : b == d ? bottom : right, a == 0 ? 0 : inset);
+                }
+            }
+        }
+
+        foreach ((int owner, int start) in _edgeStarts)
+        {
+            int current = start;
+            _outline.Clear();
+
+            while (_edges.Remove((owner, current), out (int Next, float Inset) segment))
+            {
+                float x = current % stride / 2 - 1 + (current % 2 == 0 ? 0.5f : 0f);
+                float z = current / stride - 1 + (current % 2 == 1 ? 0.5f : 0f);
+                Vector3 world = grid.OriginPosition + new Vector3(x, 0, z) * grid.CellSize;
+                world += (current % 2 == 0 ? Vector3.right : Vector3.forward) * segment.Inset;
+                world.y = grid.GetSurfaceHeight(world) + 0.12f;
+                _outline.Add(world);
+                current = segment.Next;
+            }
+
+            if (_outline.Count < 3)
+            {
+                continue;
+            }
+
+            LineRenderer line = GetLine(_arcs, _buildBoundaryPrefab, _usedArcs++);
+            ApplyBoundaryColor(line, owner);
+            line.loop = true;
+            line.useWorldSpace = true;
+            line.positionCount = _outline.Count;
+
+            for (int i = 0; i < _outline.Count; i++)
+            {
+                line.SetPosition(i, _outline[i]);
+            }
         }
 
         HideUnused(_arcs, _usedArcs);
@@ -231,25 +560,13 @@ public sealed partial class CVillageConstruction
         }
 
         CRecruitmentBuilding target = building ? _upgradeTarget : selected;
-        Vector3 center = default;
-        float radius = 0;
-
-        if (placing && _options[_selected] is CServiceOption service)
-        {
-            center = _preview.transform.position;
-            radius = CServiceOption.At(service.Radius, 1);
-        }
-        else if (target != null)
-        {
-            center = target.transform.position;
-            radius = target.BonusRadius;
-
-            if (building && target.Service != null && target.NextStep != null)
-            {
-                radius = CServiceOption.At(target.Service.Radius, target.Level + 1);
-            }
-        }
-
+        CSettlement owner = target != null ? target.Settlement : placing && !_outside ? _placement : null;
+        CServiceOption service = target != null ? target.Service : placing ? _options[_selected] as CServiceOption : null;
+        bool hall = target != null ? target.TypeIndex == 0 : placing && _options[_selected] is CBossHallOption;
+        bool showSources = house || target != null && target.IsHouse;
+        Vector3 center = target != null ? target.transform.position : placing ? _preview.transform.position : default;
+        int level = target == null ? 1 : target.Level + (building && target.NextStep != null ? 1 : 0);
+        float radius = service is CGreenhouseOption or CClinicOption ? CServiceOption.At(service.Radius, level) : 0;
         Ring(center, radius);
 
         foreach (CRecruitmentBuilding b in _built)
@@ -259,13 +576,40 @@ public sealed partial class CVillageConstruction
                 continue;
             }
 
-            if (house && b.BonusRadius > 0)
+            bool same = owner != null && owner == b.Settlement;
+            float distance = CNavigationScheduler.PlanarDistanceSquared(center, b.transform.position);
+            bool affected = false;
+
+            if (showSources)
             {
-                Ring(b.transform.position, b.BonusRadius);
+                if (b.Service is CGreenhouseOption)
+                {
+                    Ring(b.transform.position, b.Radius);
+                    affected = owner != null && distance <= b.Radius * b.Radius;
+                }
+                else
+                {
+                    affected = same && (b.Hall?.AffectsHouse == true || b.Service is CArmoryOption or CClinicOption);
+                }
+            }
+            else if (target != null && target.IsOutpost)
+            {
+                affected = same && b.Armory != null;
+            }
+            else if (b.IsOutpost)
+            {
+                affected = same && service is CArmoryOption;
+            }
+            else if (owner != null && (b.IsHouse || b.TypeIndex == 0))
+            {
+                affected = service switch
+                {
+                    CGreenhouseOption => distance <= radius * radius,
+                    CClinicOption or CArmoryOption => same,
+                    _ => same && hall && b.IsHouse
+                };
             }
 
-            bool affected = radius > 0 && (b.IsHouse || (b.TypeIndex == 0 && target?.Hall == null)) &&
-                CNavigationScheduler.PlanarDistanceSquared(center, b.transform.position) <= radius * radius;
             b.Highlight(affected);
 
             if (affected)
@@ -279,7 +623,7 @@ public sealed partial class CVillageConstruction
 
     private void ClearRanges()
     {
-        _lastZones.Clear();
+        _boundaryCount = -1;
         HideUnused(_arcs, 0);
         HideUnused(_rings, 0);
 

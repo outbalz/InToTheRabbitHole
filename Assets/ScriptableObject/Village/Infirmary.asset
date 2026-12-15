@@ -13,7 +13,10 @@ MonoBehaviour:
   m_Name: Infirmary
   m_EditorClassIdentifier: Assembly-CSharp::SOBuildingProgression
   Facility: 4
+  Settings:
+    rid: 4022787943878623396
   Level1: {fileID: 4768718306135532633, guid: 4495864a775c0ab4e86b59fb7ad3d709, type: 3}
+  StartingResidents: 1
   Level2:
     Model: {fileID: 6914030366685359503, guid: 180fcb1b63646cb408736f50e89d6ed5, type: 3}
     Cost: 50
@@ -50,3 +53,27 @@ MonoBehaviour:
     ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
+  references:
+    version: 2
+    RefIds:
+    - rid: 4022787943878623396
+      type: {class: SOBuildingProgression/CClinic, ns: , asm: Assembly-CSharp}
+      data:
+        Radius:
+        - 8
+        - 9
+        - 10
+        - 11
+        - 12
+        HealPerSecond:
+        - 2
+        - 3
+        - 4
+        - 6
+        - 9
+        RegenPercent:
+        - 0.25
+        - 0.4
+        - 0.6
+        - 0.8
+        - 1

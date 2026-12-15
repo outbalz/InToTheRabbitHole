@@ -13,7 +13,10 @@ MonoBehaviour:
   m_Name: Greenhouse
   m_EditorClassIdentifier: Assembly-CSharp::SOBuildingProgression
   Facility: 3
+  Settings:
+    rid: 4022787943878623395
   Level1: {fileID: 8105472479380128676, guid: 834fadd2e2d981d489b17a01253ef35e, type: 3}
+  StartingResidents: 1
   Level2:
     Model: {fileID: 3628069386014497354, guid: 1157c7955c087044d9227fb57f431d0f, type: 3}
     Cost: 50
@@ -50,3 +53,27 @@ MonoBehaviour:
     ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
+  references:
+    version: 2
+    RefIds:
+    - rid: 4022787943878623395
+      type: {class: SOBuildingProgression/CGreenhouse, ns: , asm: Assembly-CSharp}
+      data:
+        Radius:
+        - 8
+        - 9
+        - 10
+        - 11
+        - 12
+        IncomePerSecond:
+        - 0.4
+        - 1.3
+        - 3.5
+        - 8
+        - 17
+        HealthPercent:
+        - 5
+        - 7
+        - 9
+        - 12
+        - 15

@@ -287,17 +287,17 @@ public class CUnitPathFindingHandler : MonoBehaviour
         }
     }
 
-    internal void RequestPursuit(Vector3 target, float range)
+    internal bool RequestPursuit(Vector3 target, float range)
     {
 
         if (!_engaged || !isActiveAndEnabled || !BindGrid())
         {
-            return;
+            return false;
         }
 
         if (_pursuitMove && _navigation.IsUsablePursuitGoal(_unit, _moveGoal, target, range))
         {
-            return;
+            return true;
         }
 
         // Plan from the reserved landing cell while the current leg is still in motion.
@@ -305,20 +305,21 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
         if (CNavigationScheduler.PlanarDistanceSquared(_navigation.Position(start), target) <= range * range)
         {
-            return;
+            return true;
         }
 
         int goal = _navigation.ClaimPursuitGoal(_unit, start, target, range);
 
         if (goal < 0)
         {
-            return;
+            return false;
         }
 
         ClearRoute();
         _moveGoal = goal;
         _pursuitMove = true;
         QueueMove();
+        return true;
     }
 
     internal void CancelPursuit()

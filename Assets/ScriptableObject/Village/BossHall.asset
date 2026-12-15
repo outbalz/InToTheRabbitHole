@@ -13,12 +13,15 @@ MonoBehaviour:
   m_Name: BossHall
   m_EditorClassIdentifier: Assembly-CSharp::SOBuildingProgression
   Facility: 0
+  Settings:
+    rid: 4022787943878623392
   Level1: {fileID: 5842939078699543373, guid: ffeaf59a9bbbb6b4381831f1b3261f7a, type: 3}
+  StartingResidents: 1
   Level2:
     Model: {fileID: 7650315925845614442, guid: cd33dbffbddd06245ab0de10919cbd5a, type: 3}
     Cost: 50
     DelayMultiplier: 1
-    ExtraSupport: 5
+    ExtraSupport: 2
     RefillDiscount: 0
     ExtraGuards: 1
     ExtraDefenseRadius: 0
@@ -27,7 +30,7 @@ MonoBehaviour:
     Model: {fileID: 7964123082393468120, guid: 3b9ca6fdddca37346bfbace96eedcc50, type: 3}
     Cost: 100
     DelayMultiplier: 1
-    ExtraSupport: 5
+    ExtraSupport: 2
     RefillDiscount: 0
     ExtraGuards: 1
     ExtraDefenseRadius: 0
@@ -36,7 +39,7 @@ MonoBehaviour:
     Model: {fileID: 7308238722823716640, guid: ba6eac0b908257747928d98d02f42d33, type: 3}
     Cost: 150
     DelayMultiplier: 0.85
-    ExtraSupport: 5
+    ExtraSupport: 2
     RefillDiscount: 0
     ExtraGuards: 1
     ExtraDefenseRadius: 0
@@ -45,8 +48,22 @@ MonoBehaviour:
     Model: {fileID: 8236830546664427668, guid: 49b45047b9da82f4b80a088ff109782b, type: 3}
     Cost: 200
     DelayMultiplier: 0.85
-    ExtraSupport: 5
+    ExtraSupport: 2
     RefillDiscount: 0
     ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
+  references:
+    version: 2
+    RefIds:
+    - rid: 4022787943878623392
+      type: {class: SOBuildingProgression/CHall, ns: , asm: Assembly-CSharp}
+      data:
+        SupportCapacity: 8
+        RespawnDelay: 8
+        BaseCost: 60
+        CostStep: 30
+        LevelsPerHallLevel: 1
+        StatPercent: 5
+        PassivePercent: 15
+        SkillPercent: 15
