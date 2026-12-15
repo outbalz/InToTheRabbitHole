@@ -92,6 +92,8 @@ public class CUnitMovementCotroller : MonoBehaviour
         return Quaternion.Angle(transform.rotation, facing) <= 3f;
     }
 
+    internal void SetMoveSpeed(float speed) => _moveSpeed = speed;
+
     internal void InitializeSpawn(float moveSpeed, float rotationSpeed)
     {
         StopMoving();

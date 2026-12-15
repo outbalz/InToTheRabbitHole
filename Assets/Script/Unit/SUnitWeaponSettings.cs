@@ -8,6 +8,7 @@ public struct SUnitWeaponSettings
 {
     [SerializeField] private EUnitWeaponType _type;
     [SerializeField, Min(0f)] private float _attackPower;
+    [SerializeField, Min(0f)] private float _areaRadius;
     [SerializeField, Min(0f)] private float _maximumRange;
     [SerializeField, Tooltip("X: normalized distance from 0 to maximum range. Y: remaining damage multiplier.")]
     private AnimationCurve _damageByDistance;
@@ -24,6 +25,7 @@ public struct SUnitWeaponSettings
     public EUnitWeaponType Type => _type;
     public bool UsesMagazine => _type == EUnitWeaponType.Firearm;
     public float AttackPower => Mathf.Max(0f, _attackPower);
+    public float AreaRadius => Mathf.Max(0f, _areaRadius);
     public float MaximumRange => Mathf.Max(0f, _maximumRange);
     public AnimationCurve DamageByDistance => _damageByDistance;
     public int MagazineSize => UsesMagazine ? Mathf.Max(1, _magazineSize) : 0;
@@ -32,6 +34,19 @@ public struct SUnitWeaponSettings
     public bool AutomaticFire => UsesMagazine && _automaticFire;
     public float ReloadTime => UsesMagazine ? Mathf.Max(0f, _reloadTime) : 0f;
     public float ArmorPenetration => Mathf.Max(0f, _armorPenetration);
+
+    internal SUnitWeaponSettings WithStats(CUnitStats stats)
+    {
+        SUnitWeaponSettings result = this;
+        result._attackPower = stats.Get(EStatType.AttackPower);
+        result._magazineSize = Mathf.RoundToInt(stats.Get(EStatType.MagazineSize));
+        result._armorPenetration = stats.Get(EStatType.ArmorPenetration);
+        result._maximumRange = stats.Get(EStatType.AttackRange);
+        result._areaRadius = stats.Get(EStatType.AreaRadius);
+        result._cooldown = Cooldown / stats.Get(EStatType.AttackSpeed);
+        result._reloadTime = ReloadTime / stats.Get(EStatType.ReloadSpeed);
+        return result;
+    }
 
     internal static SUnitWeaponSettings Default => new SUnitWeaponSettings
     {

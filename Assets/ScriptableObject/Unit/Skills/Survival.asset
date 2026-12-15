@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 43526a917a8b05d45a4d8f5cce7c632d, type: 3}
+  m_Name: Survival
+  m_EditorClassIdentifier: Assembly-CSharp::SOBossSkill
+  Kind: 5
+  Cooldown: 22
+  Radius: 1
+  Range: 9
+  AttackPercent: 0
+  HealPercent: 30
+  HealthThreshold: 35
+  CarrotCost: 10
+  FieldSeconds: 5
+  IsolationRadius: 10
+  Effect: {fileID: 11400000, guid: 5acd5f02c78dfbc46a0e0670f05a454f, type: 2}
+  Isolated: {fileID: 11400000, guid: 3daa781c220c53b4ebcaca3e2bf76306, type: 2}
+  CastEffect: {fileID: 173401349005356281, guid: 1c62c50cf78e9e54d989c6c2112e36c2, type: 3}
+  EffectScale: 0.62
+  EffectHeight: 1.1
+  Particles: {fileID: 4179989836980664156, guid: 46bafcfb99f5e404ab6c66d809c18f2d, type: 3}

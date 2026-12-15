@@ -1,0 +1,81 @@
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+public sealed partial class CConstructionHud
+{
+    private static readonly string[] ResearchNames = { "공격력", "장탄수", "관통력" };
+
+    private void BindArmory()
+    {
+        for (int i = 0; i < _hallButtons.Length; i++)
+        {
+            int index = i;
+            _hallButtons[i].onClick.AddListener(() =>
+            {
+                if (_shownBuilding != null && _selection.SelectedBuilding == _shownBuilding)
+                {
+                    _shownBuilding.ResearchHall(index);
+                    _nextBuildingRefresh = 0;
+                }
+            });
+        }
+
+        for (int i = 0; i < _equipmentButtons.Length; i++)
+        {
+            int index = i;
+            _equipmentButtons[i].onClick.AddListener(() => ArmoryAction(index, false));
+            _researchButtons[i].onClick.AddListener(() => ArmoryAction(index, true));
+        }
+    }
+
+    private void ArmoryAction(int index, bool research)
+    {
+        if (_shownBuilding == null || _shownBuilding.Armory == null || _selection.SelectedBuilding != _shownBuilding)
+        {
+            return;
+        }
+
+        if (research)
+        {
+            _shownBuilding.Research(index);
+        }
+        else
+        {
+            _shownBuilding.ChooseWeapon(index);
+        }
+
+        _nextBuildingRefresh = 0;
+    }
+
+    private void RefreshArmory(CRecruitmentBuilding building)
+    {
+        CArmoryOption settings = building.Armory;
+        _armoryPanel.gameObject.SetActive(settings != null);
+
+        if (settings == null)
+        {
+            return;
+        }
+
+        int discount = building.Discount;
+        _researchTitle.text = discount > 0 ? $"특수 연구    ·    비용 {discount}% 감소" : "특수 연구";
+
+        for (int i = 0; i < _researchButtons.Length; i++)
+        {
+            Button choice = _equipmentButtons[i];
+            choice.GetComponentInChildren<TMP_Text>().color = building.WeaponChoice == i ? Gold : Color.white;
+            choice.targetGraphic.color = building.WeaponChoice == i ?
+                new Color32(85, 112, 103, 255) : new Color32(43, 55, 69, 255);
+            Button button = _researchButtons[i];
+            int level = building.ResearchLevel(i);
+            int cost = building.ResearchCost(i, discount);
+            bool capped = level >= building.ResearchCap;
+            string value = i == 0 ? $"{settings.AttackPerResearch:0.#}%" :
+                i == 1 ? settings.MagazinePerResearch.ToString() : $"{settings.PenetrationPerResearch:0.#}";
+            string action = capped ? "상한 도달" : $"당근 {cost}";
+            button.interactable = !capped && _wallet.Balance >= cost;
+            button.GetComponentInChildren<TMP_Text>().text = $"{ResearchNames[i]} +{value}    Lv. {level}/{building.ResearchCap}    {action}";
+        }
+    }
+}

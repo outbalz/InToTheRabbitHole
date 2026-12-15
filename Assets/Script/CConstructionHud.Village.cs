@@ -1,0 +1,480 @@
+using System;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+public sealed partial class CConstructionHud
+{
+    private static readonly Color Gold = new Color32(255, 229, 172, 255);
+    private static readonly string[] Facilities = { "Boss Hall", "Recruit House", "Outpost", "Greenhouse", "Clinic", "Armory" };
+    private static readonly string[] Descriptions =
+    {
+        "후보 중 한 명을 대장으로 임명합니다.", "병력을 충원해 대장과 전초기지에 배속합니다.",
+        "배속된 병력이 주변을 방어합니다. 신단 또는 아군 유닛 근처에 건설합니다.", "신단 주변에만 건설합니다. 당근을 생산하고 주변 주택·보스 홀 출신 유닛의 최대 체력을 높입니다.",
+        "주변 아군을 치료하고 가까운 주택·보스 홀 출신 유닛의 체력 재생을 높입니다.", "주변 주택·보스 홀 출신 유닛을 강화합니다. 무기 선택은 이후 주택 충원부터 적용됩니다."
+    };
+
+    private CCarrotShrine _shrine;
+    [Header("Village HUD")]
+    [SerializeField] private Button _shrineButton, _upgrade;
+    [SerializeField] private TMP_Text _tier, _score, _remain, _notice, _rewardTitle, _upgradeLabel;
+    [SerializeField] private RectTransform _rewards;
+    [SerializeField] private CPortraitGauge _progress;
+    [SerializeField] private CLeaderPortrait _leaderPrefab;
+    [Header("Tooltips")]
+    [SerializeField] private CTooltip _tip, _leaderTip, _candidateTip;
+    private bool _bound;
+    private readonly List<CLeaderPortrait> _portraits = new();
+    private readonly Dictionary<CUnitManager, int> _assignedCounts = new();
+    private readonly List<(CRecruitmentBuilding Hall, CUnitManager Unit)> _leaders = new();
+    private float _nextRefresh, _noticeUntil, _previousSpeed;
+    private bool _paused;
+    private Func<string> _hover;
+    private RectTransform _hoverTarget;
+    private bool _portraitTip;
+
+    [Serializable]
+    private sealed class CTooltip
+    {
+        public RectTransform Panel;
+        public TMP_Text Label;
+        private Vector2 _size;
+
+        internal void Initialize()
+        {
+            _size = Panel.rect.size;
+            Panel.gameObject.SetActive(false);
+        }
+
+        internal Vector2 Show(string text, Vector2 bounds)
+        {
+            Panel.gameObject.SetActive(true);
+            Label.text = text;
+            float width = Mathf.Min(_size.x, bounds.x - 20);
+            Vector2 padding = -Label.rectTransform.sizeDelta;
+            float preferred = Label.GetPreferredValues(text, Mathf.Max(1, width - padding.x), 2000).y;
+            float height = Mathf.Min(bounds.y - 20, Mathf.Max(_size.y, preferred + padding.y + 8));
+            Panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+            Panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+            return new Vector2(width, height);
+        }
+    }
+
+    private void EnableVillageHud()
+    {
+        _shrine = _wallet.Shrine;
+
+        if (_shrine == null)
+        {
+            return;
+        }
+
+        if (!_bound)
+        {
+            BindVillageHud();
+        }
+
+        _shrine.Changed += RefreshShrine;
+        _shrine.Notice += Announce;
+        RefreshShrine();
+    }
+
+    private void DisableVillageHud()
+    {
+        if (_shrine != null)
+        {
+            _shrine.Changed -= RefreshShrine;
+            _shrine.Notice -= Announce;
+        }
+
+        PauseForReward(false);
+    }
+
+    private void BindVillageHud()
+    {
+        _bound = true;
+        _tip.Initialize();
+        _leaderTip.Initialize();
+        _candidateTip.Initialize();
+        _shrineButton.onClick.AddListener(() =>
+        {
+            if (!_construction.HasPendingBossChoice && _shrine.Ready && _construction.SelectedOption < 0)
+            {
+                _shrine.Upgrade();
+            }
+        });
+
+        Bind((RectTransform)_shrineButton.transform, ShrineTip);
+        Bind((RectTransform)_balance.transform.parent, () =>
+            $"당근  {_wallet.Balance:N0}\n초당 +{_wallet.CarrotsPerSecond:0.##}  ·  온실 효율 {_shrine.GreenhouseMultiplier * 100:0}%");
+
+        for (int i = 0; i < Facilities.Length; i++)
+        {
+            int index = i;
+            RectTransform facility = (RectTransform)transform.Find("Building Menu/" + Facilities[i]);
+            TMP_Text label = facility.Find("Label").GetComponent<TMP_Text>();
+            Bind(facility, () => BuildingTip(index, label.text));
+        }
+
+        _upgrade.onClick.AddListener(() =>
+        {
+            if (_shownBuilding != null && _selection.SelectedBuilding == _shownBuilding)
+            {
+                _shownBuilding.Upgrade();
+                _nextBuildingRefresh = 0;
+            }
+        });
+
+        BindArmory();
+        BindRewards();
+        BindCandidateTips();
+        Bind((RectTransform)_upgrade.transform, UpgradeTip);
+    }
+
+    private string ShrineTip()
+    {
+        string message = _shrine.AtMaximum ? "최고 레벨입니다." : !_shrine.Ready ?
+            "적을 처치하면 진척도가 오릅니다. 신단이 공격받아 진척도가 소진되면 한 단계 내려갑니다." :
+            _construction.SelectedOption >= 0 ? "건설 배치를 마친 뒤 강화하세요." :
+            _shrine.FirstVisit ? "눌러서 강화하고 보상을 선택하세요." : "재강화 시 기존 보상을 유지합니다.";
+        return $"당근 신단  Lv. {_shrine.Level}\n{message}";
+    }
+
+    private string BuildingTip(int index, string label)
+    {
+        string detail = index >= _buildButtons.Length ? "건설 준비 중" :
+            $"당근 {_construction.Cost(index)}  ·  건설 {_construction.CountBuilt(index)} / {_construction.Limit(index)}";
+        return $"{label}    <color=#FFE1A5>{detail}</color>\n{Descriptions[index]}";
+    }
+
+    private void Bind(RectTransform target, Func<string> content, bool portrait = false)
+    {
+        target.GetComponent<CHudHover>().Hover = over =>
+        {
+            if (over || _hoverTarget == target)
+            {
+                _hoverTarget = over ? target : null;
+                _hover = over ? content : null;
+                _portraitTip = over && portrait;
+                _nextRefresh = 0;
+            }
+        };
+    }
+
+    private void PauseForReward(bool pause)
+    {
+        if (_paused == pause)
+        {
+            return;
+        }
+
+        if (pause)
+        {
+            _previousSpeed = Time.timeScale;
+        }
+
+        Time.timeScale = pause ? 0 : _previousSpeed;
+        _paused = pause;
+    }
+
+    private void RefreshShrine()
+    {
+        _tier.text = $"Lv. {_shrine.Level}";
+        _score.text = $"{_shrine.Progress} / {_shrine.Required}";
+        _remain.text = _shrine.AtMaximum ? "최고 레벨" : _shrine.Ready ? "강화하기 ↑" :
+            $"강화까지 {_shrine.Required - _shrine.Progress}";
+        _remain.color = _shrine.Ready ? Gold : Color.white;
+        _progress.SetValue((float)_shrine.Progress / _shrine.Required, _shrine.Ready, shrine: true);
+        _rewards.gameObject.SetActive(_shrine.Choosing);
+        PauseForReward(_shrine.Choosing);
+
+        if (_shrine.Choosing)
+        {
+            ShowRewardChoices();
+        }
+
+        RefreshBalance();
+    }
+
+    private void Announce(string message)
+    {
+        _notice.text = message;
+        _noticeUntil = Time.unscaledTime + 3;
+    }
+
+    private void UpdateVillageHud()
+    {
+        if (_shrine == null)
+        {
+            return;
+        }
+
+        UpdateRespawnFlashes();
+        bool showTip = _hoverTarget != null && !_shrine.Choosing && !_construction.HasPendingBossChoice;
+        _tip.Panel.gameObject.SetActive(showTip && !_portraitTip);
+        _leaderTip.Panel.gameObject.SetActive(showTip && _portraitTip);
+
+        if (Time.unscaledTime < _nextRefresh)
+        {
+            return;
+        }
+
+        _nextRefresh = Time.unscaledTime + 0.1f;
+
+        if (Time.unscaledTime > _noticeUntil)
+        {
+            _notice.text = _shrine.Respite > 0 ? $"재정비  {Mathf.CeilToInt(_shrine.Respite)}초" : "";
+        }
+
+        RefreshPortraits();
+
+        if (showTip && _hover != null)
+        {
+            CTooltip tip = _portraitTip ? _leaderTip : _tip;
+            RectTransform root = (RectTransform)transform;
+            Vector3 local = root.InverseTransformPoint(_hoverTarget.TransformPoint(_hoverTarget.rect.center));
+            Vector2 size = tip.Show(_hover(), root.rect.size);
+            float x = Mathf.Clamp(local.x - root.rect.xMin - size.x / 2, 10, root.rect.width - size.x - 10);
+            float y = root.rect.yMax - local.y;
+            float offset = _hoverTarget.rect.height * _hoverTarget.localScale.y / 2 + (_portraitTip ? 52 : 12);
+            float top = y < root.rect.height / 2 ? y + offset : y - offset - size.y;
+            tip.Panel.anchoredPosition = new Vector2(x, -Mathf.Clamp(top, 10, root.rect.height - size.y - 10));
+        }
+
+        if (_shownBuilding != null)
+        {
+            int cost = _shownBuilding.UpgradeCost;
+            _upgrade.interactable = _shownBuilding.CanUpgrade && _wallet.Balance >= cost;
+            _upgradeLabel.text = _shownBuilding.Level >= 5 ? "최고 레벨" : _shownBuilding.CanUpgrade ?
+                $"강화  ·  당근 {cost}" : "신단 보상으로 강화 해금";
+        }
+
+    }
+
+    private void UpdateRespawnFlashes()
+    {
+        foreach (CLeaderPortrait slot in _portraits)
+        {
+            if (slot.FlashStart < 0f)
+            {
+                continue;
+            }
+
+            float t = Mathf.Clamp01((Time.unscaledTime - slot.FlashStart) / 0.52f);
+            float light = Mathf.SmoothStep(0, 1, t / 0.25f) * (1 - Mathf.SmoothStep(0, 1, (t - 0.25f) / 0.75f));
+            slot.Flash.color = new Color(1f, 0.96f, 0.83f, light * 0.86f);
+            slot.Face.color = Color.Lerp(DownTint, Color.white, Mathf.SmoothStep(0, 1, t / 0.32f));
+
+            if (t >= 1f)
+            {
+                slot.FlashStart = -1f;
+                slot.Flash.enabled = false;
+            }
+        }
+    }
+
+    private static readonly Color DownTint = new Color32(64, 69, 82, 245);
+    private Texture2D _haloTexture;
+
+    private Texture2D PortraitHalo()
+    {
+        if (_haloTexture != null)
+        {
+            return _haloTexture;
+        }
+
+        const int size = 96;
+        _haloTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            name = "Portrait halo", wrapMode = TextureWrapMode.Clamp
+        };
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                Vector2 offset = new Vector2(x, y) * (2f / (size - 1)) - Vector2.one;
+                float falloff = Mathf.Clamp01(1f - offset.sqrMagnitude);
+                _haloTexture.SetPixel(x, y, new Color(1, 1, 1, falloff * falloff));
+            }
+        }
+
+        _haloTexture.Apply(false, true);
+        return _haloTexture;
+    }
+
+    private void OnDestroy()
+    {
+        if (_haloTexture != null)
+        {
+            Destroy(_haloTexture);
+        }
+    }
+
+    private string PortraitDetails(CLeaderPortrait slot)
+    {
+        SOUnitDefinition definition = slot.Hall != null ? slot.Hall.BossDefinition : slot.Unit.Definition;
+        string name = slot.Hall != null ? slot.Hall.BossName : definition.DisplayName;
+        bool alive = slot.Unit != null && slot.Unit.SpawnVersion == slot.Version && slot.Unit.IsAlive;
+        string status = alive
+            ? $"체력  {slot.Unit.Health.CurrentHealth:0} / {slot.Unit.Health.MaximumHealth:0}     ·     더블클릭으로 위치 보기"
+            : DescribeRecruitment(slot.Hall);
+        return BossDetails(definition, name, alive ? slot.Unit.Stats : null, slot.Hall) + $"\n\n<color=#FFE5AC>{status}</color>";
+    }
+
+    private bool CanSelectPortrait(CLeaderPortrait slot)
+    {
+        return !_shrine.Choosing && !_construction.HasPendingBossChoice &&
+            slot.Unit != null && slot.Unit.SpawnVersion == slot.Version && slot.Unit.CanBeSelected;
+    }
+
+    private CLeaderPortrait CreatePortrait()
+    {
+        CLeaderPortrait slot = Instantiate(_leaderPrefab, transform, false);
+        slot.name = _leaderPrefab.name;
+        slot.Root.SetSiblingIndex(_buildingRect.GetSiblingIndex());
+        slot.GetComponent<Button>().onClick.AddListener(() =>
+        {
+            if (CanSelectPortrait(slot))
+            {
+                _selection.SelectLeader(slot.Unit);
+            }
+        });
+
+        slot.Halo.texture = slot.Flash.texture = PortraitHalo();
+        Bind(slot.Root, () => PortraitDetails(slot), portrait: true);
+        slot.Root.GetComponent<CHudHover>().DoubleClick = () =>
+        {
+            if (CanSelectPortrait(slot) && _selection.SelectionCamera != null &&
+                _selection.SelectionCamera.TryGetComponent(out CRTSCameraController controller))
+            {
+                controller.FocusOn(slot.Unit.transform.position);
+            }
+        };
+
+        return slot;
+    }
+
+    private void RefreshPortraits()
+    {
+        if (!CPathableGridHandler.HasInstance || CPathableGridHandler.Instance.Navigation == null)
+        {
+            return;
+        }
+
+        _leaders.Clear();
+        _assignedCounts.Clear();
+
+        foreach (CRecruitmentBuilding hall in _construction.Buildings)
+        {
+            if (hall != null && hall.isActiveAndEnabled && hall.BossDefinition != null &&
+                hall.BossDefinition.Portrait != null && hall.HasSpawned)
+            {
+                _leaders.Add((hall, hall.LiveBoss));
+            }
+        }
+
+        foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
+        {
+            if (unit.Role == EUnitNavigationRole.Support && unit.IsAlive && unit.Leader != null)
+            {
+                CUnitManager leader = unit.Leader;
+                _assignedCounts.TryGetValue(leader, out int assigned);
+                _assignedCounts[leader] = assigned + 1;
+            }
+
+            if (unit.CanBeSelected && unit.Definition != null && unit.Definition.Portrait != null &&
+                !HasPortrait(unit))
+            {
+                _leaders.Add((null, unit));
+            }
+        }
+
+        int count = _construction.HasPendingBossChoice || _shrine.Choosing ? 0 : Mathf.Min(9, _leaders.Count);
+        float spacing = _leaderPrefab.Root.rect.width + 8;
+        float step = Mathf.Min(spacing, (((RectTransform)transform).rect.width - 72) / Mathf.Max(1, count));
+
+        while (_portraits.Count < count)
+        {
+            _portraits.Add(CreatePortrait());
+        }
+
+        for (int i = 0; i < _portraits.Count; i++)
+        {
+            CLeaderPortrait slot = _portraits[i];
+            slot.Root.gameObject.SetActive(i < count);
+
+            if (i >= count)
+            {
+                continue;
+            }
+
+            (CRecruitmentBuilding hall, CUnitManager unit) = _leaders[i];
+            SOUnitDefinition definition = hall != null ? hall.BossDefinition : unit.Definition;
+            float ratio = unit != null ? unit.Health.CurrentHealth / unit.Health.MaximumHealth : 0;
+            bool selected = false;
+
+            for (int j = 0; j < _selection.SelectedUnits.Count; j++)
+            {
+                selected |= unit != null && _selection.SelectedUnits[j] == unit;
+            }
+
+            slot.Root.localScale = Vector3.one * Mathf.Min(1, step / spacing);
+            slot.Root.anchoredPosition = _leaderPrefab.Root.anchoredPosition + new Vector2(i * step, selected ? 8 : 0);
+            if (hall != null && slot.Hall == hall && slot.Version < 0 && unit != null)
+            {
+                slot.FlashStart = Time.unscaledTime;
+                slot.Flash.color = Color.clear;
+                slot.Flash.enabled = true;
+            }
+            else if (unit == null || slot.Hall != hall)
+            {
+                slot.FlashStart = -1f;
+                slot.Flash.enabled = false;
+            }
+
+            slot.Unit = unit;
+            slot.Version = unit != null ? unit.SpawnVersion : -1;
+            slot.Hall = hall;
+            slot.Face.texture = definition.Portrait;
+            slot.Face.uvRect = definition.PortraitUV;
+            if (slot.FlashStart < 0)
+            {
+                slot.Face.color = unit != null ? Color.white : DownTint;
+            }
+
+            slot.Countdown.text = unit == null ? Mathf.Max(0, Mathf.CeilToInt(hall.ReplacementSeconds)).ToString() : "";
+            slot.Cooldown.Show(unit != null ? unit.Stats : null);
+            slot.Name.text = selected ? definition.DisplayName : "";
+            int followers = 0;
+
+            if (unit != null)
+            {
+                _assignedCounts.TryGetValue(unit, out followers);
+            }
+
+            int capacity = unit != null ? unit.SupportCapacity : hall.LeaderCapacity;
+            slot.Followers.text = $"{followers}/{capacity}";
+            int percent = ratio > 0 ? Mathf.Clamp(Mathf.RoundToInt(ratio * 100), 1, ratio < 1 ? 99 : 100) : 0;
+            slot.Health.text = $"{percent}%";
+            Color theme = definition.PortraitTheme;
+            theme.a = unit == null ? 0.1f : selected ? 0.4f : 0.24f;
+            slot.Halo.color = theme;
+            slot.Bar.SetValue(ratio, selected);
+        }
+    }
+
+    private bool HasPortrait(CUnitManager unit)
+    {
+        foreach ((CRecruitmentBuilding Hall, CUnitManager Unit) leader in _leaders)
+        {
+            if (leader.Unit == unit)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

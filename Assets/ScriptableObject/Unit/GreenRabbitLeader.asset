@@ -1,0 +1,97 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 91d30abf8cbd44dbba77a65bd101f4a0, type: 3}
+  m_Name: GreenRabbitLeader
+  m_EditorClassIdentifier: Assembly-CSharp::SOUnitDefinition
+  _prefab: {fileID: 7208700384711628963, guid: ea9759777237e10449293ee0656b6e84, type: 3}
+  _displayName: "\uC138\uC2EC\uD55C \uD1A0\uB07C"
+  _portrait: {fileID: 2800000, guid: 9b556f91bfdd80c48a3e56e86b291534, type: 3}
+  _portraitTheme: {r: 0.25, g: 0.84, b: 0.39, a: 1}
+  _portraitUV:
+    serializedVersion: 2
+    x: 0.34822536
+    y: 0.48343128
+    width: 0.3235493
+    height: 0.37981874
+  _moveSpeed: 5
+  _rotationSpeed: 360
+  _role: 0
+  _pushPriority: 10
+  _teamId: 0
+  _maximumHealth: 140
+  _armor: 10
+  _formationPairsPerRow: 3
+  _formationSideSpacing: 2
+  _chaseRange: 14
+  _weapon:
+    _type: 1
+    _attackPower: 13
+    _areaRadius: 0
+    _maximumRange: 8
+    _damageByDistance:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0
+        value: 1
+        inSlope: 0
+        outSlope: -0.35000002
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 1
+        value: 0.65
+        inSlope: -0.35000002
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+    _magazineSize: 12
+    _aimDelay: 0.3
+    _cooldown: 0.65
+    _automaticFire: 0
+    _reloadTime: 1.3
+    _armorPenetration: 4
+  LeaderDefense:
+    GuardRadius: 5
+    GuardHealthPercent: 50
+    GuardSharePercent: 40
+    CriticalHealthPercent: 25
+    CriticalSharePercent: 80
+    CombatRegenPercentPerSecond: 0.5
+    RestRegenPercentPerSecond: 2
+    RestDelaySeconds: 5
+  PassiveEffects:
+  - {fileID: 11400000, guid: 89cd1fdebf5d5ee45bce4bf76a4131c2, type: 2}
+  BossSkill: {fileID: 11400000, guid: b989fb84ef1055d4ea328ec19f9c279c, type: 2}
+  HallBonus:
+    Radius: 8
+    HealthPercent: 15
+    AttackPercent: 0
+    ArmorPercent: 0
+    MovePercent: 0
+    FlatArmor: 0
+    Shotgun: {fileID: 0}
+    ShotgunAttackPercent: 0
+    CostDiscount: 0
+  StatDescription: 
+  PassiveDescription: "\uC8FC\uBCC0 \uC544\uAD70\uC758 \uCD5C\uB300 \uCCB4\uB825\uC774
+    \uC99D\uAC00\uD569\uB2C8\uB2E4."
+  AutoSkillName: "\uC57C\uC804\uCE58\uB8CC"
+  AutoSkillDescription: "\uC790\uC2E0\uACFC \uBC94\uC704 \uC548\uC5D0 \uC788\uB294
+    \uC544\uAD70\uC758 \uCCB4\uB825\uC744 \uD68C\uBCF5\uD569\uB2C8\uB2E4."

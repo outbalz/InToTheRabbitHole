@@ -1,51 +1,56 @@
 using System;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 [DisallowMultipleComponent]
 [RequireComponent(typeof(Canvas))]
 [DefaultExecutionOrder(100)]
-public sealed class CConstructionHud : MonoBehaviour
+public sealed partial class CConstructionHud : MonoBehaviour
 {
     [Serializable]
     private struct SBuildButton
     {
         public Button Button;
-        public Text Price;
+        public TMP_Text Price;
         public int Option;
     }
 
     [SerializeField] private CVillageConstruction _construction;
     [SerializeField] private CCarrotWallet _wallet;
-    [SerializeField] private Text _balance;
-    [SerializeField] private Text _income;
-    [SerializeField] private Text _hint;
+    [SerializeField] private TMP_Text _balance;
+    [SerializeField] private TMP_Text _income;
+    [SerializeField] private TMP_Text _hint;
     [SerializeField] private SBuildButton[] _buildButtons;
     [Header("Boss selection")]
     [SerializeField] private GameObject _bossChoicePanel;
-    [SerializeField] private Text[] _bossChoiceLabels;
+    [SerializeField] private TMP_Text[] _bossChoiceLabels;
+    [SerializeField] private RawImage[] _bossChoicePortraits;
+    [SerializeField] private TMP_Text[] _bossSubtitles;
+    [SerializeField] private RectTransform _bossLayout;
+    private int _selectedCandidate;
     [Header("Building information")]
     [SerializeField] private CUnitSelectionManager _selection;
     [SerializeField] private GameObject _buildingPanel;
-    [SerializeField] private Text _buildingName;
-    [SerializeField] private Text _buildingLevel;
-    [SerializeField] private Text _buildingStatus;
+    [SerializeField] private TMP_Text _buildingName;
+    [SerializeField] private TMP_Text _buildingLevel;
+    [SerializeField] private TMP_Text _buildingStatus;
+    [SerializeField] private RectTransform _housePanel;
+    [SerializeField] private TMP_Text _houseDetails;
+    [Header("무기고")]
+    [SerializeField] private RectTransform _armoryPanel;
+    [SerializeField] private Button[] _equipmentButtons, _researchButtons;
+    [SerializeField] private TMP_Text _researchTitle;
     [SerializeField, Min(0f)] private float _buildingPanelGap = 12f;
     [SerializeField] private string _levelLabel = "레벨";
     [SerializeField] private string _leaderActive = "대장 활동 중";
     [SerializeField] private string _bossChoicePending = "대장 선택 대기";
     [SerializeField] private string _leaderSpawning = "대장 생성 대기";
     [SerializeField] private string _leaderRespawning = "대장 리스폰";
-    [SerializeField] private string _supportAssigned = "부하 1/1 · 대장 소속";
-    [SerializeField] private string _supportAtOutpost = "부하 1/1 · 전초기지 소속";
     [SerializeField] private string _outpostGarrison = "배속 병력";
-    [SerializeField] private string _supportInReserve = "부하 1/1 · 예비대 대기";
-    [SerializeField] private string _supportSpawning = "부하 0/1 · 첫 충원 대기";
-    [SerializeField] private string _supportRefilling = "부하 0/1 · 재충원";
     [SerializeField] private string _waitingForSpace = "생성 가능한 공간 대기";
     [SerializeField] private string _waitingForCarrots = "당근 부족";
 
-    private Font _systemFont;
     private Canvas _canvas;
     private RectTransform _buildingRect;
     private string _lastHint;
@@ -66,29 +71,13 @@ public sealed class CConstructionHud : MonoBehaviour
             _buildingRect = (RectTransform)_buildingPanel.transform;
             _buildingPanel.SetActive(false);
         }
-
-        Font defaultFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        _systemFont = Font.CreateDynamicFontFromOSFont(
-            new[] { "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR" }, 24);
-
-        if (_systemFont == null)
-        {
-            return;
-        }
-
-        foreach (Text label in GetComponentsInChildren<Text>(true))
-        {
-            if (label.font == defaultFont)
-            {
-                label.font = _systemFont;
-            }
-        }
     }
 
     private void OnEnable()
     {
         _wallet.Changed += RefreshBalance;
         _construction.BossChoicesChanged += RefreshBossChoices;
+        EnableVillageHud();
     }
 
     private void Start()
@@ -105,6 +94,7 @@ public sealed class CConstructionHud : MonoBehaviour
 
     private void LateUpdate()
     {
+        UpdateVillageHud();
         string hint = _construction.PlacementMessage;
 
         if (_lastHint != hint)
@@ -114,6 +104,7 @@ public sealed class CConstructionHud : MonoBehaviour
         }
 
         RefreshBuildingInformation();
+        _construction.DisplayRanges(_shownBuilding);
     }
 
     private void RefreshBuildingInformation()
@@ -125,7 +116,8 @@ public sealed class CConstructionHud : MonoBehaviour
 
         CRecruitmentBuilding building = _selection.SelectedBuilding;
 
-        if (building == null || !building.isActiveAndEnabled || !PositionBuildingPanel(building))
+        if (_construction.HasPendingBossChoice || _shrine?.Choosing == true || building == null ||
+            !building.isActiveAndEnabled || !PositionBuildingPanel(building))
         {
             _shownBuilding = null;
 
@@ -148,6 +140,21 @@ public sealed class CConstructionHud : MonoBehaviour
         _buildingLevel.text = $"{_levelLabel} {building.Level}";
         string status = DescribeRecruitment(building);
         _buildingStatus.text = building.BossName == null ? status : $"{building.BossName}\n{status}";
+        RefreshArmory(building);
+        RefreshHall(building);
+        _housePanel.gameObject.SetActive(building.IsHouse);
+
+        if (building.IsHouse)
+        {
+            string details = DescribeHouse(building);
+
+            if (_houseDetails.text != details)
+            {
+                _houseDetails.text = details;
+                UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(_housePanel);
+                PositionBuildingPanel(building);
+            }
+        }
 
         if (!_buildingPanel.activeSelf)
         {
@@ -183,13 +190,56 @@ public sealed class CConstructionHud : MonoBehaviour
         Vector2 size = _buildingRect.rect.size;
         Vector2 pivot = _buildingRect.pivot;
         local.x = Mathf.Clamp(local.x, area.xMin + size.x * pivot.x, area.xMax - size.x * (1f - pivot.x));
-        local.y = Mathf.Min(local.y + _buildingPanelGap + size.y * pivot.y, area.yMax - size.y * (1f - pivot.y));
+        float extra = building.Armory != null ? _armoryPanel.anchoredPosition.y : 0;
+
+        if (building.BossDefinition != null && _hallPanel != null)
+        {
+            extra = _hallPanel.anchoredPosition.y;
+        }
+
+        if (building.IsHouse)
+        {
+            extra = _housePanel.anchoredPosition.y + _housePanel.rect.height * (1 - _housePanel.pivot.y);
+        }
+
+        local.y = Mathf.Min(local.y + _buildingPanelGap + size.y * pivot.y, area.yMax - size.y * (1f - pivot.y) - extra - 8);
         _buildingRect.localPosition = new Vector3(local.x, local.y, _buildingRect.localPosition.z);
         return true;
     }
 
+    private static string DescribeHouse(CRecruitmentBuilding building)
+    {
+        SProductionBonus bonus = building.NextRecruitInfo(out string weapon);
+        System.Collections.Generic.List<string> lines = new();
+
+        void Add(string label, float value, string suffix = "%")
+        {
+            if (value > 0)
+            {
+                lines.Add($"{label} +{value:0.##}{suffix}");
+            }
+        }
+
+        Add("최대 체력", bonus.Health);
+        Add("체력 재생", bonus.Regen, "%/초");
+        Add("공격력", bonus.Attack);
+        Add("방어력", bonus.FlatArmor, "");
+        Add("방어력", bonus.ArmorPercent);
+        Add("이동 속도", bonus.MovePercent);
+        Add("장탄수", bonus.Magazine, "발");
+        Add("방어 관통력", bonus.Penetration, "");
+
+        string effects = lines.Count == 0 ? "적용 중인 보너스 없음" : string.Join("\n", lines);
+        return $"<color=#FFE5AC>다음 충원 무기  ·  {weapon}</color>\n{effects}";
+    }
+
     private string DescribeRecruitment(CRecruitmentBuilding building)
     {
+        if (building.Service != null)
+        {
+            return building.ServiceDescription(building.Level);
+        }
+
         if (building.AwaitsBoss)
         {
             return _bossChoicePending;
@@ -200,19 +250,29 @@ public sealed class CConstructionHud : MonoBehaviour
             return $"{_outpostGarrison} {building.AssignedGuards}/{building.GuardCapacity}";
         }
 
-        if (building.HasLiveUnit)
+        if (building.IsHouse)
         {
-            if (!building.IsHouse)
+            building.CountResidents(out int followers, out int guards, out int reserves);
+            int total = followers + guards + reserves;
+            string status = $"부하 {total}/{building.Capacity}";
+
+            if (total < building.Capacity)
             {
-                return _leaderActive;
+                int next = Mathf.CeilToInt(building.ReplacementSeconds);
+                string reason = next > 0 ? $"재충원 {next}초" : building.NeedsCarrots ?
+                    $"{_waitingForCarrots} · {building.RefillCost}개 필요" : _waitingForSpace;
+                status += $" · {reason}";
             }
 
-            return building.HasAssignedOutpost ? _supportAtOutpost : building.HasAssignedLeader ? _supportAssigned : _supportInReserve;
+            return $"{status}\n대장 {followers}  ·  전초기지 {guards}  ·  예비대 {reserves}";
         }
 
-        string waiting = building.IsHouse
-            ? (building.HasSpawned ? _supportRefilling : _supportSpawning)
-            : (building.HasSpawned ? _leaderRespawning : _leaderSpawning);
+        if (building.HasLiveUnit)
+        {
+            return _leaderActive;
+        }
+
+        string waiting = building.HasSpawned ? _leaderRespawning : _leaderSpawning;
         int seconds = Mathf.CeilToInt(building.ReplacementSeconds);
 
         if (seconds > 0)
@@ -227,7 +287,8 @@ public sealed class CConstructionHud : MonoBehaviour
 
     private void RefreshBalance()
     {
-        _balance.text = $"당근  {_wallet.Balance:N0}";
+        _balance.text = _wallet.Balance.ToString("N0");
+        _income.text = $"+{_wallet.CarrotsPerSecond:0.##} / 초";
 
         foreach (SBuildButton entry in _buildButtons)
         {
@@ -246,6 +307,7 @@ public sealed class CConstructionHud : MonoBehaviour
 
         bool picking = _construction.HasPendingBossChoice;
         _bossChoicePanel.SetActive(picking);
+        _selectedCandidate = -1;
 
         if (!picking)
         {
@@ -254,28 +316,81 @@ public sealed class CConstructionHud : MonoBehaviour
 
         for (int i = 0; i < _bossChoiceLabels.Length; i++)
         {
-            Text label = _bossChoiceLabels[i];
+            TMP_Text label = _bossChoiceLabels[i];
             bool available = i < _construction.BossChoices.Count;
             label.transform.parent.gameObject.SetActive(available);
 
             if (available)
             {
-                label.text = _construction.BossChoices[i].DisplayName;
+                CBossHallOption.SBossCandidate candidate = _construction.BossChoices[i];
+                label.text = candidate.DisplayName;
+                _bossSubtitles[i].text = candidate.Subtitle;
+
+                if (_bossChoicePortraits != null && i < _bossChoicePortraits.Length && _bossChoicePortraits[i] != null)
+                {
+                    RawImage portrait = _bossChoicePortraits[i];
+                    portrait.texture = candidate.Definition.Portrait;
+                    portrait.uvRect = candidate.Definition.PortraitUV;
+                    portrait.enabled = portrait.texture != null;
+                }
+
+            }
+        }
+
+        FitBossLayout();
+        SelectCandidate(0);
+    }
+
+    public void SelectCandidate(int index)
+    {
+        int count = _construction.BossChoices.Count;
+
+        if (!_construction.HasPendingBossChoice || index < 0 || index >= count)
+        {
+            return;
+        }
+
+        _selectedCandidate = index;
+
+        for (int i = 0; i < count; i++)
+        {
+            bool selected = i == index;
+            TMP_Text label = _bossChoiceLabels[i];
+            RectTransform choice = (RectTransform)label.transform.parent;
+            choice.anchoredPosition = new Vector2((i - (count - 1) * 0.5f) * 390, selected ? 10 : 0);
+            label.color = selected ? Gold : Color.white;
+            _bossSubtitles[i].color = selected ? Gold : Color.white;
+        }
+    }
+
+    public void AppointCandidate()
+    {
+        if (_selectedCandidate >= 0 && _construction.HasPendingBossChoice)
+        {
+            _construction.ChooseBoss(_selectedCandidate);
+        }
+    }
+
+    private void OnRectTransformDimensionsChange() => FitBossLayout();
+
+    private void FitBossLayout()
+    {
+        if (_bossLayout != null && transform is RectTransform root)
+        {
+            Rect area = root.rect;
+            _bossLayout.localScale = Vector3.one * Mathf.Min(1f, area.width / 1220f, area.height / 940f);
+
+            if (_rewardLayout != null)
+            {
+                _rewardLayout.localScale = _bossLayout.localScale;
             }
         }
     }
 
     private void OnDisable()
     {
+        DisableVillageHud();
         _wallet.Changed -= RefreshBalance;
         _construction.BossChoicesChanged -= RefreshBossChoices;
-    }
-
-    private void OnDestroy()
-    {
-        if (_systemFont != null)
-        {
-            Destroy(_systemFont);
-        }
     }
 }

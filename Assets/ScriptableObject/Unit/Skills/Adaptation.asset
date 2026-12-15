@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 43526a917a8b05d45a4d8f5cce7c632d, type: 3}
+  m_Name: Adaptation
+  m_EditorClassIdentifier: Assembly-CSharp::SOBossSkill
+  Kind: 8
+  Cooldown: 3
+  Radius: 6
+  Range: 10
+  AttackPercent: 0
+  HealPercent: 0
+  HealthThreshold: 35
+  CarrotCost: 10
+  FieldSeconds: 5
+  IsolationRadius: 10
+  Effect: {fileID: 11400000, guid: 382df42ea80baeb46979fa7b94f6edd9, type: 2}
+  Isolated: {fileID: 0}
+  CastEffect: {fileID: 2498979157988928524, guid: 04899039d26b86d42b6c605062212e06, type: 3}
+  EffectScale: 1.1
+  EffectHeight: 0.8
+  Particles: {fileID: 1303285423120105671, guid: ce7da0c4d179ec6498f5a6edd9b6ad60, type: 3}

@@ -4,6 +4,11 @@ using UnityEngine;
 public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
 {
     [SerializeField] private CUnitManager _prefab;
+    [SerializeField] private string _displayName;
+    [SerializeField] private Texture2D _portrait;
+    [SerializeField, ColorUsage(false), Tooltip("대장 초상화 배경색")]
+    private Color _portraitTheme = Color.white;
+    [SerializeField] private Rect _portraitUV = new Rect(0f, 0f, 1f, 1f);
     [SerializeField, Min(0.01f)] private float _moveSpeed = 5f;
     [SerializeField, Min(0f)] private float _rotationSpeed = 360f;
     [SerializeField] private EUnitNavigationRole _role;
@@ -17,7 +22,52 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     private float _chaseRange;
     [SerializeField] private SUnitWeaponSettings _weapon = SUnitWeaponSettings.Default;
 
+    [System.Serializable]
+    public sealed class CLeaderDefense
+    {
+        [Min(0f)] public float GuardRadius = 5f;
+        [Range(0, 100)] public int GuardHealthPercent = 50;
+        [Range(0, 100)] public int GuardSharePercent = 40;
+        [Range(0, 100)] public int CriticalHealthPercent = 25;
+        [Range(0, 100)] public int CriticalSharePercent = 80;
+        [Min(0f)] public float CombatRegenPercentPerSecond = 0.5f;
+        [Min(0f)] public float RestRegenPercentPerSecond = 2f;
+        [Min(0f)] public float RestDelaySeconds = 5f;
+    }
+
+    [Tooltip("대장 전용 호위와 재생 설정. 비율은 백분율, 거리는 m, 시간은 초 단위입니다.")]
+    public CLeaderDefense LeaderDefense = new();
+    [Header("상시 효과 · 자신 / 소속 부대 / 주변 오라")]
+    public SOUnitEffect[] PassiveEffects = System.Array.Empty<SOUnitEffect>();
+    public SOBossSkill BossSkill;
+
+    [System.Serializable]
+    public sealed class CHallBonus
+    {
+        [Min(0)] public float Radius = 8;
+        [Min(0)] public float HealthPercent, AttackPercent, ArmorPercent, MovePercent, FlatArmor;
+        public SOUnitDefinition Shotgun;
+        [Min(0)] public float ShotgunAttackPercent;
+        [Range(0, 100)] public int CostDiscount;
+        internal bool AffectsHouse => Radius > 0 && (HealthPercent > 0 || AttackPercent > 0 ||
+            ArmorPercent > 0 || MovePercent > 0 || FlatArmor > 0 || Shotgun != null);
+    }
+
+    [Header("보스 홀 주변 주택과 건물")]
+    public CHallBonus HallBonus = new();
+
+    [Header("대장 선택창 · 툴팁")]
+    [Tooltip("비워 두면 실제 능력치를 표시합니다."), TextArea(2, 5)]
+    public string StatDescription;
+    [TextArea(2, 6)] public string PassiveDescription;
+    public string AutoSkillName;
+    [TextArea(2, 6)] public string AutoSkillDescription;
+
     public CUnitManager Prefab => _prefab;
+    public string DisplayName => string.IsNullOrWhiteSpace(_displayName) ? name : _displayName;
+    public Texture2D Portrait => _portrait;
+    public Color PortraitTheme => _portraitTheme;
+    public Rect PortraitUV => _portraitUV;
     public float MoveSpeed => _moveSpeed;
     public float RotationSpeed => _rotationSpeed;
     public EUnitNavigationRole Role => _role;

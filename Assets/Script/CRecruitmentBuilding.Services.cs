@@ -1,0 +1,251 @@
+using UnityEngine;
+
+internal struct SProductionBonus
+{
+    internal float Health, Regen, Attack, Penetration;
+    internal float ArmorPercent, FlatArmor, MovePercent;
+    internal int Magazine;
+
+    internal bool Matches(SProductionBonus other) => Health == other.Health && Regen == other.Regen &&
+        Attack == other.Attack && Penetration == other.Penetration && Magazine == other.Magazine &&
+        ArmorPercent == other.ArmorPercent && FlatArmor == other.FlatArmor && MovePercent == other.MovePercent;
+}
+
+public sealed partial class CRecruitmentBuilding
+{
+    private CVillageConstruction _village;
+    private SProductionBonus _bonus;
+    private CRecruitmentBuilding _supply;
+    private SOUnitDefinition _shotgun;
+    private float _shotgunAttack;
+    private bool _manualChoice;
+    internal SOUnitDefinition.CHallBonus Hall => BossDefinition?.HallBonus;
+    internal float BonusRadius => Service != null ? Radius :
+        Hall != null && (Hall.AffectsHouse || Hall.CostDiscount > 0) ? Hall.Radius : 0;
+
+    private SOUnitDefinition NextRecruit()
+    {
+        if (!IsHouse)
+        {
+            return _definition;
+        }
+
+        bool supplied = _supply != null && _supply.isActiveAndEnabled;
+
+        if (_shotgun != null && (!supplied || !_supply._manualChoice))
+        {
+            return _shotgun;
+        }
+
+        return supplied ? _supply.Armory.Recruit(_supply.WeaponChoice) ?? _definition : _definition;
+    }
+
+    private SProductionBonus ProductionFor(SOUnitDefinition definition)
+    {
+        SProductionBonus total = _bonus;
+
+        if (_shotgun != null && definition == _shotgun)
+        {
+            total.Attack += _shotgunAttack;
+        }
+
+        return total;
+    }
+
+    private void ApplyProduction(CUnitManager unit)
+    {
+        SProductionBonus total = ProductionFor(unit.Definition);
+
+        if (HallSettings != null)
+        {
+            float percent = HallSettings.StatPercent * _hallLevels[0];
+            total.Health += percent;
+            total.Attack += percent;
+            total.ArmorPercent += percent;
+            total.MovePercent += percent;
+            unit.Stats.SetResearch(PassivePower, SkillPower);
+        }
+
+        unit.Stats.SetProduction(total);
+    }
+
+    internal SProductionBonus NextRecruitInfo(out string weapon)
+    {
+        SOUnitDefinition recruit = NextRecruit();
+        CArmoryOption armory = _supply != null ? _supply.Armory : null;
+        weapon = recruit != null && (recruit == _shotgun || recruit == armory?.Shotgun) ? "산탄총" :
+            recruit != null && recruit == armory?.Automatic ? "자동소총" : "소총";
+        return ProductionFor(recruit);
+    }
+
+    private int[] _research;
+    internal CServiceOption Service { get; private set; }
+    internal CArmoryOption Armory => Service as CArmoryOption;
+    internal float Radius => CServiceOption.At(Service.Radius, Level);
+    internal int WeaponChoice { get; private set; }
+    internal int ResearchCap => Level * Armory.ResearchLevelsPerLevel;
+    internal int ResearchLevel(int index) => _research[index];
+
+    internal void ConfigureService(CServiceOption service)
+    {
+        Service = service;
+        _teamId = service.TeamId;
+
+        if (Armory != null)
+        {
+            _research = new int[3];
+        }
+    }
+
+    internal void ChooseWeapon(int index)
+    {
+        if (Armory != null && index >= 0 && index < 3 && Armory.Recruit(index) != null)
+        {
+            WeaponChoice = index;
+            _manualChoice = true;
+            _village.RefreshServices();
+        }
+    }
+
+    internal int Discount
+    {
+        get
+        {
+            CArmoryOption settings = Armory ?? _village.ResearchSettings;
+            int discount = 0;
+
+            if (settings?.DiscountLeader != null && CPathableGridHandler.HasInstance &&
+                CPathableGridHandler.Instance.Navigation != null)
+            {
+                foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
+                {
+                    if (unit.IsAlive && unit.TeamId == _teamId && unit.Definition == settings.DiscountLeader &&
+                        CNavigationScheduler.PlanarDistanceSquared(transform.position, unit.transform.position)
+                            <= settings.DiscountRadius * settings.DiscountRadius)
+                    {
+                        discount = Mathf.Max(discount, Mathf.RoundToInt(settings.DiscountPercent * unit.Stats.PassivePower));
+                    }
+                }
+            }
+
+            return Mathf.Min(100, discount);
+        }
+    }
+
+    internal int ResearchCost(int index, int discount) => Mathf.CeilToInt(
+        (Armory.BaseCost + _research[index] * Armory.CostIncrement) * (100 - discount) / 100f);
+
+    internal void Research(int index)
+    {
+        if (!isActiveAndEnabled || Armory == null || index < 0 || index >= 3 ||
+            _research[index] >= ResearchCap || !_wallet.TrySpend(ResearchCost(index, Discount)))
+        {
+            return;
+        }
+
+        _research[index]++;
+        _village.RefreshServices();
+    }
+
+    internal void RefreshProduction(System.Collections.Generic.IReadOnlyList<CRecruitmentBuilding> buildings)
+    {
+        SProductionBonus bonus = default;
+        SProductionBonus halls = default;
+        SOUnitDefinition shotgun = null;
+        float shotgunAttack = 0;
+        _supply = null;
+        float closest = float.PositiveInfinity;
+
+        for (int i = 0; i < buildings.Count; i++)
+        {
+            CRecruitmentBuilding source = buildings[i];
+
+            if (source == null || !source.isActiveAndEnabled || source._teamId != _teamId || source.BonusRadius <= 0)
+            {
+                continue;
+            }
+
+            float d = CNavigationScheduler.PlanarDistanceSquared(transform.position, source.transform.position);
+
+            if (d > source.BonusRadius * source.BonusRadius)
+            {
+                continue;
+            }
+
+            if (IsHouse && source.Hall is SOUnitDefinition.CHallBonus hall)
+            {
+                halls.Health = Mathf.Max(halls.Health, hall.HealthPercent);
+                halls.Attack = Mathf.Max(halls.Attack, hall.AttackPercent);
+                halls.ArmorPercent = Mathf.Max(halls.ArmorPercent, hall.ArmorPercent);
+                halls.FlatArmor = Mathf.Max(halls.FlatArmor, hall.FlatArmor);
+                halls.MovePercent = Mathf.Max(halls.MovePercent, hall.MovePercent);
+
+                if (hall.Shotgun != null && hall.ShotgunAttackPercent >= shotgunAttack)
+                {
+                    shotgun = hall.Shotgun;
+                    shotgunAttack = hall.ShotgunAttackPercent;
+                }
+
+                continue;
+            }
+
+            switch (source.Service)
+            {
+                case CClinicOption clinic:
+                    bonus.Regen = Mathf.Max(bonus.Regen, CServiceOption.At(clinic.RegenPercent, source.Level));
+                    break;
+                case CGreenhouseOption farm:
+                    bonus.Health = Mathf.Max(bonus.Health, CServiceOption.At(farm.HealthPercent, source.Level));
+                    break;
+                case CArmoryOption armory:
+                    bonus.Attack = Mathf.Max(bonus.Attack, armory.AttackPercent + source._research[0] * armory.AttackPerResearch);
+                    bonus.Magazine = Mathf.Max(bonus.Magazine, source._research[1] * armory.MagazinePerResearch);
+                    bonus.Penetration = Mathf.Max(bonus.Penetration, source._research[2] * armory.PenetrationPerResearch);
+
+                    if (d < closest)
+                    {
+                        closest = d;
+                        _supply = source;
+                    }
+
+                    break;
+            }
+        }
+
+        bonus.Health += halls.Health;
+        bonus.Attack += halls.Attack;
+        bonus.ArmorPercent = halls.ArmorPercent;
+        bonus.FlatArmor = halls.FlatArmor;
+        bonus.MovePercent = halls.MovePercent;
+
+        if (_bonus.Matches(bonus) && _shotgun == shotgun && _shotgunAttack == shotgunAttack)
+        {
+            return;
+        }
+
+        _bonus = bonus;
+        _shotgun = shotgun;
+        _shotgunAttack = shotgunAttack;
+
+        foreach (CRecruit slot in _recruits)
+        {
+            if (slot.Alive)
+            {
+                ApplyProduction(slot.Unit);
+            }
+        }
+    }
+
+    internal string ServiceDescription(int level)
+    {
+        string range = $"반경 {CServiceOption.At(Service.Radius, level):0.#}m";
+
+        return Service switch
+        {
+            CGreenhouseOption farm => $"{range}  ·  당근 +{CServiceOption.At(farm.IncomePerSecond, level) * _wallet.Shrine.GreenhouseMultiplier:0.##}/초\n충원 유닛 최대 체력 +{CServiceOption.At(farm.HealthPercent, level):0.#}%",
+            CClinicOption clinic => $"{range}  ·  치유 {CServiceOption.At(clinic.HealPerSecond, level):0.#}/초\n충원 유닛 재생 +{CServiceOption.At(clinic.RegenPercent, level):0.##}%/초",
+            CArmoryOption armory => $"{range}  ·  연구 상한 Lv. {level * armory.ResearchLevelsPerLevel}\n충원 유닛 공격력 +{armory.AttackPercent + _research[0] * armory.AttackPerResearch:0.#}%",
+            _ => ""
+        };
+    }
+}

@@ -16,6 +16,7 @@ public class CUnitCombatController : MonoBehaviour
     private float _nextScan;
     private float _aimReadyAt;
     private float _reloadEndsAt;
+    private float _reloadDuration;
     private float _readyToAttackAt;
     private float _nextRepath;
     private float _searchPendingUntil;
@@ -43,6 +44,13 @@ public class CUnitCombatController : MonoBehaviour
         enabled = weapon.Type != EUnitWeaponType.None && weapon.MaximumRange > 0f;
     }
 
+    internal void RefreshStats(SUnitWeaponSettings settings)
+    {
+        int extra = settings.MagazineSize - _weapon.MagazineSize;
+        RoundsRemaining = Mathf.Min(settings.MagazineSize, RoundsRemaining + Mathf.Max(0, extra));
+        _weapon = settings;
+    }
+
     private void OnDisable() => ResetCombat();
 
     private void ResetCombat()
@@ -62,7 +70,7 @@ public class CUnitCombatController : MonoBehaviour
     private void Update()
     {
 
-        if (_unit == null || !_unit.isActiveAndEnabled || !_unit.IsRegistered)
+        if (_unit == null || !_unit.isActiveAndEnabled || !_unit.IsRegistered || _unit.Stats.Get(EStatType.Stun) > 0)
         {
             return;
         }
@@ -208,11 +216,11 @@ public class CUnitCombatController : MonoBehaviour
         }
 
         float distance = Mathf.Sqrt(CNavigationScheduler.PlanarDistanceSquared(transform.position, target.transform.position));
-        float damage = target.Health.CalculateDamage(_weapon, distance);
+        SUnitHit hit = new SUnitHit(_weapon, distance, _unit.TeamId, _unit.Stats.Get(EStatType.StatusDamage));
 
-        if (_shotEffects == null || !_shotEffects.QueueShot(target, damage))
+        if (_shotEffects == null || !_shotEffects.QueueShot(target, hit))
         {
-            target.Health.ApplyDamage(damage);
+            hit.Apply(target);
         }
 
     }
@@ -222,7 +230,7 @@ public class CUnitCombatController : MonoBehaviour
 
         if (now < _reloadEndsAt)
         {
-            _unit.Animation?.SetReloadProgress(1f - (_reloadEndsAt - now) / _weapon.ReloadTime);
+            _unit.Animation?.SetReloadProgress(1f - (_reloadEndsAt - now) / _reloadDuration);
             return;
         }
 
@@ -362,7 +370,7 @@ public class CUnitCombatController : MonoBehaviour
 
     private bool IsTargetValid(CUnitManager target, int spawnVersion, float range)
     {
-        return target != null && target.IsAlive && target.isActiveAndEnabled && target.IsRegistered &&
+        return target != null && target.IsAlive && !target.Retreating && target.isActiveAndEnabled && target.IsRegistered &&
             target.SpawnVersion == spawnVersion && target.TeamId != _unit.TeamId &&
             CNavigationScheduler.PlanarDistanceSquared(transform.position, target.transform.position) <= range * range;
     }
@@ -391,7 +399,8 @@ public class CUnitCombatController : MonoBehaviour
                 Fire(now);
                 return;
             case EUnitCombatState.Reload:
-                _reloadEndsAt = now + _weapon.ReloadTime;
+                _reloadDuration = _weapon.ReloadTime;
+                _reloadEndsAt = now + _reloadDuration;
                 _unit.Animation?.SetReloadProgress(0f);
                 break;
             case EUnitCombatState.Pursue:

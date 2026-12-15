@@ -4,12 +4,17 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public class CUnitHealth : MonoBehaviour
 {
+    internal static event System.Action<CUnitManager> EnemyDefeated;
     [SerializeField, Min(0f)] private float _corpseDuration = 3f;
     [SerializeField, Min(0.01f)] private float _sinkDuration = 0.8f;
     [SerializeField, Min(0.01f)] private float _sinkDepth = 2.5f;
 
     private CUnitManager _unit;
     private Coroutine _corpseRoutine;
+    private Coroutine _regeneration;
+    private float _lastHitTime;
+    private float _restRegen;
+    private SOUnitDefinition.CLeaderDefense _defense;
     private CUnitCorpseRegistry _registry;
     private Vector2Int _corpseCell;
 
@@ -20,10 +25,35 @@ public class CUnitHealth : MonoBehaviour
 
     internal void Initialize(CUnitManager unit, SOUnitDefinition definition)
     {
+        StopRegeneration();
+        _defense = definition != null && definition.Role == EUnitNavigationRole.Leader ? definition.LeaderDefense : null;
         _unit = unit;
         MaximumHealth = definition != null ? definition.MaximumHealth : 100f;
         CurrentHealth = MaximumHealth;
         Armor = definition != null ? definition.Armor : 0f;
+        _lastHitTime = float.NegativeInfinity;
+        _restRegen = _defense?.RestRegenPercentPerSecond ?? 0;
+    }
+
+    internal void RefreshStats(uint changed)
+    {
+        if ((changed & (1u << (int)EStatType.MaximumHealth)) != 0)
+        {
+            float maximum = _unit.Stats.Get(EStatType.MaximumHealth);
+            CurrentHealth = CurrentHealth / MaximumHealth * maximum;
+            MaximumHealth = maximum;
+        }
+
+        if ((changed & (1u << (int)EStatType.Armor)) != 0)
+        {
+            Armor = _unit.Stats.Get(EStatType.Armor);
+        }
+
+        if ((changed & (1u << (int)EStatType.HealthRegen)) != 0)
+        {
+            _restRegen = _unit.Stats.Calculate(EStatType.HealthRegen, _defense?.RestRegenPercentPerSecond ?? 0);
+            TryRegenerate();
+        }
     }
 
     internal float CalculateDamage(SUnitWeaponSettings weapon, float distance)
@@ -36,19 +66,48 @@ public class CUnitHealth : MonoBehaviour
         return damage * Mathf.Max(0f, multiplier);
     }
 
-    public void ApplyDamage(float damage)
+    public void ApplyDamage(float damage) => ReceiveDamage(damage, false);
+
+    internal void Heal(float amount)
+    {
+        if (IsAlive && amount > 0)
+        {
+            CurrentHealth = Mathf.Min(MaximumHealth, CurrentHealth + amount);
+        }
+    }
+
+    private void ReceiveDamage(float damage, bool transferred)
     {
 
-        if (!IsAlive || _unit == null || !_unit.isActiveAndEnabled || !(damage > 0f))
+        if (!IsAlive || _unit == null || _unit.Retreating || !_unit.isActiveAndEnabled || !(damage > 0f))
         {
             return;
         }
 
+        if (!transferred && _unit.Definition != null)
+        {
+            damage *= 1 - _unit.Stats.Get(EStatType.DamageReduction) * 0.01f;
+
+            if (_defense != null && _unit.Role == EUnitNavigationRole.Leader)
+            {
+                damage = ShareDamage(damage);
+            }
+        }
+
+        _lastHitTime = Time.time;
         CurrentHealth = Mathf.Max(0f, CurrentHealth - damage);
 
         if (IsAlive)
         {
+            TryRegenerate();
             return;
+        }
+
+        StopRegeneration();
+
+        if (_unit.Role == EUnitNavigationRole.Enemy)
+        {
+            EnemyDefeated?.Invoke(_unit);
         }
 
         _unit.DisableForDeath();
@@ -60,6 +119,63 @@ public class CUnitHealth : MonoBehaviour
             CPathableGridHandler.Instance.TrackCorpse(this);
         }
 
+    }
+
+    private float ShareDamage(float damage)
+    {
+        // The incoming damage already includes the leader's armor. Use the pre-hit health tier.
+        float health = CurrentHealth * 100f / MaximumHealth;
+        int share = health <= _defense.CriticalHealthPercent ? _defense.CriticalSharePercent :
+            health <= _defense.GuardHealthPercent ? _defense.GuardSharePercent : 0;
+
+        if (share <= 0)
+        {
+            return damage;
+        }
+
+        CUnitHealth guard = _unit.NearestGuard(_unit.Stats.Get(EStatType.GuardRadius));
+
+        if (guard == null)
+        {
+            return damage;
+        }
+
+        float percent = _unit.Stats.Calculate(EStatType.DamageTransfer, share);
+        float absorbed = Mathf.Min(guard.CurrentHealth, damage * percent / 100f);
+        guard.ReceiveDamage(absorbed, true);
+        return damage - absorbed;
+    }
+
+    private void TryRegenerate()
+    {
+        if (_regeneration == null && IsAlive && _unit.isActiveAndEnabled && CurrentHealth < MaximumHealth &&
+            (_restRegen > 0 || _unit.Stats.Get(EStatType.HealthRegen) > 0))
+        {
+            _regeneration = StartCoroutine(Regenerate());
+        }
+    }
+
+    private IEnumerator Regenerate()
+    {
+        while (IsAlive && CurrentHealth < MaximumHealth && _unit.isActiveAndEnabled &&
+            (_restRegen > 0 || _unit.Stats.Get(EStatType.HealthRegen) > 0))
+        {
+            yield return null;
+            float rate = _defense != null && Time.time - _lastHitTime >= _defense.RestDelaySeconds
+                ? _restRegen : _unit.Stats.Get(EStatType.HealthRegen);
+            CurrentHealth = Mathf.Min(MaximumHealth, CurrentHealth + MaximumHealth * rate * 0.01f * Time.deltaTime);
+        }
+
+        _regeneration = null;
+    }
+
+    private void StopRegeneration()
+    {
+        if (_regeneration != null)
+        {
+            StopCoroutine(_regeneration);
+            _regeneration = null;
+        }
     }
 
     internal void TrackCorpse(CUnitCorpseRegistry registry, Vector2Int cell)
@@ -124,6 +240,7 @@ public class CUnitHealth : MonoBehaviour
 
     private void OnDisable()
     {
+        StopRegeneration();
         UntrackCorpse();
 
         if (_corpseRoutine != null)

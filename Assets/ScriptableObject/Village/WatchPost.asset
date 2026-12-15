@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c320dd57a2968ae40b12728acf39e5d2, type: 3}
+  m_Name: WatchPost
+  m_EditorClassIdentifier: Assembly-CSharp::SOBuildingProgression
+  Facility: 2
+  Level1: {fileID: 2934153362011984376, guid: caf6e8f6adae8634dab77e604ff8e7f3, type: 3}
+  StartingResidents: 1
+  Level2:
+    Model: {fileID: 4449475511450263800, guid: ab8450bc07e0785449a9cd62f30a96fb, type: 3}
+    Cost: 50
+    DelayMultiplier: 0.85
+    ExtraSupport: 0
+    RefillDiscount: 0
+    ExtraGuards: 4
+    ExtraDefenseRadius: 0
+    ExtraDetectionRadius: 0
+  Level3:
+    Model: {fileID: 8588194109718006732, guid: ba991d21a37f3b34b851cebf555ac558, type: 3}
+    Cost: 100
+    DelayMultiplier: 0.85
+    ExtraSupport: 0
+    RefillDiscount: 0
+    ExtraGuards: 4
+    ExtraDefenseRadius: 0
+    ExtraDetectionRadius: 0
+  Level4:
+    Model: {fileID: 1825461777063076012, guid: 56872f7f283535e43a51f086ffa00637, type: 3}
+    Cost: 150
+    DelayMultiplier: 0.85
+    ExtraSupport: 0
+    RefillDiscount: 0
+    ExtraGuards: 4
+    ExtraDefenseRadius: 0
+    ExtraDetectionRadius: 0
+  Level5:
+    Model: {fileID: 2216237968744200130, guid: 8bd6829426d37124fbc0d612c560a51a, type: 3}
+    Cost: 200
+    DelayMultiplier: 0.85
+    ExtraSupport: 0
+    RefillDiscount: 0
+    ExtraGuards: 4
+    ExtraDefenseRadius: 0
+    ExtraDetectionRadius: 0

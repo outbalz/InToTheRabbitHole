@@ -145,6 +145,7 @@ internal sealed class CNavigationScheduler : IDisposable
     public Vector3 Position(int cell) => _grid.GetWorldPosition(cell % _map.Width, cell / _map.Width);
     public float SurfaceHeight(Vector3 position) => _grid.GetSurfaceHeight(position);
     public float CellSize => _grid.CellSize;
+    internal Dictionary<CUnitManager, int>.KeyCollection RegisteredUnits => _combatSearch.RegisteredUnits;
 
     internal bool IsClearForBuilding(int cell) =>
         _map.Regions[cell] >= 0 && _stops[cell] == null && _transitCounts[cell] == 0;

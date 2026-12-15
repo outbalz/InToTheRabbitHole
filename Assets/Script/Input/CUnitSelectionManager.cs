@@ -32,6 +32,19 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
     public void ClearBuildingSelection() => SelectedBuilding = null;
 
+    public void SelectLeader(CUnitManager unit)
+    {
+        if (unit == null || !unit.CanBeSelected)
+        {
+            return;
+        }
+
+        ClearSelection();
+        ClearBuildingSelection();
+        AddSelection(unit);
+        SelectionChanged?.Invoke();
+    }
+
     private void Start()
     {
 

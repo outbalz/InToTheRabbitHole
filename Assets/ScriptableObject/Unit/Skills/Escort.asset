@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 43526a917a8b05d45a4d8f5cce7c632d, type: 3}
+  m_Name: Escort
+  m_EditorClassIdentifier: Assembly-CSharp::SOBossSkill
+  Kind: 7
+  Cooldown: 12
+  Radius: 1
+  Range: 7
+  AttackPercent: 0
+  HealPercent: 0
+  HealthThreshold: 35
+  CarrotCost: 10
+  FieldSeconds: 5
+  IsolationRadius: 10
+  Effect: {fileID: 11400000, guid: 3245ee0099bf78244adee48ad07c4d9a, type: 2}
+  Isolated: {fileID: 0}
+  CastEffect: {fileID: 8045490501251619499, guid: 44c9539ff7ab0f842a1c858f2e8f9f3a, type: 3}
+  EffectScale: 1.04
+  EffectHeight: 1.15
+  Particles: {fileID: 3379774521421602390, guid: d26c0fa6b40fd2e44adaf49ef71f8eed, type: 3}

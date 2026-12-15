@@ -9,14 +9,30 @@ public sealed class CCarrotWallet : MonoBehaviour
     private double _fraction;
 
     public int Balance { get; private set; }
-    public float CarrotsPerSecond => _carrotsPerSecond;
+    [SerializeField, Min(0)] private float _greenhouseIncome;
+    public CCarrotShrine Shrine { get; private set; }
+    public float CarrotsPerSecond => _carrotsPerSecond + (Shrine != null ?
+        Shrine.IncomeBonus + _greenhouseIncome * Shrine.GreenhouseMultiplier : _greenhouseIncome);
     public event Action Changed;
 
-    private void Awake() => Balance = _startingCarrots;
+    internal void SetGreenhouseIncome(float income)
+    {
+        if (!Mathf.Approximately(_greenhouseIncome, income))
+        {
+            _greenhouseIncome = income;
+            Changed?.Invoke();
+        }
+    }
+
+    private void Awake()
+    {
+        Shrine = GetComponent<CCarrotShrine>();
+        Balance = _startingCarrots;
+    }
 
     private void Update()
     {
-        _fraction += (double)Time.deltaTime * _carrotsPerSecond;
+        _fraction += (double)Time.deltaTime * CarrotsPerSecond;
         int gained = (int)_fraction;
         _fraction -= gained;
 
@@ -25,6 +41,12 @@ public sealed class CCarrotWallet : MonoBehaviour
             Balance += gained;
             Changed?.Invoke();
         }
+    }
+
+    internal void Grant(int amount)
+    {
+        Balance += Mathf.Max(0, amount);
+        Changed?.Invoke();
     }
 
     internal bool TrySpend(int amount)

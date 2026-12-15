@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 43526a917a8b05d45a4d8f5cce7c632d, type: 3}
+  m_Name: Burst
+  m_EditorClassIdentifier: Assembly-CSharp::SOBossSkill
+  Kind: 3
+  Cooldown: 10
+  Radius: 3
+  Range: 7
+  AttackPercent: 110
+  HealPercent: 0
+  HealthThreshold: 35
+  CarrotCost: 10
+  FieldSeconds: 5
+  IsolationRadius: 10
+  Effect: {fileID: 0}
+  Isolated: {fileID: 0}
+  CastEffect: {fileID: 7755490766519495520, guid: 12ae8a230802b8044a0e6d637c016e4e, type: 3}
+  EffectScale: 0.9
+  EffectHeight: 0.95
+  Particles: {fileID: 8892583273017258030, guid: 8bad6fda4b5c1904f91d204eb77a8e2f, type: 3}

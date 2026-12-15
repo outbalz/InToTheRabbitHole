@@ -235,7 +235,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
     internal void RequestMove(Vector3 destination)
     {
 
-        if (!isActiveAndEnabled || _unit.Role != EUnitNavigationRole.Leader || !BindGrid())
+        if (!isActiveAndEnabled || (_unit.Role != EUnitNavigationRole.Leader && !_unit.Retreating) || !BindGrid())
         {
             return;
         }
@@ -441,7 +441,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         {
             AdvancePath();
 
-            if (_unit.Role == EUnitNavigationRole.Enemy && IsSettled && _unit.Combat?.CanAdvanceObjective != false)
+            if (_unit.Role == EUnitNavigationRole.Enemy && !_unit.Retreating && IsSettled && _unit.Combat?.CanAdvanceObjective != false)
             {
                 AdvanceObjective();
             }

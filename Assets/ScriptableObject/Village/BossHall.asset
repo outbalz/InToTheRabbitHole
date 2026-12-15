@@ -1,0 +1,52 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c320dd57a2968ae40b12728acf39e5d2, type: 3}
+  m_Name: BossHall
+  m_EditorClassIdentifier: Assembly-CSharp::SOBuildingProgression
+  Facility: 0
+  Level1: {fileID: 5842939078699543373, guid: ffeaf59a9bbbb6b4381831f1b3261f7a, type: 3}
+  Level2:
+    Model: {fileID: 7650315925845614442, guid: cd33dbffbddd06245ab0de10919cbd5a, type: 3}
+    Cost: 50
+    DelayMultiplier: 1
+    ExtraSupport: 5
+    RefillDiscount: 0
+    ExtraGuards: 1
+    ExtraDefenseRadius: 0
+    ExtraDetectionRadius: 0
+  Level3:
+    Model: {fileID: 7964123082393468120, guid: 3b9ca6fdddca37346bfbace96eedcc50, type: 3}
+    Cost: 100
+    DelayMultiplier: 1
+    ExtraSupport: 5
+    RefillDiscount: 0
+    ExtraGuards: 1
+    ExtraDefenseRadius: 0
+    ExtraDetectionRadius: 0
+  Level4:
+    Model: {fileID: 7308238722823716640, guid: ba6eac0b908257747928d98d02f42d33, type: 3}
+    Cost: 150
+    DelayMultiplier: 0.85
+    ExtraSupport: 5
+    RefillDiscount: 0
+    ExtraGuards: 1
+    ExtraDefenseRadius: 0
+    ExtraDetectionRadius: 0
+  Level5:
+    Model: {fileID: 8236830546664427668, guid: 49b45047b9da82f4b80a088ff109782b, type: 3}
+    Cost: 200
+    DelayMultiplier: 0.85
+    ExtraSupport: 5
+    RefillDiscount: 0
+    ExtraGuards: 1
+    ExtraDefenseRadius: 0
+    ExtraDetectionRadius: 0

@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c320dd57a2968ae40b12728acf39e5d2, type: 3}
+  m_Name: RecruitHouse
+  m_EditorClassIdentifier: Assembly-CSharp::SOBuildingProgression
+  Facility: 1
+  StartingResidents: 1
+  Level1: {fileID: 9074385162288431452, guid: 1dd2e1f856f62a04fb1ddce165f87987, type: 3}
+  Level2:
+    Model: {fileID: 2902294208190169245, guid: b0fb7f3aa212c4b4099562b745755b8f, type: 3}
+    Cost: 50
+    DelayMultiplier: 0.85
+    ExtraSupport: 1
+    RefillDiscount: 0
+    ExtraGuards: 1
+    ExtraDefenseRadius: 0
+    ExtraDetectionRadius: 0
+  Level3:
+    Model: {fileID: 5905306168621248293, guid: 7cc7b93170ab24947bb8760fc82e8cb2, type: 3}
+    Cost: 100
+    DelayMultiplier: 0.85
+    ExtraSupport: 1
+    RefillDiscount: 0
+    ExtraGuards: 1
+    ExtraDefenseRadius: 0
+    ExtraDetectionRadius: 0
+  Level4:
+    Model: {fileID: 3440398570115841101, guid: 660a618e88da1fe4bbba5cfb946406d5, type: 3}
+    Cost: 150
+    DelayMultiplier: 0.85
+    ExtraSupport: 1
+    RefillDiscount: 0
+    ExtraGuards: 1
+    ExtraDefenseRadius: 0
+    ExtraDetectionRadius: 0
+  Level5:
+    Model: {fileID: 1653759371379182251, guid: 5f77f5eeff439bd46a7d39617a2fca57, type: 3}
+    Cost: 200
+    DelayMultiplier: 0.85
+    ExtraSupport: 1
+    RefillDiscount: 0
+    ExtraGuards: 1
+    ExtraDefenseRadius: 0
+    ExtraDetectionRadius: 0

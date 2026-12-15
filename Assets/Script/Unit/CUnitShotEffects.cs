@@ -11,19 +11,21 @@ public class CUnitShotEffects : MonoBehaviour
     {
         public CUnitManager Target;
         public int TargetVersion;
-        public float Damage;
+        public SUnitHit Hit;
     }
 
     [SerializeField] private Transform _muzzle;
     [SerializeField] private ParticleSystem _muzzleFlash;
     [SerializeField] private CShotProjectile _projectile;
+    [SerializeField] private ParticleSystem _pelletFan;
 
     private readonly List<SPendingShot> _pending = new List<SPendingShot>(2);
     private ParticleSystem _flash;
+    private ParticleSystem _pellets;
     private ObjectPool<CShotProjectile> _projectiles;
     private Action<CShotProjectile> _releaseProjectile;
 
-    internal bool QueueShot(CUnitManager target, float damage)
+    internal bool QueueShot(CUnitManager target, SUnitHit hit)
     {
 
         if (!isActiveAndEnabled || _muzzle == null || _projectile == null)
@@ -31,7 +33,7 @@ public class CUnitShotEffects : MonoBehaviour
             return false;
         }
 
-        _pending.Add(new SPendingShot { Target = target, TargetVersion = target.SpawnVersion, Damage = damage });
+        _pending.Add(new SPendingShot { Target = target, TargetVersion = target.SpawnVersion, Hit = hit });
         return true;
     }
 
@@ -46,7 +48,7 @@ public class CUnitShotEffects : MonoBehaviour
 
             if (target != null && target.isActiveAndEnabled && target.IsAlive && target.SpawnVersion == shot.TargetVersion)
             {
-                PlayShot(target, shot.Damage);
+                PlayShot(target, shot.Hit);
             }
 
         }
@@ -54,7 +56,7 @@ public class CUnitShotEffects : MonoBehaviour
         _pending.Clear();
     }
 
-    private void PlayShot(CUnitManager target, float damage)
+    private void PlayShot(CUnitManager target, SUnitHit hit)
     {
         CapsuleCollider body = target.GetComponent<CapsuleCollider>();
         Vector3 direction = CShotProjectile.AimPoint(target, body) - _muzzle.position;
@@ -80,7 +82,67 @@ public class CUnitShotEffects : MonoBehaviour
                 actionOnDestroy: DestroyProjectile, defaultCapacity: 2, maxSize: 8);
         }
 
-        _projectiles.Get().Launch(_muzzle.position, rotation, target, body, damage, _releaseProjectile);
+        CShotProjectile shot = _projectiles.Get();
+        shot.Launch(_muzzle.position, rotation, target, body, hit, _releaseProjectile);
+
+        if (_pelletFan != null && hit.AreaRadius > 0f)
+        {
+            EmitPellets(target.transform.position, hit.AreaRadius);
+        }
+
+    }
+
+    private void EmitPellets(Vector3 center, float radius)
+    {
+
+        if (_pellets == null)
+        {
+            _pellets = Instantiate(_pelletFan, _muzzle);
+        }
+
+        if (!_pellets.isPlaying)
+        {
+            _pellets.Play();
+        }
+
+        // Freeze the far arc at emission. Only the central shot follows the target.
+        Vector3 origin = _muzzle.position;
+        Vector3 forward = Vector3.ProjectOnPlane(center - transform.position, Vector3.up).normalized;
+
+        if (forward.sqrMagnitude < 0.001f)
+        {
+            forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+        }
+
+        CGrid<bool> grid = CPathableGridHandler.HasInstance ? CPathableGridHandler.Grid : null;
+        ParticleSystem.EmitParams particle = new ParticleSystem.EmitParams { position = origin };
+
+        for (int i = 0; i < 6; i++)
+        {
+            float angle = (i - 2.5f) * 24f;
+            Vector3 end = center + Quaternion.AngleAxis(angle, Vector3.up) * forward * radius;
+            end.y = Mathf.Max(origin.y, center.y + 0.45f);
+
+            if (grid != null)
+            {
+                // Raise the line enough to clear the ground even on rising terrain.
+                for (int step = 1; step <= 4; step++)
+                {
+                    float t = step * 0.25f;
+                    Vector3 point = Vector3.Lerp(origin, end, t);
+                    float clearance = grid.GetSurfaceHeight(point) + 0.3f;
+                    end.y += Mathf.Max(0f, clearance - point.y) / t;
+                }
+
+            }
+
+            Vector3 path = end - origin;
+            float lifetime = Mathf.Max(0.12f, path.magnitude / 32f);
+            particle.startLifetime = lifetime;
+            particle.velocity = path / lifetime;
+            _pellets.Emit(particle, 1);
+        }
+
     }
 
     private static void DestroyProjectile(CShotProjectile shot)
@@ -118,6 +180,12 @@ public class CUnitShotEffects : MonoBehaviour
     private void OnDisable()
     {
         _pending.Clear();
+
+        if (_pellets != null)
+        {
+            _pellets.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+
 
         if (_flash != null)
         {

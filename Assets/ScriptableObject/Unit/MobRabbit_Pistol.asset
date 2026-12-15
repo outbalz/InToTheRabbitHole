@@ -1,0 +1,62 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 91d30abf8cbd44dbba77a65bd101f4a0, type: 3}
+  m_Name: MobRabbit_Pistol
+  m_EditorClassIdentifier: Assembly-CSharp::SOUnitDefinition
+  _prefab: {fileID: 2451206158991218944, guid: 00eb48bd9e9e0c6469de4b1bb9f7f8a0, type: 3}
+  _displayName: 
+  _portrait: {fileID: 0}
+  _moveSpeed: 5
+  _rotationSpeed: 360
+  _role: 1
+  _pushPriority: 0
+  _teamId: 0
+  _maximumHealth: 80
+  _armor: 4
+  _formationPairsPerRow: 3
+  _formationSideSpacing: 2
+  _chaseRange: 0
+  _weapon:
+    _type: 1
+    _attackPower: 14
+    _areaRadius: 0
+    _maximumRange: 8
+    _damageByDistance:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0
+        value: 1
+        inSlope: 0
+        outSlope: -0.39999998
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 1
+        value: 0.6
+        inSlope: -0.39999998
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+    _magazineSize: 12
+    _aimDelay: 0.3
+    _cooldown: 0.65
+    _automaticFire: 0
+    _reloadTime: 1.3
+    _armorPenetration: 3

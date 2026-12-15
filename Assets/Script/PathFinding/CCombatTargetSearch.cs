@@ -265,7 +265,7 @@ internal sealed class CCombatTargetSearch : IDisposable
         {
             CUnitManager unit = pair.Key;
 
-            if (unit == null || !unit.isActiveAndEnabled)
+            if (unit == null || !unit.isActiveAndEnabled || unit.Retreating)
             {
                 continue;
             }

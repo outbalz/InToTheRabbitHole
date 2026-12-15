@@ -1,0 +1,179 @@
+using System.Text;
+using UnityEngine;
+
+public sealed partial class CConstructionHud
+{
+    private string AbilityDetails(SOUnitDefinition unit, CUnitStats live, CRecruitmentBuilding hall)
+    {
+        SOBossSkill skill = unit.BossSkill;
+        bool researched = hall != null && hall.HallSettings != null;
+        float passive = live?.PassivePower ?? (researched ? hall.PassivePower : 1);
+        float power = live?.SkillPower ?? (researched ? hall.SkillPower : 1);
+        string Level(int index) => researched ? $"  Lv. {hall.HallLevel(index)}" : "";
+        StringBuilder text = new(320);
+        text.Append($"<color=#FFE5AC>패시브{Level(1)}</color>\n{unit.PassiveDescription}");
+
+        foreach (SOUnitEffect aura in unit.PassiveEffects)
+        {
+            if (aura == null)
+            {
+                continue;
+            }
+
+            bool squad = aura.Target == EEffectTarget.Squad;
+            string scope = squad ? "부대" : $"반경 {aura.Radius:0.##}m";
+            text.Append($"\n{scope}  {ModifierText(aura, squad ? 1 : passive)}");
+        }
+
+        if (skill != null && skill.Kind == EBossSkill.Survival)
+        {
+            text.Append($"\n고립 반경 {skill.IsolationRadius:0.##}m  {ModifierText(skill.Isolated, passive)}");
+        }
+
+        if (skill != null && skill.Kind == EBossSkill.Escort && _construction.ResearchSettings is CArmoryOption settings)
+        {
+            int discount = Mathf.Min(100, Mathf.RoundToInt(settings.DiscountPercent * passive));
+            text.Append($"\n반경 {settings.DiscountRadius:0.##}m  연구 비용 −{discount}%");
+        }
+
+        text.Append($"\n\n<color=#FFE5AC>자동 시전  ·  {unit.AutoSkillName}{Level(2)}</color>\n{unit.AutoSkillDescription}");
+
+        if (skill == null)
+        {
+            return text.ToString();
+        }
+
+        float radius = live?.Calculate(EStatType.AreaRadius, skill.Radius) ?? skill.Radius;
+        float cooldown = live?.CooldownFor(skill) ?? Mathf.Max(0.25f, skill.Cooldown);
+        text.Append($"\n재사용 {cooldown:0.##}초");
+
+        if (live != null && live.CooldownLeft > 0)
+        {
+            text.Append($" (남은 {Mathf.CeilToInt(live.CooldownLeft)}초)");
+        }
+
+        if (skill.Kind != EBossSkill.Survival && skill.Kind != EBossSkill.Escort)
+        {
+            if (skill.Kind != EBossSkill.Treatment)
+            {
+                text.Append($"  ·  사거리 {skill.Range:0.##}m");
+            }
+
+            text.Append($"  ·  반경 {radius:0.##}m");
+        }
+
+        if (skill.Kind == EBossSkill.Escort)
+        {
+            text.Append($"  ·  당근 {skill.CarrotCost}개");
+        }
+        else if (skill.Kind == EBossSkill.Survival)
+        {
+            text.Append($"  ·  체력 {skill.HealthThreshold:0.#}% 이하");
+        }
+        else if (skill.Kind == EBossSkill.Spores)
+        {
+            text.Append($"  ·  지대 {skill.FieldSeconds:0.##}초");
+        }
+        else if (skill.Kind == EBossSkill.Adaptation)
+        {
+            text.Append($"  ·  교전 {skill.Cooldown:0.##}초 후");
+        }
+
+        if (skill.AttackPercent > 0)
+        {
+            float percent = skill.AttackPercent * power;
+            float attack = live?.Get(EStatType.AttackPower) ?? unit.Weapon.AttackPower;
+            text.Append($"\n공격력의 {percent:0.##}% (방어 전 {attack * percent / 100:0.##})");
+
+            if (skill.Kind != EBossSkill.Grenade)
+            {
+                text.Append(" × 3회");
+            }
+        }
+
+        if (skill.HealPercent > 0)
+        {
+            text.Append($"\n최대 체력의 {skill.HealPercent * power:0.##}% 회복");
+        }
+
+        SOUnitEffect effect = skill.Effect;
+
+        if (effect != null)
+        {
+            text.Append("\n").Append(ModifierText(effect, power));
+
+            if (effect.Duration > 0)
+            {
+                text.Append($"  ·  {effect.Duration:0.##}초");
+            }
+
+            if (effect.Stacking == EStackPolicy.Stack)
+            {
+                text.Append($"  ·  최대 {effect.MaxStacks}중첩");
+            }
+        }
+
+        return text.ToString();
+    }
+
+    private static string ModifierText(SOUnitEffect effect, float power)
+    {
+        if (effect == null)
+        {
+            return "";
+        }
+
+        StringBuilder text = new();
+
+        foreach (SStatModifier mod in effect.Modifiers)
+        {
+            string label = mod.Stat switch
+            {
+                EStatType.MaximumHealth => "최대 체력",
+                EStatType.AttackPower => "공격력",
+                EStatType.Armor => "방어력",
+                EStatType.MoveSpeed => "이동 속도",
+                EStatType.ArmorPenetration => "관통력",
+                EStatType.StatusDamage => "상태이상 대상 피해",
+                EStatType.DamageReduction => "피해 감소",
+                EStatType.AreaRadius => "효과 반경",
+                _ => mod.Stat.ToString()
+            };
+
+            if (mod.Stat == EStatType.Stun)
+            {
+                return "경직";
+            }
+
+            if (text.Length > 0)
+            {
+                text.Append(" · ");
+            }
+
+            float value = mod.Value * power;
+
+            if (mod.Type == EModifierType.Multiply)
+            {
+                text.Append($"{label} ×{Mathf.Pow(Mathf.Max(0, mod.Value), power):0.##}");
+                continue;
+            }
+
+            bool percent = mod.Type == EModifierType.AddPercent ||
+                mod.Stat is EStatType.StatusDamage or EStatType.DamageReduction;
+
+            if (mod.Stat == EStatType.DamageReduction)
+            {
+                value = Mathf.Clamp(value, -100, 100);
+            }
+
+            text.Append($"{label} {value:+0.##;-0.##;0}");
+
+            if (percent)
+            {
+                text.Append('%');
+            }
+        }
+
+        return text.ToString();
+    }
+}

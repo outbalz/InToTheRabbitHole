@@ -11,8 +11,9 @@ public class CShotProjectile : MonoBehaviour
     private CapsuleCollider _body;
     private int _targetVersion;
     private Vector3 _destination;
-    private float _damage;
+    private SUnitHit _hit;
     private Action<CShotProjectile> _release;
+    private float _fadeUntil;
 
     private void Awake() => _trail = GetComponent<TrailRenderer>();
 
@@ -20,22 +21,36 @@ public class CShotProjectile : MonoBehaviour
         body != null && body.enabled ? body.bounds.center : target.transform.position + Vector3.up * 0.5f;
 
     internal void Launch(Vector3 origin, Quaternion rotation, CUnitManager target, CapsuleCollider body,
-        float damage, Action<CShotProjectile> release)
+        SUnitHit hit, Action<CShotProjectile> release)
     {
         _target = target;
         _body = body;
         _targetVersion = target.SpawnVersion;
         _destination = AimPoint(target, body);
-        _damage = damage;
+        _hit = hit;
         _release = release;
         transform.SetPositionAndRotation(origin, rotation);
         gameObject.SetActive(true);
+        _fadeUntil = 0f;
+        _trail.emitting = true;
         _trail.Clear();
         _trail.AddPosition(origin);
     }
 
     private void Update()
     {
+
+        if (_fadeUntil > 0f)
+        {
+
+            if (Time.time >= _fadeUntil)
+            {
+                _trail.Clear();
+                _release(this);
+            }
+
+            return;
+        }
 
         bool targetAlive = _target != null && _target.isActiveAndEnabled && _target.IsAlive &&
             _target.SpawnVersion == _targetVersion;
@@ -52,13 +67,14 @@ public class CShotProjectile : MonoBehaviour
 
             if (targetAlive)
             {
-                _target.Health.ApplyDamage(_damage);
+                _hit.Apply(_target);
             }
 
             _target = null;
             _body = null;
-            _trail.Clear();
-            _release(this);
+            _trail.AddPosition(_destination);
+            _trail.emitting = false;
+            _fadeUntil = Time.time + _trail.time;
         }
 
     }

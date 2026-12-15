@@ -348,6 +348,19 @@ public class CRTSCameraController : MonoBehaviour
         return farEdge - nearEdge;
     }
 
+    internal void FocusOn(Vector3 position)
+    {
+        ResetPointer();
+        _hasZoomAnchor = false;
+        _targetZoom = _zoom;
+        _zoomVelocity = 0f;
+        Vector3 focus = _camera.orthographic
+            ? Vector3.Lerp(_groundFocus, _closeFocus, CloseViewWeight())
+            : _groundFocus;
+        MoveOnGround(position - focus);
+        ClampToMap(GroundPlane);
+    }
+
     private void MoveOnGround(Vector3 offset, bool moveCloseFocus = true)
     {
         offset.y = 0f;

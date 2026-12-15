@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 43526a917a8b05d45a4d8f5cce7c632d, type: 3}
+  m_Name: Treatment
+  m_EditorClassIdentifier: Assembly-CSharp::SOBossSkill
+  Kind: 2
+  Cooldown: 9
+  Radius: 6
+  Range: 8
+  AttackPercent: 0
+  HealPercent: 25
+  HealthThreshold: 35
+  CarrotCost: 10
+  FieldSeconds: 5
+  IsolationRadius: 10
+  Effect: {fileID: 0}
+  Isolated: {fileID: 0}
+  CastEffect: {fileID: 934266790073449268, guid: d813a59b260d7da4399b1d2c75d5d4d3, type: 3}
+  EffectScale: 1.65
+  EffectHeight: 1.25
+  Particles: {fileID: 5628339330441075824, guid: e97316fb3485c814a8b81374f390f418, type: 3}
