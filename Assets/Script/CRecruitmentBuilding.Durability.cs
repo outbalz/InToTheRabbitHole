@@ -13,6 +13,7 @@ public sealed partial class CRecruitmentBuilding
     internal bool IsRuined => IsOutpost && ConstructionLocked;
     internal float Durability { get; private set; }
     internal float MaxDurability => Mathf.Max(1, CServiceOption.At(PostRules.Durability, Level));
+    internal float SunpatchIncome => IsRuined ? 0 : CServiceOption.At(PostRules.SunpatchIncome, Level);
     internal int RepairCost => PostRules.RepairCost;
     internal float RepairRadius => PostRules.RepairSafetyRadius;
     internal Vector3 PostEdge(Vector3 point) => _postPlot.ClosestPoint(point);
@@ -113,6 +114,7 @@ public sealed partial class CRecruitmentBuilding
         }
 
         Settlement.Disabled = true;
+        _village.RefreshSunpatches();
         _defenseTarget = null;
         _lookoutTarget = null;
         _returnToAim = 0;
@@ -156,6 +158,7 @@ public sealed partial class CRecruitmentBuilding
 
         Durability = MaxDurability;
         Settlement.Disabled = false;
+        _village.RefreshSunpatches();
         Highlight(false);
 
         if (_lookout != null)

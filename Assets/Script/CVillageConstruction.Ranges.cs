@@ -9,6 +9,7 @@ internal sealed class CSettlement
     internal int Weapon;
     internal bool WeaponSelected;
     internal bool Disabled;
+    internal CRecruitmentBuilding Outpost;
 
     internal CSettlement(int number)
     {
@@ -22,6 +23,15 @@ internal readonly struct SSettlementPlot
     internal readonly Vector2 Center;
     private readonly Vector2 _right, _forward, _extent;
     internal float Reach => _extent.magnitude;
+
+    private float Projection(Vector2 axis) =>
+        Mathf.Abs(Vector2.Dot(axis, _right)) * _extent.x + Mathf.Abs(Vector2.Dot(axis, _forward)) * _extent.y;
+
+    internal bool Overlaps(SSettlementPlot other, Vector2 delta) =>
+        Mathf.Abs(Vector2.Dot(delta, _right)) < _extent.x + other.Projection(_right) &&
+        Mathf.Abs(Vector2.Dot(delta, _forward)) < _extent.y + other.Projection(_forward) &&
+        Mathf.Abs(Vector2.Dot(delta, other._right)) < other._extent.x + Projection(other._right) &&
+        Mathf.Abs(Vector2.Dot(delta, other._forward)) < other._extent.y + Projection(other._forward);
 
     internal SSettlementPlot(Transform marker, Vector3 center, Vector3 size)
     {
@@ -144,7 +154,7 @@ public sealed partial class CVillageConstruction
         Vector2 offset = default;
         _candidatePlot = default;
 
-        if (_previewPlot != null && !outpost)
+        if (_previewPlot != null)
         {
             _candidatePlot = new SSettlementPlot(_previewPlot.transform, _previewPlot.center, _previewPlot.size);
             Vector3 pivot = _preview.transform.position;
@@ -221,6 +231,12 @@ public sealed partial class CVillageConstruction
         CollectZones(option);
         _placement = null;
         Vector2 position = new(point.x, point.z);
+
+        if (OverlapsSunpatch(_candidatePlot))
+        {
+            _zoneMessage = "당근 자생지에는 건설할 수 없습니다";
+            return false;
+        }
 
         foreach (SZone exclusion in _exclusions)
         {
@@ -447,6 +463,8 @@ public sealed partial class CVillageConstruction
         {
             PaintZone(grid, zone, true, false);
         }
+
+        ExcludeSunpatches(grid);
 
         _usedArcs = 0;
         _edgeStarts.Clear();

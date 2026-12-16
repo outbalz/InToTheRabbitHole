@@ -90,6 +90,7 @@ public sealed partial class CVillageConstruction
         }
 
         _wallet.SetGreenhouseIncome(income);
+        RefreshSunpatches();
     }
 
     private void TickServices()

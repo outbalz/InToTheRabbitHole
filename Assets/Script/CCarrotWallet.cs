@@ -11,9 +11,19 @@ public sealed class CCarrotWallet : MonoBehaviour
     public int Balance { get; private set; }
     [SerializeField, Min(0)] private float _greenhouseIncome;
     public CCarrotShrine Shrine { get; private set; }
-    public float CarrotsPerSecond => _carrotsPerSecond + (Shrine != null ?
+    public float SunpatchIncome { get; private set; }
+    public float CarrotsPerSecond => _carrotsPerSecond + SunpatchIncome + (Shrine != null ?
         Shrine.IncomeBonus + _greenhouseIncome * Shrine.GreenhouseMultiplier : _greenhouseIncome);
     public event Action Changed;
+
+    internal void SetSunpatchIncome(float income)
+    {
+        if (!Mathf.Approximately(SunpatchIncome, income))
+        {
+            SunpatchIncome = income;
+            Changed?.Invoke();
+        }
+    }
 
     internal void SetGreenhouseIncome(float income)
     {

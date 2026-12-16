@@ -38,6 +38,9 @@ public sealed partial class CConstructionHud
     private Func<string> _hover;
     private RectTransform _hoverTarget;
     private bool _portraitTip;
+    private CRecruitmentBuilding _tipPost;
+    private Vector2 _postTipSize;
+    private int _tipGuardCount;
 
     [Serializable]
     private sealed class CTooltip
@@ -112,7 +115,7 @@ public sealed partial class CConstructionHud
 
         Bind((RectTransform)_shrineButton.transform, ShrineTip);
         Bind((RectTransform)_balance.transform.parent, () =>
-            $"당근  {_wallet.Balance:N0}\n초당 +{_wallet.CarrotsPerSecond:0.##}  ·  온실 효율 {_shrine.GreenhouseMultiplier * 100:0}%");
+            $"당근  {_wallet.Balance:N0}\n초당 +{_wallet.CarrotsPerSecond:0.##}  ·  온실 효율 {_shrine.GreenhouseMultiplier * 100:0}%\n자생지 수입  +{_wallet.SunpatchIncome:0.##} / 초");
 
         for (int i = 0; i < Facilities.Length; i++)
         {
@@ -263,6 +266,36 @@ public sealed partial class CConstructionHud
         _noticeUntil = Time.unscaledTime + 3;
     }
 
+    private void ShowPostTip(CRecruitmentBuilding post, Vector2 pointer)
+    {
+        RectTransform root = (RectTransform)transform;
+        Camera camera = _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(root, pointer, camera, out Vector2 local);
+
+        if (_tipPost != post || _tipGuardCount != post.AssignedGuards || Time.unscaledTime >= _nextRefresh)
+        {
+            _tipPost = post;
+            _tipGuardCount = post.AssignedGuards;
+            (int toSquad, int toPost) = post.TransferGuards(_selection.SelectedUnits,
+                CPathableGridHandler.Instance.Navigation, false);
+            string action = toSquad > 0 ? $"전초기지 → 대장 부대  {toSquad}명 충원" :
+                toPost > 0 ? $"대장 부대 → 전초기지  {toPost}명 충원" :
+                post.IsRuined ? "이동만 가능 · 전초기지 파손" : "이동만 가능 · 충원 0명";
+            _postTipSize = _tip.Show($"전초기지   주둔 {post.AssignedGuards}/{post.GuardCapacity}명\n우클릭   {action}", root.rect.size);
+        }
+
+        float x = local.x - root.rect.xMin + 18;
+        float y = root.rect.yMax - local.y;
+
+        if (x + _postTipSize.x > root.rect.width - 10)
+        {
+            x -= _postTipSize.x + 36;
+        }
+
+        _tip.Panel.anchoredPosition = new Vector2(Mathf.Max(10, x),
+            -Mathf.Clamp(y - _postTipSize.y / 2, 10, root.rect.height - _postTipSize.y - 10));
+    }
+
     private void UpdateVillageHud()
     {
         if (_shrine == null)
@@ -271,9 +304,21 @@ public sealed partial class CConstructionHud
         }
 
         UpdateRespawnFlashes();
-        bool showTip = _hoverTarget != null && !_shrine.Choosing && !_construction.HasPendingBossChoice;
-        _tip.Panel.gameObject.SetActive(showTip && !_portraitTip);
+        bool allowTip = !_shrine.Choosing && !_construction.HasPendingBossChoice;
+        bool showTip = allowTip && _hoverTarget != null;
+        CRecruitmentBuilding post = allowTip && !showTip && CPathableGridHandler.HasInstance
+            ? _selection.HoveredPost : null;
+        _tip.Panel.gameObject.SetActive(post != null || (showTip && !_portraitTip));
         _leaderTip.Panel.gameObject.SetActive(showTip && _portraitTip);
+
+        if (post != null)
+        {
+            ShowPostTip(post, _selection.PointerPosition);
+        }
+        else
+        {
+            _tipPost = null;
+        }
 
         if (Time.unscaledTime < _nextRefresh)
         {

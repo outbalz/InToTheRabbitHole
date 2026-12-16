@@ -30,6 +30,7 @@ public sealed class SOBuildingProgression : ScriptableObject
     public sealed class CWatchPost : CSettings
     {
         [Min(1)] public float[] Durability = { 500, 700, 950, 1250, 1600 };
+        [Min(0)] public float[] SunpatchIncome = { 1, 2, 4, 7, 12 };
         [Min(1)] public int RepairCost = 60;
         [Min(1)] public float RepairSafetyRadius = 10;
         [Min(0)] public float GuardRepairPerSecond = 4;

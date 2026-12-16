@@ -27,6 +27,8 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
     public IReadOnlyList<CUnitManager> SelectedUnits => _selection;
     public CRecruitmentBuilding SelectedBuilding { get; private set; }
+    internal CRecruitmentBuilding HoveredPost { get; private set; }
+    internal Vector2 PointerPosition { get; private set; }
     internal Camera SelectionCamera => _selectionCamera != null ? _selectionCamera : Camera.main;
     public event Action SelectionChanged;
 
@@ -61,6 +63,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
     private void LateUpdate()
     {
+        HoveredPost = null;
 
         bool selectionChanged = false;
 
@@ -124,10 +127,18 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
         }
 
-        if (!_trackingPointer && camera.pixelRect.Contains(pointer) && !PointerOverUI() &&
-            _mouseRightClick != null && _mouseRightClick.enabled && _mouseRightClick.WasPressedThisFrame())
+        if (_selection.Count > 0 && !_trackingPointer && camera.pixelRect.Contains(pointer) && !PointerOverUI() &&
+            _mouseRightClick != null && _mouseRightClick.enabled)
         {
-            MoveSelection(camera.ScreenPointToRay(pointer));
+            PointerPosition = pointer;
+            Ray ray = camera.ScreenPointToRay(pointer);
+            HoveredPost = PickPost(ray, camera.farClipPlane);
+
+            if (_mouseRightClick.WasPressedThisFrame())
+            {
+                MoveSelection(ray, HoveredPost);
+            }
+
         }
 
     }
@@ -170,8 +181,9 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         bool hitUnit = Physics.Raycast(ray, out RaycastHit unitHit, distance, _selectionMask, QueryTriggerInteraction.Collide);
         float buildingRange = hitUnit ? unitHit.distance : distance;
 
-        if (Physics.Raycast(ray, out RaycastHit worldHit, buildingRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide) &&
-            worldHit.collider.GetComponentInParent<CRecruitmentBuilding>() is CRecruitmentBuilding building)
+        CRecruitmentBuilding building = PickBuilding(ray, buildingRange);
+
+        if (building != null)
         {
             SelectedBuilding = building;
             return;
@@ -268,7 +280,25 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         return selectable;
     }
 
-    private void MoveSelection(Ray ray)
+    private CRecruitmentBuilding PickBuilding(Ray ray, float distance)
+    {
+        // Plot boxes and decorative colliders only identify potential hits.
+        if (!Physics.Raycast(ray, out RaycastHit hit, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide) ||
+            hit.collider.GetComponentInParent<CRecruitmentBuilding>() == null)
+        {
+            return null;
+        }
+
+        return _construction != null ? _construction.PickBuilding(ray, distance) : null;
+    }
+
+    private CRecruitmentBuilding PickPost(Ray ray, float distance)
+    {
+        CRecruitmentBuilding building = PickBuilding(ray, distance);
+        return building != null && building.IsOutpost ? building : null;
+    }
+
+    private void MoveSelection(Ray ray, CRecruitmentBuilding post)
     {
 
         if (_selection.Count == 0 || !CPathableGridHandler.HasInstance)
@@ -283,7 +313,13 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             return;
         }
 
-        if (!CPathableGridHandler.Instance.TryGetGroundPoint(ray, out Vector3 destination))
+        Vector3 destination;
+
+        if (post != null)
+        {
+            destination = post.PostEdge(_selection[0].transform.position);
+        }
+        else if (!CPathableGridHandler.Instance.TryGetGroundPoint(ray, out destination))
         {
             return;
         }
@@ -295,7 +331,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             return;
         }
 
-        if (_selection.Count == 1)
+        if (_selection.Count == 1 && post == null)
         {
 
             if (grid[goalX, goalY])
@@ -307,6 +343,13 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         }
 
         List<Vector3> goals = FindMoveGoals(grid, destination, goalX, goalY, _selection.Count);
+        CNavigationScheduler navigation = CPathableGridHandler.Instance.Navigation;
+
+        if (post != null && navigation != null && goals.Count > 0)
+        {
+            post.TransferGuards(_selection, navigation, true);
+        }
+
         HashSet<CUnitManager> assigned = new HashSet<CUnitManager>();
 
         foreach (Vector3 goal in goals)
@@ -452,6 +495,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
     private void OnDisable()
     {
+        HoveredPost = null;
         CancelDrag();
         ClearBuildingSelection();
 

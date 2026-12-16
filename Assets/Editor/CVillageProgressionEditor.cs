@@ -140,6 +140,7 @@ public sealed class CBuildingProgressionEditor : Editor
         {
             case EFacility.WatchPost:
                 Value("Durability", "전초기지 체력");
+                Value("SunpatchIncome", "자생지 한 곳당 당근 / 초");
                 Value("Roof", "지붕 화재 위치");
                 Value("AttackPower", "발당 공격력");
                 Value("AttackRange", "사거리 (m)");

@@ -83,6 +83,9 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
     private void Start()
     {
+        _sunpatches = FindObjectsByType<CSunpatch>(FindObjectsSortMode.None);
+        RefreshSunpatches();
+
         if (CInputDispatcher.HasInstance)
         {
             CInputDispatcher.Instance.TryGetAction("MousePosition", out _pointer);
@@ -303,10 +306,9 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         }
     }
 
-    private CRecruitmentBuilding FindTarget(Ray ray, Vector3 ground, bool onGround)
+    internal CRecruitmentBuilding PickBuilding(Ray ray, float distance)
     {
         CRecruitmentBuilding nearest = null;
-        float distance = Mathf.Infinity;
 
         foreach (CRecruitmentBuilding building in _built)
         {
@@ -320,10 +322,28 @@ public sealed partial class CVillageConstruction : MonoBehaviour
                 nearest = building;
                 distance = hit.distance;
             }
-            else if (nearest == null && onGround && building.ContainsPlot(ground))
+
+        }
+
+        return nearest;
+    }
+
+    private CRecruitmentBuilding FindTarget(Ray ray, Vector3 ground, bool onGround)
+    {
+        CRecruitmentBuilding nearest = PickBuilding(ray, Mathf.Infinity);
+
+        if (nearest == null && onGround)
+        {
+            foreach (CRecruitmentBuilding building in _built)
             {
-                nearest = building;
+                if (building != null && building.isActiveAndEnabled && building.ContainsPlot(ground))
+                {
+                    nearest = building;
+                    break;
+                }
+
             }
+
         }
 
         int type = CCarrotShrine.TypeOf(_options[_selected]);
@@ -631,6 +651,12 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         _builtFrame = Time.frameCount;
         recruitment.RecordConstruction(paid);
         recruitment.Settlement = _placement ?? new CSettlement(++_outpostSerial);
+
+        if (recruitment.IsOutpost)
+        {
+            recruitment.Settlement.Outpost = recruitment;
+        }
+
         _built.Add(recruitment);
         building.SetActive(true);
 

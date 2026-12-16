@@ -6,6 +6,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 {
     private CBuildingGridFootprint _footprint;
     private BoxCollider _clickVolume;
+    private MeshCollider _selectionSurface;
     private CUnitFactory _factory;
     private CCarrotWallet _wallet;
     private SOUnitDefinition _definition;
@@ -101,7 +102,35 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         return false;
     }
 
-    internal bool HitBy(Ray ray, out RaycastHit hit) => _clickVolume.Raycast(ray, out hit, Mathf.Infinity);
+    internal bool HitBy(Ray ray, out RaycastHit hit)
+    {
+        Collider surface = _selectionSurface != null ? _selectionSurface : _clickVolume;
+        return surface.Raycast(ray, out hit, Mathf.Infinity);
+    }
+
+    private void SetSelectionSurface(GameObject source)
+    {
+        Mesh mesh = _village.SelectionMesh(source);
+
+        if (mesh == null)
+        {
+            return;
+        }
+
+        // Keep picking active while the upgrade preview temporarily hides the model.
+        if (_selectionSurface == null)
+        {
+            GameObject child = new GameObject("Building selection");
+            child.transform.SetParent(transform, false);
+            _selectionSurface = child.AddComponent<MeshCollider>();
+            _selectionSurface.excludeLayers = ~0;
+        }
+
+        Transform target = _selectionSurface.transform;
+        target.SetLocalPositionAndRotation(_model.transform.localPosition, _model.transform.localRotation);
+        target.localScale = _model.transform.localScale;
+        _selectionSurface.sharedMesh = mesh;
+    }
 
     internal SSettlementPlot Plot => new(_clickVolume.transform, _plotCenter, _plotSize);
 
@@ -175,6 +204,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         _model.SetActive(false);
         Destroy(_model);
         _model = next;
+        SetSelectionSurface(step.Model);
         _clickVolume.center = _plotCenter;
         _clickVolume.size = _plotSize;
         CVillageConstruction.ExtendClickVolume(gameObject, _clickVolume);
@@ -191,6 +221,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         if (IsOutpost)
         {
             Durability *= MaxDurability / previousMaximum;
+            _village.RefreshSunpatches();
             RefreshFire();
             PositionLookout();
             System.Array.Resize(ref _guards, GuardCapacity + step.ExtraGuards);
@@ -312,6 +343,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         TypeIndex = CCarrotShrine.TypeOf(option);
         _teamId = option.TeamId;
         _model = model;
+        SetSelectionSurface(option.Prefab);
         _scale = scale;
         _progression = option.Progression;
         _plotCenter = _clickVolume.center;
@@ -380,6 +412,106 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
                 guard.ReleaseOutpost();
             }
         }
+    }
+
+    private static int FreeSupportSlots(CNavigationScheduler navigation, CUnitManager leader)
+    {
+        int remaining = leader.SupportCapacity;
+
+        foreach (CUnitManager unit in navigation.RegisteredUnits)
+        {
+            if (unit.IsAlive && unit.IsSupportOf(leader))
+            {
+                remaining--;
+            }
+        }
+
+        return remaining;
+    }
+
+    internal (int ToSquad, int ToPost) TransferGuards(IReadOnlyList<CUnitManager> leaders,
+        CNavigationScheduler navigation, bool apply)
+    {
+        if (!IsOutpost || !isActiveAndEnabled || ConstructionLocked || navigation == null)
+        {
+            return default;
+        }
+
+        // Advance through the same slots in preview and execution, even when several leaders are selected.
+        int guardIndex = 0;
+        int toSquad = 0;
+        int vacancies = GuardCapacity - AssignedGuards;
+
+        for (int i = 0; i < leaders.Count && AssignedGuards > 0 && guardIndex < GuardCapacity; i++)
+        {
+            CUnitManager leader = leaders[i];
+
+            if (leader == null || !leader.CanBeSelected || !leader.IsRegistered || leader.TeamId != DefenseTeam)
+            {
+                continue;
+            }
+
+            int free = FreeSupportSlots(navigation, leader);
+
+            while (free > 0 && guardIndex < GuardCapacity)
+            {
+                CUnitManager guard = _guards[guardIndex++];
+
+                if (guard == null || !guard.IsAlive || guard.AssignedOutpost != this)
+                {
+                    continue;
+                }
+
+                if (apply)
+                {
+                    guard.Follow(leader);
+                }
+
+                toSquad++;
+                free--;
+            }
+
+        }
+
+        if (guardIndex > 0 || vacancies <= 0)
+        {
+            return (toSquad, 0);
+        }
+
+        int toPost = 0;
+
+        foreach (CUnitManager unit in navigation.RegisteredUnits)
+        {
+            if (!unit.IsAlive || unit.TeamId != DefenseTeam || unit.Leader == null)
+            {
+                continue;
+            }
+
+            for (int i = 0; i < leaders.Count; i++)
+            {
+                CUnitManager leader = leaders[i];
+
+                if (leader != null && leader.IsRegistered && leader.TeamId == DefenseTeam && unit.IsSupportOf(leader))
+                {
+                    if (apply)
+                    {
+                        unit.Guard(this);
+                    }
+
+                    toPost++;
+
+                    if (toPost >= vacancies)
+                    {
+                        return (0, toPost);
+                    }
+
+                    break;
+                }
+            }
+
+        }
+
+        return (0, toPost);
     }
 
     internal bool TryReserveGuard(CUnitManager unit)
@@ -612,17 +744,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
                 continue;
             }
 
-            int assigned = 0;
-
-            foreach (CUnitManager support in units)
-            {
-                if (support.Role == EUnitNavigationRole.Support && support.Leader == candidate && support.IsAlive)
-                {
-                    assigned++;
-                }
-            }
-
-            if (assigned < candidate.SupportCapacity)
+            if (FreeSupportSlots(navigation, candidate) > 0)
             {
                 if (candidate.Definition.BossSkill != null && candidate.Definition.BossSkill.Kind == EBossSkill.Survival)
                 {

@@ -19,6 +19,8 @@ public class CRTSCameraController : MonoBehaviour
     [SerializeField] private bool _limitToMap;
     [SerializeField] private Rect _mapBounds = new Rect(-64f, -64f, 128f, 128f);
     [SerializeField] private float _mapGroundHeight;
+    [SerializeField, Range(0f, 1f), Tooltip("원근 카메라의 화면 반폭 중 좌우 이동 한도에서 제외할 비율")]
+    private float _horizontalInsetRatio;
 
     private Camera _camera;
     private InputAction _mousePosition;
@@ -382,8 +384,10 @@ public class CRTSCameraController : MonoBehaviour
 
         if (!_camera.orthographic)
         {
-            // A perspective frustum can see beyond the map. Only constrain the point it looks at.
-            float focusX = Mathf.Clamp(_groundFocus.x, _mapBounds.xMin, _mapBounds.xMax);
+            // Measure at the focus depth so the distant horizon cannot lock the camera in place.
+            float halfWidth = _baseDistance * _zoom * Mathf.Tan(_camera.fieldOfView * Mathf.Deg2Rad * 0.5f) * _camera.aspect;
+            float inset = Mathf.Min(_mapBounds.width * 0.5f, halfWidth * _horizontalInsetRatio);
+            float focusX = Mathf.Clamp(_groundFocus.x, _mapBounds.xMin + inset, _mapBounds.xMax - inset);
             float focusZ = Mathf.Clamp(_groundFocus.z, _mapBounds.yMin, _mapBounds.yMax);
             MoveOnGround(new Vector3(focusX - _groundFocus.x, 0f, focusZ - _groundFocus.z));
             return;

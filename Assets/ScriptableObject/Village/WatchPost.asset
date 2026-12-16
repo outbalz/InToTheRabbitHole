@@ -23,7 +23,7 @@ MonoBehaviour:
     DelayMultiplier: 0.85
     ExtraSupport: 0
     RefillDiscount: 0
-    ExtraGuards: 4
+    ExtraGuards: 2
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   Level3:
@@ -32,7 +32,7 @@ MonoBehaviour:
     DelayMultiplier: 0.85
     ExtraSupport: 0
     RefillDiscount: 0
-    ExtraGuards: 4
+    ExtraGuards: 2
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   Level4:
@@ -41,7 +41,7 @@ MonoBehaviour:
     DelayMultiplier: 0.85
     ExtraSupport: 0
     RefillDiscount: 0
-    ExtraGuards: 4
+    ExtraGuards: 2
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   Level5:
@@ -50,7 +50,7 @@ MonoBehaviour:
     DelayMultiplier: 0.85
     ExtraSupport: 0
     RefillDiscount: 0
-    ExtraGuards: 4
+    ExtraGuards: 2
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   references:
@@ -65,6 +65,12 @@ MonoBehaviour:
         - 950
         - 1250
         - 1600
+        SunpatchIncome:
+        - 1
+        - 2
+        - 4
+        - 7
+        - 12
         RepairCost: 60
         RepairSafetyRadius: 10
         GuardRepairPerSecond: 4
