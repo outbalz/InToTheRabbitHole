@@ -7,12 +7,13 @@ public abstract class CBuildingOption
 {
     [SerializeField] private string _label;
     [SerializeField] private GameObject _prefab;
-    [SerializeField, Min(0)] private int _cost;
+    [SerializeField, Min(0), Tooltip("주택 건설비와 상한은 RecruitHouse 설정을 사용합니다.")] private int _cost;
     [SerializeField] private SOBuildingProgression _progression;
 
     public string Label => _label;
     public GameObject Prefab => _progression != null ? _progression.Level1 : _prefab;
-    public int Cost => _cost;
+    public int Cost => _progression != null && _progression.Settings is SOBuildingProgression.CHouse house
+        ? house.BuildCost : _cost;
     internal SOBuildingProgression Progression => _progression;
     internal abstract int TeamId { get; }
     internal virtual bool IsConfigured => Prefab != null && Progression != null &&

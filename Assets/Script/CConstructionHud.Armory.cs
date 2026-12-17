@@ -6,6 +6,17 @@ public sealed partial class CConstructionHud
 {
     private static readonly string[] ResearchNames = { "공격력", "장탄수", "관통력" };
 
+    private static string ResearchPrice(int cost, int discount, bool capped)
+    {
+        if (capped)
+        {
+            return "상한 도달";
+        }
+
+        string price = $"{CResourceText.Carrot} {cost}";
+        return discount > 0 ? $"<color=#FFE5AC>{price} (-{discount}%)</color>" : price;
+    }
+
     private void BindArmory()
     {
         for (int i = 0; i < _hallButtons.Length; i++)
@@ -59,7 +70,7 @@ public sealed partial class CConstructionHud
         }
 
         int discount = building.Discount;
-        _researchTitle.text = discount > 0 ? $"공유 연구    ·    비용 {discount}% 감소" : "공유 연구";
+        _researchTitle.text = "공유 연구";
 
         for (int i = 0; i < _researchButtons.Length; i++)
         {
@@ -70,12 +81,12 @@ public sealed partial class CConstructionHud
             Button button = _researchButtons[i];
             int level = building.ResearchLevel(i);
             int cost = building.ResearchCost(i, discount);
-            bool capped = level >= building.ResearchCap;
-            string value = i == 0 ? $"{settings.AttackPerResearch:0.#}%" :
+            bool capped = level >= building.LimitFor(i);
+            string value = i == 0 ? $"{settings.AttackPerResearch * _construction.ResearchMultiplier:0.##}%" :
                 i == 1 ? settings.MagazinePerResearch.ToString() : $"{settings.PenetrationPerResearch:0.#}";
-            string action = capped ? "상한 도달" : $"당근 {cost}";
+            string action = ResearchPrice(cost, discount, capped);
             button.interactable = !capped && _wallet.Balance >= cost;
-            button.GetComponentInChildren<TMP_Text>().text = $"{ResearchNames[i]} +{value}    Lv. {level}/{building.ResearchCap}    {action}";
+            button.GetComponentInChildren<TMP_Text>().text = $"{ResearchNames[i]} +{value}   Lv. {level}/{building.LimitFor(i)}   {action}";
         }
     }
 }

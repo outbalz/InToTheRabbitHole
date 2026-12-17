@@ -19,37 +19,45 @@ MonoBehaviour:
   StartingResidents: 1
   Level2:
     Model: {fileID: 2902294208190169245, guid: b0fb7f3aa212c4b4099562b745755b8f, type: 3}
-    Cost: 50
-    DelayMultiplier: 0.9
-    ExtraSupport: 1
-    RefillDiscount: 0
+    Cost: 35
+    DelayMultiplier: 0.96
+    ExtraSupport: 0
+    RefillChange: 5
+    ResidentHealthPercent: 15
+    ResidentArmor: 1
     ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   Level3:
     Model: {fileID: 5905306168621248293, guid: 7cc7b93170ab24947bb8760fc82e8cb2, type: 3}
-    Cost: 100
-    DelayMultiplier: 0.9
+    Cost: 75
+    DelayMultiplier: 0.9583333
     ExtraSupport: 1
-    RefillDiscount: 0
+    RefillChange: 5
+    ResidentHealthPercent: 5
+    ResidentArmor: 0
     ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   Level4:
     Model: {fileID: 3440398570115841101, guid: 660a618e88da1fe4bbba5cfb946406d5, type: 3}
-    Cost: 150
-    DelayMultiplier: 0.9
-    ExtraSupport: 1
-    RefillDiscount: 2
+    Cost: 80
+    DelayMultiplier: 0.95652175
+    ExtraSupport: 0
+    RefillChange: 10
+    ResidentHealthPercent: 15
+    ResidentArmor: 1
     ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   Level5:
     Model: {fileID: 1653759371379182251, guid: 5f77f5eeff439bd46a7d39617a2fca57, type: 3}
-    Cost: 200
-    DelayMultiplier: 0.9
+    Cost: 120
+    DelayMultiplier: 0.95454544
     ExtraSupport: 1
-    RefillDiscount: 3
+    RefillChange: 10
+    ResidentHealthPercent: 5
+    ResidentArmor: 0
     ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
@@ -59,5 +67,7 @@ MonoBehaviour:
     - rid: 4022787943878623393
       type: {class: SOBuildingProgression/CHouse, ns: , asm: Assembly-CSharp}
       data:
+        Limit: 45
+        BuildCost: 50
         RefillDelay: 5
         RefillCost: 10

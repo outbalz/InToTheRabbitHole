@@ -25,9 +25,11 @@ public sealed partial class CRecruitmentBuilding
             return default;
         }
 
+        SProductionBonus bonus = _bonus;
+        bonus.Attack += Settlement?.Policy[3] ?? 0;
         return LookoutSettings.LookoutDefinition.Weapon.WithOutpostStats(
             CServiceOption.At(LookoutSettings.AttackPower, level),
-            CServiceOption.At(LookoutSettings.AttackRange, level), _bonus);
+            CServiceOption.At(LookoutSettings.AttackRange, level), bonus);
     }
 
     internal bool NeedsDefenseScan => !ConstructionLocked && ((AssignedGuards > 0 && DefenseTarget == null) ||
@@ -61,7 +63,7 @@ public sealed partial class CRecruitmentBuilding
 
             if (Level >= COutpostOption.MgLevel && _lookoutTarget != null)
             {
-                _nextShot = System.Math.Min(_nextShot, Time.timeAsDouble + 1.0 / LookoutSettings.FireRate(Level));
+                _nextShot = System.Math.Min(_nextShot, Time.timeAsDouble + 1.0 / EffectiveRate(Level));
                 _returnToAim = 0;
                 PlayLookoutPose(LookoutAim);
             }
@@ -75,6 +77,7 @@ public sealed partial class CRecruitmentBuilding
         Vector4 pose = LookoutSettings.LookoutPose[Mathf.Min(Level, LookoutSettings.LookoutPose.Length) - 1];
         _lookout.transform.localPosition = new Vector3(pose.x, pose.y, pose.z) * _scale;
         _lookout.transform.localScale = Vector3.one * (pose.w * _scale);
+        PreparePartner();
     }
 
     private void PlayLookoutPose(int pose)
@@ -100,9 +103,20 @@ public sealed partial class CRecruitmentBuilding
             _lookout.transform.localRotation = Quaternion.Euler(0, 180, 0);
 
             _lookout.gameObject.SetActive(true);
+
+            if (_underDust || _previewHidden)
+            {
+                ApplyModelVisibility();
+            }
+
             _lookoutAnimator = _lookout.GetComponent<Animator>();
             _lookoutLayer = _lookoutAnimator != null ? _lookoutAnimator.GetLayerIndex("Weapon") : -1;
             PositionLookout();
+        }
+
+        if (Granted(EFacilityReward.Twin) && Level >= Rules.TwinLevel && (_partner == null || !_partner.gameObject.activeSelf))
+        {
+            PreparePartner();
         }
 
         if (!CanEngage(_lookoutTarget, _lookoutVersion))
@@ -111,6 +125,8 @@ public sealed partial class CRecruitmentBuilding
             {
                 _lookoutTarget = null;
                 _lookoutPose.Track(null);
+                _partnerPose?.Track(null);
+                _partnerTarget = null;
                 PlayLookoutPose(LookoutHold);
             }
 
@@ -130,7 +146,7 @@ public sealed partial class CRecruitmentBuilding
             return;
         }
 
-        double interval = 1.0 / LookoutSettings.FireRate(Level);
+        double interval = 1.0 / EffectiveRate(Level);
         bool automatic = Level >= COutpostOption.MgLevel;
 
         if (!automatic)
@@ -139,10 +155,11 @@ public sealed partial class CRecruitmentBuilding
             PlayLookoutPose(LookoutAttack);
         }
 
+        TrackPartner();
         _lookoutPose.AlignForShot();
         float distance = Mathf.Sqrt(CNavigationScheduler.PlanarDistanceSquared(transform.position, _lookoutTarget.transform.position));
         SUnitWeaponSettings settings = LookoutWeapon(Level);
-        SUnitHit hit = new(settings, distance, DefenseTeam);
+        SUnitHit hit = new(settings, distance, DefenseTeam, post: this);
 
         // Keep fractional frame time between rounds, but bound catch-up after a stall.
         int rounds = automatic ? 1 + (int)System.Math.Min(2, (now - _nextShot) / interval) : 1;
@@ -155,6 +172,8 @@ public sealed partial class CRecruitmentBuilding
 
         for (int i = 0; i < rounds; i++)
         {
+            PartnerShot(settings);
+
             if (!_lookout.QueueShot(_lookoutTarget, hit))
             {
                 hit.Apply(_lookoutTarget);

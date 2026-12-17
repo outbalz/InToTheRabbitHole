@@ -43,6 +43,8 @@ public sealed partial class CConstructionHud
             return text.ToString();
         }
 
+        bool Owned(ELeaderReward id) => researched && _shrine != null && _shrine.Has(id) &&
+            CLeaderRewards.OwnerOf(id) == skill.Kind;
         float radius = live?.Calculate(EStatType.AreaRadius, skill.Radius) ?? skill.Radius;
         float cooldown = live?.CooldownFor(skill) ?? Mathf.Max(0.25f, skill.Cooldown);
         text.Append($"\n재사용 {cooldown:0.##}초");
@@ -64,7 +66,7 @@ public sealed partial class CConstructionHud
 
         if (skill.Kind == EBossSkill.Escort)
         {
-            text.Append($"  ·  당근 {skill.CarrotCost}개");
+            text.Append($"  ·  {CResourceText.Carrot} {skill.CarrotCost}개");
         }
         else if (skill.Kind == EBossSkill.Survival)
         {
@@ -76,7 +78,8 @@ public sealed partial class CConstructionHud
         }
         else if (skill.Kind == EBossSkill.Adaptation)
         {
-            text.Append($"  ·  교전 {skill.Cooldown:0.##}초 후");
+            float wait = Owned(ELeaderReward.Warmup) ? _shrine.Values.WarmupWait : skill.Cooldown;
+            text.Append($"  ·  교전 {wait:0.##}초 후");
         }
 
         if (skill.AttackPercent > 0)
@@ -87,7 +90,7 @@ public sealed partial class CConstructionHud
 
             if (skill.Kind != EBossSkill.Grenade)
             {
-                text.Append(" × 3회");
+                text.Append(Owned(ELeaderReward.Fourth) ? " × 4회" : " × 3회");
             }
         }
 
@@ -104,13 +107,21 @@ public sealed partial class CConstructionHud
 
             if (effect.Duration > 0)
             {
-                text.Append($"  ·  {effect.Duration:0.##}초");
+                float seconds = effect.Duration + (Owned(ELeaderReward.Experience) ? _shrine.Values.ExperienceExtra : 0);
+                text.Append($"  ·  {seconds:0.##}초");
             }
 
             if (effect.Stacking == EStackPolicy.Stack)
             {
-                text.Append($"  ·  최대 {effect.MaxStacks}중첩");
+                int extra = Owned(ELeaderReward.Journal) ?
+                    Mathf.Min(_shrine.Values.JournalCount, hall.HallLevel(0) / _shrine.Values.JournalStep) : 0;
+                text.Append($"  ·  최대 {effect.MaxStacks + extra}중첩");
             }
+        }
+
+        if (researched && _shrine != null && !string.IsNullOrEmpty(_shrine.RewardNames(skill.Kind)))
+        {
+            text.Append($"\n<color=#FFE5AC>신단</color>  {_shrine.RewardNames(skill.Kind)}");
         }
 
         return text.ToString();

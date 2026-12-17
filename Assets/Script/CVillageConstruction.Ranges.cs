@@ -4,12 +4,35 @@ using UnityEngine;
 // Buildings keep the same settlement throughout upgrades and changes to nearby plots.
 internal sealed class CSettlement
 {
+    internal readonly int[] Budget = new int[7];
+    internal readonly float[] Policy = new float[7];
+    internal float Regen;
+    internal int Services;
+    internal SOUnitDefinition Hall;
+    internal bool Allows(int index) => !Disabled && (Services & (1 << index)) != 0;
     internal readonly string Name;
     internal readonly int Number;
     internal int Weapon;
     internal bool WeaponSelected;
     internal bool Disabled;
     internal CRecruitmentBuilding Outpost;
+    internal readonly List<CRecruitmentBuilding> Posts = new();
+
+    internal void RefreshPosts()
+    {
+        Outpost = null;
+
+        foreach (CRecruitmentBuilding post in Posts)
+        {
+            if (post != null && !post.IsRuined && (Outpost == null || post.Level > Outpost.Level))
+            {
+                Outpost = post;
+            }
+        }
+
+        Disabled = Posts.Count > 0 && Outpost == null;
+        Outpost ??= Posts.Count > 0 ? Posts[0] : null;
+    }
 
     internal CSettlement(int number)
     {
@@ -186,7 +209,10 @@ public sealed partial class CVillageConstruction
                     _exclusions.Add(new SZone(building.transform.position, _outpostSpacing, building.Settlement));
                 }
 
-                continue;
+                if (!Granted(EFacilityReward.Front))
+                {
+                    continue;
+                }
             }
 
             if (building.Armory != null)
@@ -238,15 +264,7 @@ public sealed partial class CVillageConstruction
             return false;
         }
 
-        foreach (SZone exclusion in _exclusions)
-        {
-            if ((position - exclusion.Center).sqrMagnitude <= exclusion.Radius * exclusion.Radius)
-            {
-                _zoneMessage = exclusion.Owner == _central ? "중앙 정착지 밖에 건설하세요" :
-                    $"다른 전초기지에서 {_outpostSpacing}m 초과 거리를 확보하세요";
-                return false;
-            }
-        }
+        bool nearAlly = _options[option] is not COutpostOption;
 
         float nearest = float.PositiveInfinity;
 
@@ -254,7 +272,17 @@ public sealed partial class CVillageConstruction
         {
             float distance = zone.Priority(position, _candidatePlot);
 
-            if (distance < nearest)
+            if (zone.Owner == null && !float.IsInfinity(distance))
+            {
+                nearAlly = true;
+            }
+
+            if (zone.Owner == null && _placement != null)
+            {
+                continue;
+            }
+
+            if (distance < nearest || (_placement == null && zone.Owner != null && !float.IsInfinity(distance)))
             {
                 nearest = distance;
                 _placement = zone.Owner;
@@ -266,7 +294,22 @@ public sealed partial class CVillageConstruction
             }
         }
 
-        if (float.IsPositiveInfinity(nearest))
+        foreach (SZone exclusion in _exclusions)
+        {
+            if (exclusion.Owner == _placement && _placement != _central)
+            {
+                continue;
+            }
+
+            if ((position - exclusion.Center).sqrMagnitude <= exclusion.Radius * exclusion.Radius)
+            {
+                _zoneMessage = exclusion.Owner == _central ? "중앙 정착지 밖에 건설하세요" :
+                    $"다른 전초기지에서 {_outpostSpacing}m 초과 거리를 확보하세요";
+                return false;
+            }
+        }
+
+        if (!nearAlly || float.IsPositiveInfinity(nearest))
         {
             _zoneMessage = _options[option] switch
             {
@@ -369,13 +412,36 @@ public sealed partial class CVillageConstruction
 
             if (exclude || zone.Owner == null)
             {
-                System.Array.Fill(_territory, owner, y * grid.Width + left, right - left + 1);
+                if (exclude && zone.Owner != _central && Granted(EFacilityReward.Front))
+                {
+                    int same = zone.Owner.Number + SettlementOffset;
+
+                    for (int x = left; x <= right; x++)
+                    {
+                        int index = y * grid.Width + x;
+
+                        if (_territory[index] != same)
+                        {
+                            _territory[index] = 0;
+                        }
+                    }
+                }
+                else
+                {
+                    System.Array.Fill(_territory, owner, y * grid.Width + left, right - left + 1);
+                }
+
                 continue;
             }
 
             for (int x = left; x <= right; x++)
             {
                 int index = y * grid.Width + x;
+                if (_options[_selected] is COutpostOption && _territory[index] == 0 && float.IsInfinity(_nearest[index]))
+                {
+                    continue;
+                }
+
                 float distance = zone.Priority(new Vector2(origin.x + x * step, z), _candidatePlot);
 
                 if (distance < _nearest[index])
@@ -454,9 +520,21 @@ public sealed partial class CVillageConstruction
         System.Array.Fill(_nearest, float.PositiveInfinity);
         bool hall = _options[_selected] is CBossHallOption;
 
+        // Paint allied reach first, then assign eligible cells to existing settlements.
         foreach (SZone zone in _zones)
         {
-            PaintZone(grid, zone, false, hall);
+            if (zone.Owner == null)
+            {
+                PaintZone(grid, zone, false, hall);
+            }
+        }
+
+        foreach (SZone zone in _zones)
+        {
+            if (zone.Owner != null)
+            {
+                PaintZone(grid, zone, false, hall);
+            }
         }
 
         foreach (SZone zone in _exclusions)
@@ -552,7 +630,7 @@ public sealed partial class CVillageConstruction
         HideUnused(_arcs, _usedArcs);
     }
 
-    private void Ring(Vector3 center, float radius, bool highlight = false)
+    private void Ring(Vector3 center, float radius, bool highlight = false, bool shortfall = false)
     {
         if (radius <= 0 || _serviceBoundaryPrefab == null)
         {
@@ -560,6 +638,20 @@ public sealed partial class CVillageConstruction
         }
 
         LineRenderer line = GetLine(_rings, _serviceBoundaryPrefab, _usedRings++);
+
+        if (shortfall || Tool == EBuildingTool.Demolish)
+        {
+            Color tint = shortfall ? new Color(1f, 0.84f, 0.1f, 0.9f) : new Color(1f, 0.28f, 0.18f, 0.86f);
+            _boundaryTint ??= new MaterialPropertyBlock();
+            _boundaryTint.SetColor(BoundaryColor, tint);
+            _boundaryTint.SetColor(LegacyColor, tint);
+            line.SetPropertyBlock(_boundaryTint);
+        }
+        else
+        {
+            line.SetPropertyBlock(null);
+        }
+
         line.transform.position = center + Vector3.up * 0.14f;
         line.transform.localScale = new Vector3(radius, 1, radius);
         line.widthMultiplier = _serviceBoundaryPrefab.GetComponent<LineRenderer>().widthMultiplier * (highlight ? 3 : 1);
@@ -567,6 +659,7 @@ public sealed partial class CVillageConstruction
 
     internal void DisplayRanges(CRecruitmentBuilding selected)
     {
+        bool showBatch = Tool == EBuildingTool.Upgrade && _upgradeTarget != null && _showUpgradeBatch;
         bool building = _selected >= 0;
         bool placing = building && _preview != null && _preview.activeSelf;
         bool house = building && _options[_selected] is CRecruitHouseOption;
@@ -577,7 +670,7 @@ public sealed partial class CVillageConstruction
             UpdateBoundary();
         }
 
-        CRecruitmentBuilding target = building ? _upgradeTarget : selected;
+        CRecruitmentBuilding target = building ? _upgradeTarget : Tool == EBuildingTool.None ? selected : null;
         CSettlement owner = target != null ? target.Settlement : placing && !_outside ? _placement : null;
         CServiceOption service = target != null ? target.Service : placing ? _options[_selected] as CServiceOption : null;
         bool hall = target != null ? target.TypeIndex == 0 : placing && _options[_selected] is CBossHallOption;
@@ -597,8 +690,23 @@ public sealed partial class CVillageConstruction
             bool same = owner != null && owner == b.Settlement;
             float distance = CNavigationScheduler.PlanarDistanceSquared(center, b.transform.position);
             bool affected = false;
+            bool shortfall = false;
 
-            if (showSources)
+            if (showBatch)
+            {
+                affected = _upgradeBatch.Contains(b);
+                shortfall = affected && _upgradeShortfall;
+            }
+            else if (Tool == EBuildingTool.Upgrade)
+            {
+                affected = b.CanUpgrade;
+                shortfall = affected && _wallet.Balance < b.UpgradeCost;
+            }
+            else if (Tool == EBuildingTool.Demolish)
+            {
+                affected = b.CanDemolish;
+            }
+            else if (showSources)
             {
                 if (b.Service is CGreenhouseOption)
                 {
@@ -628,11 +736,11 @@ public sealed partial class CVillageConstruction
                 };
             }
 
-            b.Highlight(affected);
+            b.Highlight(affected, shortfall);
 
             if (affected)
             {
-                Ring(b.transform.position, b.HighlightRadius, true);
+                Ring(b.transform.position, b.HighlightRadius, true, shortfall);
             }
         }
 

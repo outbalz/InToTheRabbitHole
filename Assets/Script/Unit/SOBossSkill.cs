@@ -45,6 +45,7 @@ public sealed class SOBossSkill : ScriptableObject
     internal float Spread(CUnitStats stats)
     {
         float multiplier = stats == null ? 1 : stats.Calculate(EStatType.AreaRadius, 1);
-        return Mathf.Clamp(FanAngle * multiplier, 1, 180);
+        float angle = Mathf.Clamp(FanAngle * multiplier, 1, 180);
+        return stats == null ? angle : stats.RewardAngle(angle);
     }
 }

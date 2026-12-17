@@ -47,7 +47,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
     }
 
     internal int Limit(int option) => _wallet.Shrine == null ? int.MaxValue :
-        _wallet.Shrine.Limit(CCarrotShrine.TypeOf(_options[option]));
+        _wallet.Shrine.Limit(_options[option]);
     private GameObject _staging;
     private GameObject _preview;
     private CBuildingGridFootprint _previewFootprint;
@@ -75,11 +75,17 @@ public sealed partial class CVillageConstruction : MonoBehaviour
     public bool HasPendingBossChoice => _hallAwaitingBoss != null;
     public event Action BossChoicesChanged;
     public int SelectedOption => _selected;
-    public bool BlocksWorldInput => isActiveAndEnabled && (HasPendingBossChoice || _wallet?.Shrine?.Choosing == true ||
+    public bool BlocksWorldInput => isActiveAndEnabled && (Tool != EBuildingTool.None || PolicyOpen || HasPendingBossChoice || _wallet?.Shrine?.Choosing == true ||
+        _wallet?.Shrine?.Cleared == true ||
         (_selected >= 0 && _clearanceDeadline == 0f) || _finishedFrame == Time.frameCount);
     public string PlacementMessage { get; private set; } = "";
 
-    private void Awake() => _wallet = GetComponent<CCarrotWallet>();
+    private void Awake()
+    {
+        _wallet = GetComponent<CCarrotWallet>();
+        InitializePolicies();
+        InitializeDustRenderer();
+    }
 
     private void Start()
     {
@@ -153,7 +159,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         CBuildingOption option = _options[index];
 
         if (HasPendingBossChoice || _wallet.Shrine?.Choosing == true ||
-            _wallet.Balance < DiscountedCost(option.Cost, null) || CountBuilt(index) >= Limit(index))
+            _wallet.Balance < PlacementCost(index, null) || CountBuilt(index) >= Limit(index))
         {
             return false;
         }
@@ -200,6 +206,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
     private void Update()
     {
+        TickPolicies();
         TickServices();
 
         if (_clearanceDeadline > 0f)
@@ -208,12 +215,12 @@ public sealed partial class CVillageConstruction : MonoBehaviour
             return;
         }
 
-        if (_selected < 0 || _pointer == null || _confirm == null || _cancel == null)
+        if ((_selected < 0 && Tool == EBuildingTool.None) || _pointer == null || _confirm == null || _cancel == null)
         {
             return;
         }
 
-        if (_cancel.WasPressedThisFrame())
+        if (_cancel.WasPressedThisFrame() || Keyboard.current?.escapeKey.wasPressedThisFrame == true)
         {
             Cancel();
             return;
@@ -222,12 +229,28 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         if (!Application.isFocused)
         {
             _pressed = false;
+            _toolPress = null;
             ClearUpgradePreview();
-            _preview.SetActive(false);
+
+            if (_preview != null)
+            {
+                _preview.SetActive(false);
+            }
+
             return;
         }
 
         bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+
+        if (Tool != EBuildingTool.None)
+        {
+            Vector2 pointer = _pointer.ReadValue<Vector2>();
+            CRecruitmentBuilding target = !overUi && _view.pixelRect.Contains(pointer)
+                ? PickBuilding(_view.ScreenPointToRay(pointer), Mathf.Infinity) : null;
+            UpdateTool(target, _confirm.WasPressedThisFrame(), _confirm.WasReleasedThisFrame(), _shift?.IsPressed() == true);
+            return;
+        }
+
         UpdatePlacement(_pointer.ReadValue<Vector2>(), _confirm.WasPressedThisFrame(), _confirm.WasReleasedThisFrame(), overUi);
     }
 
@@ -394,9 +417,13 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
     private void SetUpgradeTarget(CRecruitmentBuilding target)
     {
-        GameObject model = target != null && !target.ConstructionLocked ? target.NextStep?.Model : null;
+        GameObject model = Tool == EBuildingTool.Demolish
+            ? target != null && target.CanDemolish ? target.ModelSource : null
+            : target != null && !target.ConstructionLocked ? target.NextStep?.Model : null;
 
-        if (_upgradeTarget == target && _upgradeModel == model)
+        bool deferPreview = target != null && target.DustVisible;
+
+        if (_upgradeTarget == target && _upgradeModel == model && (model == null || deferPreview || _upgradePreview != null))
         {
             return;
         }
@@ -410,9 +437,12 @@ public sealed partial class CVillageConstruction : MonoBehaviour
             return;
         }
 
-        _preview.SetActive(false);
+        if (_preview != null)
+        {
+            _preview.SetActive(false);
+        }
 
-        if (model != null)
+        if (model != null && !deferPreview)
         {
             _upgradePreview = Instantiate(model, _staging.transform);
             _upgradePreview.SetActive(false);
@@ -431,10 +461,10 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         bool valid = target.CanUpgrade && _wallet.Balance >= target.UpgradeCost;
         _previewMaterial.SetColor("_BaseColor", valid ? new Color(0.36f, 0.92f, 0.64f, 0.58f) :
             new Color(1f, 0.22f, 0.24f, 0.52f));
-        string action = !target.CanUpgrade ? "신단 보상으로 강화 해금" : valid ? "클릭하여 강화" : "당근 부족";
+        string action = !target.CanUpgrade && _upgradeModel != null ? target.UnlockHint : valid ? "클릭하여 강화" : CResourceText.Carrot + " 부족";
         PlacementMessage = target.ConstructionLocked ? "전초기지를 먼저 수리하세요" :
             _upgradeModel == null ? "최고 레벨입니다 · 우클릭으로 취소" :
-            $"{target.DisplayName} Lv. {target.Level + 1} · 당근 {target.UpgradeCost} · {action}";
+            $"{target.DisplayName} Lv. {target.Level + 1} · {CResourceText.Carrot} {target.UpgradeCost} · {action}";
 
         if (pressed)
         {
@@ -497,12 +527,12 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         _preview.SetActive(true);
         _outside = false;
         bool valid = onGround && CanBuild();
-        int price = DiscountedCost(Cost(_selected), position);
+        int price = PlacementCost(_selected, position);
         _previewMaterial.SetColor("_BaseColor", valid ? new Color(0.2f, 0.64f, 1f, 0.52f) : new Color(1f, 0.22f, 0.24f, 0.52f));
         PlacementMessage = valid
             ? (_clearance.Count > 0 ? "건설 시 아군이 자리를 비웁니다 · 우클릭으로 취소" : "클릭 건설 · Shift 연속 건설 · 드래그 회전 · 우클릭 취소")
             : CountBuilt(_selected) >= Limit(_selected) ? "건설 상한 도달 · 같은 건물 위에서 강화"
-            : _wallet.Balance < price ? "건설 당근 부족 · 같은 건물 위에서 강화"
+            : _wallet.Balance < price ? "건설 " + CResourceText.Carrot + " 부족 · 같은 건물 위에서 강화"
             : _outside ? _zoneMessage
             : "이 위치에는 건설할 수 없습니다 · 우클릭으로 취소";
 
@@ -513,7 +543,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
         if (price < Cost(_selected))
         {
-            PlacementMessage = $"보스 홀 할인 · 당근 {Cost(_selected)} → {price}    {PlacementMessage}";
+            PlacementMessage = $"{(_options[_selected] is COutpostOption ? "증설 할인" : "보스 홀 할인")} · {CResourceText.Carrot} {Cost(_selected)} → {price}    {PlacementMessage}";
         }
 
         return valid;
@@ -524,7 +554,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         _outside = !InBuildZone(_selected, _preview.transform.position);
 
         if (_outside || !CanPlaceNew(_selected) || !CPathableGridHandler.HasInstance ||
-            _wallet.Balance < DiscountedCost(Cost(_selected), _preview.transform.position))
+            _wallet.Balance < PlacementCost(_selected, _preview.transform.position))
         {
             return false;
         }
@@ -640,7 +670,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         recruitment.Initialize(footprint, _factory, _wallet, option, model, _buildingScale);
         option.Configure(recruitment);
 
-        int paid = DiscountedCost(option.Cost, position);
+        int paid = PlacementCost(_selected, position);
 
         if (!_wallet.TrySpend(paid))
         {
@@ -650,19 +680,22 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
         _builtFrame = Time.frameCount;
         recruitment.RecordConstruction(paid);
-        recruitment.Settlement = _placement ?? new CSettlement(++_outpostSerial);
+        recruitment.Settlement = _placement ?? FoundTown();
 
         if (recruitment.IsOutpost)
         {
-            recruitment.Settlement.Outpost = recruitment;
+            recruitment.Settlement.Posts.Add(recruitment);
+            recruitment.Settlement.RefreshPosts();
         }
 
+        _wallet.Shrine?.RecordFacility(recruitment.TypeIndex);
         _built.Add(recruitment);
         building.SetActive(true);
 
         ExtendClickVolume(building, footprint.GetComponent<BoxCollider>());
         RefreshServices();
         recruitment.AssignUnhoused();
+        recruitment.ShowWorkEffect(EBuildingEffect.Build);
         int repeat = _repeat ? _selected : -1;
         Cancel();
 
@@ -687,7 +720,12 @@ public sealed partial class CVillageConstruction : MonoBehaviour
             return false;
         }
 
-        Cancel();
+        if (Tool != EBuildingTool.Demolish)
+        {
+            Cancel();
+        }
+
+        building.ShowWorkEffect(EBuildingEffect.Demolish);
         building.DetachResidents();
         building.gameObject.SetActive(false);
         RefreshServices();
@@ -789,6 +827,9 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
     public void Cancel()
     {
+        Tool = EBuildingTool.None;
+        _toolPress = null;
+        _upgradeBatch.Clear();
         ClearRanges();
         ClearUpgradePreview();
         _repeat = false;

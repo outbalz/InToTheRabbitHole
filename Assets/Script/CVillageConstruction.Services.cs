@@ -70,6 +70,7 @@ public sealed partial class CVillageConstruction
 
     internal void RefreshServices()
     {
+        UpdateResearchRewards();
         float income = 0;
 
         foreach (CRecruitmentBuilding building in _built)
@@ -111,26 +112,6 @@ public sealed partial class CVillageConstruction
             return;
         }
 
-        foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
-        {
-            if (!unit.IsAlive || unit.Role == EUnitNavigationRole.Enemy || unit.Health.CurrentHealth >= unit.Health.MaximumHealth)
-            {
-                continue;
-            }
-
-            float rate = 0;
-
-            foreach (CRecruitmentBuilding building in _built)
-            {
-                if (building != null && building.isActiveAndEnabled && building.Service is CClinicOption clinic &&
-                    building.DefenseTeam == unit.TeamId && CNavigationScheduler.PlanarDistanceSquared(
-                        building.transform.position, unit.transform.position) <= building.Radius * building.Radius)
-                {
-                    rate = Mathf.Max(rate, CServiceOption.At(clinic.HealPerSecond, building.Level));
-                }
-            }
-
-            unit.Health.Heal(rate * elapsed);
-        }
+        CRecruitmentBuilding.TreatAll(CPathableGridHandler.Instance.Navigation, _built, elapsed);
     }
 }

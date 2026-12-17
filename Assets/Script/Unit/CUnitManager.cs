@@ -48,6 +48,7 @@ public class CUnitManager : MonoBehaviour
     internal int SpawnVersion => _spawnVersion;
     internal Vector3 SpawnPoint { get; private set; }
     internal bool Retreating { get; set; }
+    internal bool Rallying { get; set; }
     internal int SupportCapacity { get; set; } = 8;
     internal CRecruitmentBuilding AssignedOutpost => _outpost != null && _outpost.isActiveAndEnabled ? _outpost : null;
 
@@ -152,6 +153,7 @@ public class CUnitManager : MonoBehaviour
         _spawnVersion++;
         SpawnPoint = transform.position;
         Retreating = false;
+        Rallying = false;
         SupportCapacity = 8;
         ReleaseOutpost();
         Definition = definition;
@@ -302,6 +304,7 @@ public class CUnitManager : MonoBehaviour
         if (outpost.TryReserveGuard(this))
         {
             _outpost = outpost;
+            Stats.RefreshGuard();
         }
     }
 
@@ -314,6 +317,7 @@ public class CUnitManager : MonoBehaviour
 
         _outpost.ReleaseGuard(this);
         _outpost = null;
+        Stats.RefreshGuard();
         _navigation.ResetFollowing();
     }
 

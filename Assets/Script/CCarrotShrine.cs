@@ -19,10 +19,11 @@ public sealed class CCarrotShrine : MonoBehaviour
     [SerializeField, Min(0)] private float _greenhouseBonus = 0.1f;
     [SerializeField] private GameObject _carrot;
     [SerializeField] private CEnemyWaveSpawner _waves;
+    [SerializeField, Tooltip("최종 보스를 모두 처치하고 전투가 멈춘 뒤 호출됩니다. 엔딩 연출을 연결하세요.")]
+    private UnityEngine.Events.UnityEvent _onCleared = new();
     [Header("건물별 전체 건설 상한")]
     [SerializeField] private SOShrineRewards _rewardSettings;
     [SerializeField, Range(1, 9)] private int _startingHalls = 9;
-    [SerializeField, Min(1)] private int _startingHouses = 26;
     [SerializeField, Min(1)] private int _startingOutposts = 8;
     [SerializeField, Min(1)] private int _startingGreenhouses = 8;
     [SerializeField, Min(1)] private int _startingClinics = 8;
@@ -34,8 +35,6 @@ public sealed class CCarrotShrine : MonoBehaviour
     private readonly Dictionary<CRule, int> _picks = new();
     private float _earnedIncome;
     private float _earnedEfficiency;
-    private readonly int[] _unlocked = { 1, 1, 1, 1, 1, 1 };
-    private int[] _limits;
     private float _nextScan;
     private float _resumeAt;
     private int _highest = 1;
@@ -44,7 +43,10 @@ public sealed class CCarrotShrine : MonoBehaviour
     public int Progress { get; private set; }
     public int Required => _required;
     public bool AtMaximum => Level >= _maxLevel;
-    public bool Ready => !AtMaximum && Progress >= Required && !Choosing;
+    public bool BossActive => _waves != null && _waves.BossActive;
+    internal string AssaultWarning => BossActive ? _waves.Warning : "";
+    public bool Cleared { get; private set; }
+    public bool Ready => !AtMaximum && Progress >= Required && !Choosing && !BossActive && !Cleared;
     public bool Choosing => _offers.Count > 0;
     public bool FirstVisit => Level >= _highest;
     public float IncomeBonus => (Level - 1) * _baseBonus + _earnedIncome;
@@ -64,14 +66,19 @@ public sealed class CCarrotShrine : MonoBehaviour
         _ => throw new System.ArgumentException(nameof(option))
     };
 
-    internal int Limit(int type) => _limits[type];
-    internal int Unlocked(int type) => _unlocked[type];
-
-    private void Awake()
+    internal int Limit(CBuildingOption option) => option switch
     {
-        _limits = new[] { _startingHalls, _startingHouses, _startingOutposts,
-            _startingGreenhouses, _startingClinics, _startingArmories };
-    }
+        CBossHallOption => _startingHalls,
+        CRecruitHouseOption when option.Progression != null && option.Progression.Settings is SOBuildingProgression.CHouse house => house.Limit,
+        COutpostOption => _startingOutposts,
+        CGreenhouseOption => _startingGreenhouses,
+        CClinicOption => _startingClinics,
+        CArmoryOption => _startingArmories,
+        _ => 0
+    };
+
+    internal int RequiredShrineLevel(int buildingLevel) => _rewardSettings.RequiredShrineLevel(buildingLevel);
+    internal bool CanReachBuildingLevel(int buildingLevel) => _highest >= RequiredShrineLevel(buildingLevel);
 
     private void OnEnable()
     {
@@ -87,13 +94,31 @@ public sealed class CCarrotShrine : MonoBehaviour
     {
         _attacks.Remove(unit);
 
-        if (unit.gameObject.scene != gameObject.scene || unit.Retreating || Progress >= Required)
+        if (unit.gameObject.scene != gameObject.scene || unit.Retreating || Cleared)
+        {
+            return;
+        }
+
+        bool boss = _waves != null && _waves.RecordDefeat(unit);
+
+        if (boss)
+        {
+            Cleared = AtMaximum && !BossActive;
+            Notice?.Invoke($"{unit.Definition.DisplayName} 처치");
+        }
+        else if (Progress >= Required)
         {
             return;
         }
 
         Progress = Mathf.Min(Required, Progress + _perKill);
         Changed?.Invoke();
+
+        if (Cleared)
+        {
+            _onCleared.Invoke();
+        }
+
     }
 
     public void Upgrade()
@@ -104,6 +129,7 @@ public sealed class CCarrotShrine : MonoBehaviour
         }
 
         Level++;
+        _waves?.CheckMilestone();
         Progress = AtMaximum ? Required : 0;
 
         if (Level > _highest)
@@ -119,24 +145,68 @@ public sealed class CCarrotShrine : MonoBehaviour
         Changed?.Invoke();
     }
 
+    private readonly HashSet<ELeaderReward> _owned = new();
+    internal bool Has(ELeaderReward id) => _owned.Contains(id);
+    private readonly Dictionary<EBossSkill, string> _rewardNames = new();
+    internal string RewardNames(EBossSkill kind) => _rewardNames.TryGetValue(kind, out string names) ? names : "";
+    internal CLeaderRewards Values => _rewardSettings.Leaders;
+
+    private readonly HashSet<EFacilityReward> _facilities = new();
+    private readonly HashSet<SOShrineRewards.EBuilding> _builtTypes = new();
+    internal CFacilityRewards FacilityValues => _rewardSettings.Facilities;
+    internal bool Granted(EFacilityReward id) => _facilities.Contains(id);
+
+    internal void RecordFacility(int type)
+    {
+        if (type is 2 or 4 or 5)
+        {
+            _builtTypes.Add((SOShrineRewards.EBuilding)type);
+        }
+    }
+
     private void DrawRewards()
     {
         List<CRule> pool = new();
 
         foreach (CRule rule in _rewardSettings.Rules)
         {
-            int type = (int)rule.Building;
             _picks.TryGetValue(rule, out int taken);
 
             if (rule.Weight <= 0 || rule.Amount <= 0 || Level < rule.MinLevel || Level > rule.MaxLevel ||
                 (rule.MaxPicks > 0 && taken >= rule.MaxPicks) ||
-                (rule.Effect == EReward.Unlock && _unlocked[type] >= 5) ||
-                rule.Effect == EReward.Capacity)
+                rule.Effect is not (EReward.Carrots or EReward.Income or EReward.Greenhouse))
             {
                 continue;
             }
 
             pool.Add(rule);
+        }
+
+        int highestTower = 0;
+
+        foreach (CRecruitmentBuilding hall in FindObjectsByType<CRecruitmentBuilding>(FindObjectsSortMode.None))
+        {
+            if (hall.gameObject.scene != gameObject.scene || !hall.isActiveAndEnabled)
+            {
+                continue;
+            }
+
+            RecordFacility(hall.TypeIndex);
+
+            if (hall.IsOutpost)
+            {
+                highestTower = Mathf.Max(highestTower, hall.Level);
+            }
+
+            if (hall.TypeIndex == 0 && hall.BossDefinition?.BossSkill != null)
+            {
+                Values.Collect(hall, _owned, pool);
+            }
+        }
+
+        foreach (SOShrineRewards.EBuilding type in _builtTypes)
+        {
+            FacilityValues.Collect(type, highestTower, _facilities, pool);
         }
 
         while (pool.Count > 0 && _offers.Count < 3)
@@ -158,8 +228,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
             CRule pick = pool[index];
             _offers.Add(pick);
-            pool.RemoveAll(r => r.Effect == pick.Effect &&
-                (r.Effect is not (EReward.Unlock or EReward.Capacity) || r.Building == pick.Building));
+            pool.RemoveAll(r => r == pick || (!pick.Unique && !r.Unique && r.Effect == pick.Effect));
         }
 
         AddReserve(EReward.Carrots, "당근 보급", _rewardSettings.ReserveCarrots);
@@ -169,7 +238,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
     private void AddReserve(EReward effect, string title, float amount)
     {
-        if (_offers.Count < 3 && !_offers.Exists(rule => rule.Effect == effect))
+        if (_offers.Count < 3 && !_offers.Exists(rule => !rule.Unique && rule.Effect == effect))
         {
             _offers.Add(new CRule { Effect = effect, Title = title, Amount = amount });
         }
@@ -179,23 +248,28 @@ public sealed class CCarrotShrine : MonoBehaviour
 
     private static int Units(CRule rule) => Mathf.Max(1, Mathf.RoundToInt(rule.Amount));
 
-    private int Result(CRule rule)
-    {
-        int type = (int)rule.Building;
-        return rule.Effect == EReward.Unlock ? Mathf.Min(5, _unlocked[type] + Units(rule)) :
-            Mathf.Min(type == 0 ? 9 : int.MaxValue, _limits[type] + Units(rule));
-    }
-
     public string Offer(int index)
     {
         CRule reward = _offers[index];
-        int type = (int)reward.Building;
+        if (reward.LeaderReward.HasValue)
+        {
+            return reward.Captain;
+        }
+
+        if (reward.FacilityReward.HasValue)
+        {
+            return reward.Building switch
+            {
+                SOShrineRewards.EBuilding.Outpost => "전초기지",
+                SOShrineRewards.EBuilding.Clinic => "의료소",
+                _ => "무기고"
+            };
+        }
+
         return reward.Effect switch
         {
-            EReward.Unlock => $"강화 해금  Lv. {_unlocked[type]} → {Result(reward)}",
-            EReward.Capacity => $"건설 상한  {_limits[type]} → {Result(reward)}",
-            EReward.Carrots => $"당근 +{Units(reward)}개",
-            EReward.Income => $"초당 당근 +{reward.Amount:0.##}",
+            EReward.Carrots => $"{CResourceText.Carrot} +{Units(reward)}개",
+            EReward.Income => $"초당 {CResourceText.Carrot} +{reward.Amount:0.##}",
             _ => $"온실 효율 +{reward.Amount:0.##}%p"
         };
     }
@@ -208,20 +282,37 @@ public sealed class CCarrotShrine : MonoBehaviour
         }
 
         CRule reward = _offers[index];
-        int type = (int)reward.Building;
         string label = $"{reward.Title} · {Offer(index)}";
+        _offers.Clear();
+
+        if (reward.FacilityReward is EFacilityReward facility)
+        {
+            if (_facilities.Add(facility))
+            {
+                GetComponent<CVillageConstruction>()?.ApplyFacilityReward(facility);
+            }
+
+            Notice?.Invoke(label);
+            Changed?.Invoke();
+            return;
+        }
+
+        if (reward.LeaderReward is ELeaderReward id)
+        {
+            _owned.Add(id);
+            EBossSkill kind = CLeaderRewards.OwnerOf(id);
+            string names = RewardNames(kind);
+            _rewardNames[kind] = string.IsNullOrEmpty(names) ? reward.Title : names + " · " + reward.Title;
+            Notice?.Invoke(label);
+            Changed?.Invoke();
+            return;
+        }
+
         _picks.TryGetValue(reward, out int taken);
         _picks[reward] = taken + 1;
-        _offers.Clear();
 
         switch (reward.Effect)
         {
-            case EReward.Unlock:
-                _unlocked[type] = Result(reward);
-                break;
-            case EReward.Capacity:
-                _limits[type] = Result(reward);
-                break;
             case EReward.Carrots:
                 GetComponent<CCarrotWallet>().Grant(Units(reward));
                 break;
@@ -239,7 +330,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
     private void Update()
     {
-        if (Choosing || Time.time < _nextScan || Respite > 0 || !CPathableGridHandler.HasInstance)
+        if (Cleared || Choosing || Time.time < _nextScan || Respite > 0 || !CPathableGridHandler.HasInstance)
         {
             return;
         }
@@ -266,7 +357,7 @@ public sealed class CCarrotShrine : MonoBehaviour
         {
             int cell = enemy.Navigation.OccupiedCell;
 
-            if (cell < 0 || !enemy.Navigation.IsSettled || enemy.Combat?.CanAdvanceObjective == false ||
+            if (cell < 0 || enemy.Rallying || !enemy.Navigation.IsSettled || enemy.Combat?.CanAdvanceObjective == false ||
                 map.ObjectiveStep(cell) != cell)
             {
                 _attacks.Remove(enemy);
@@ -294,7 +385,16 @@ public sealed class CCarrotShrine : MonoBehaviour
 
     private void TakeHit()
     {
-        Progress = Mathf.Max(0, Progress - _perAttack);
+        CVillageConstruction village = GetComponent<CVillageConstruction>();
+        village?.RitualEvent(EOfferingTrigger.Shrine);
+        int damage = Mathf.RoundToInt(_perAttack * Mathf.Clamp01(1 - (village?.Blessing(4) ?? 0) * 0.01f));
+
+        if (damage == 0)
+        {
+            return;
+        }
+
+        Progress = Mathf.Max(0, Progress - damage);
 
         if (Progress == 0)
         {
@@ -322,7 +422,7 @@ public sealed class CCarrotShrine : MonoBehaviour
         }
         else
         {
-            Notice?.Invoke($"신단 피격  −{_perAttack}");
+            Notice?.Invoke($"신단 피격  −{damage}");
         }
 
         Changed?.Invoke();

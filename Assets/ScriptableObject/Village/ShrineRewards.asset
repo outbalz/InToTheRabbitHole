@@ -12,17 +12,167 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7dd7b8b4091750841843e63596b8f7c6, type: 3}
   m_Name: ShrineRewards
   m_EditorClassIdentifier: Assembly-CSharp::SOShrineRewards
+  Facilities:
+    TwinLevel: 3
+    TwinPower: 45
+    TwinOffset: 0.52
+    BellContact: 12
+    BellReset: 8
+    BellRadius: 9
+    BellDuration: 6
+    BellSpeed: 25
+    RepairThreshold: 35
+    RepairTicks: 5
+    RepairHeal: 4
+    RepairCooldown: 45
+    ShiftRadius: 8
+    ShiftSpeed: 6
+    ShiftCount: 5
+    FortRadius: 7
+    FortReduction: 12
+    FortThreshold: 50
+    FortWeak: 6
+    GuardRadius: 10
+    GuardAttack: 15
+    GuardArmor: 3
+    RemoteStart: 20
+    RemoteStep: 5
+    RemoteHealth: 5
+    RemoteCap: 30
+    FrontDiscount: 50
+    BoxStorage: 10
+    BoxThreshold: 60
+    BoxUse: 5
+    BoxCooldown: 2
+    FocusThreshold: 40
+    FocusExtra: 150
+    WaveCharge: 20
+    WaveRadius: 1.5
+    WaveHeal: 8
+    WaveCooldown: 8
+    MedicReduction: 20
+    MedicMinimum: 1
+    RescueLife: 1
+    RescueTicks: 2
+    RescueHeal: 15
+    RescueCooldown: 60
+    RescueLock: 90
+    PrecisionExtra: 50
+    PrecisionThreshold: 25
+    PrecisionCritical: 100
+    StimSpeed: 15
+    LabLevel: 5
+    LabStart: 2
+    LabRate: 15
+    LabCount: 3
+    VolleyCount: 3
+    VolleyWindow: 2
+    VolleyDuration: 4
+    VolleyDamage: 18
+    SpecialLevels: 2
+    SupplyWait: 8
+    SupplyDuration: 3
+    SupplySpeed: 30
+    SupportRatio: 50
+    ReloadWait: 4
+    ReloadRate: 25
+    CaptainDuration: 5
+    CaptainDamage: 30
+    TrainingWindow: 1.5
+    TrainingCount: 3
+    TrainingDuration: 2
+    TrainingSlow: 25
+    TrainingBoss: 10
+    TrainingCooldown: 4
+    TrainingFalloff: 50
+    TrainingRange: 3
+    TrainingPush: 0.8
+    TrainingLock: 3
+  Leaders:
+    ChainDelay: 0.3
+    ChainRadius: 2
+    ChainPower: 60
+    ExtraDistance: 4
+    ExtraCount: 2
+    ExtraDelay: 0.6
+    ExtraPower: 65
+    InspireSeconds: 4
+    InspireSpeed: 20
+    ImproviseCount: 4
+    ImproviseRate: 10
+    RestHoldPosition: 1
+    RestWindow: 4
+    RestTravel: 0.5
+    RestExtra: 0.8
+    MarkSeconds: 3
+    MarkDamage: 20
+    WideAngle: 30
+    WideLimit: 120
+    SlowSeconds: 3
+    SlowRate: 35
+    PreventRatio: 60
+    PreventSeconds: 6
+    PreventCap: 15
+    MedicineRadius: 3
+    MedicineSeconds: 5
+    MedicineHeal: 3
+    FirstAidThreshold: 40
+    FirstAidHeal: 20
+    ClinicDelay: 1
+    ClinicHeal: 8
+    FourthPower: 100
+    PushDistance: 1.5
+    FinishDamage: 50
+    FinishBoss: 25
+    RefillLeader: 100
+    RefillSquad: 50
+    BarrierShield: 12
+    BarrierCap: 25
+    TowerReduction: 35
+    SnackSeconds: 3
+    SnackHeal: 4
+    RageAttack: 5
+    RageInterval: 0.5
+    RageCount: 5
+    RageExtra: 3
+    SoloRadius: 10
+    SoloExtra: 3
+    ComradeRadius: 6
+    ComradeRatio: 50
+    LastThreshold: 40
+    LastSeconds: 5
+    LastShield: 20
+    FightExtra: 1
+    SpreadRadius: 2
+    SpreadSeconds: 3
+    SpreadCount: 2
+    SymbiosisHeal: 3
+    ParasiteWait: 1
+    ParasiteArmor: 4
+    ParasiteSeconds: 2
+    GrowSeconds: 4
+    GrowRate: 15
+    GrowCap: 160
+    MobilizeCount: 2
+    HonorDamage: 5
+    HonorCount: 6
+    ProtectThreshold: 40
+    ProtectSeconds: 6
+    ProtectSpeed: 35
+    ProtectReduction: 20
+    ProtectCooldown: 20
+    EveryoneRadius: 7
+    ExperienceExtra: 10
+    WarmupWait: 1
+    WarmupReset: 5
+    JournalStep: 3
+    JournalCount: 3
+    StudyAmount: 1
+  BuildingLevel2: 3
+  BuildingLevel3: 7
+  BuildingLevel4: 11
+  BuildingLevel5: 15
   Rules:
-  - Title: "\uBCF4\uC2A4 \uD640 \uAC15\uD654"
-    Description: "\uB2F9\uADFC\uC744 \uC0AC\uC6A9\uD574 \uAC74\uBB3C\uC744 \uB2E4\uC74C
-      \uB2E8\uACC4\uB85C \uAC15\uD654\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4."
-    Effect: 0
-    Building: 0
-    Amount: 1
-    Weight: 1
-    MinLevel: 2
-    MaxLevel: 20
-    MaxPicks: 4
   - Title: "\uBCF4\uC2A4 \uD640 \uC99D\uC124"
     Description: "\uBCF4\uC2A4 \uD640 \uAC74\uC124 \uAC00\uB2A5 \uC218\uAC00 \uB298\uC5B4\uB0A9\uB2C8\uB2E4."
     Effect: 1
@@ -32,16 +182,6 @@ MonoBehaviour:
     MinLevel: 2
     MaxLevel: 20
     MaxPicks: 8
-  - Title: "\uC8FC\uD0DD \uAC15\uD654"
-    Description: "\uB2F9\uADFC\uC744 \uC0AC\uC6A9\uD574 \uAC74\uBB3C\uC744 \uB2E4\uC74C
-      \uB2E8\uACC4\uB85C \uAC15\uD654\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4."
-    Effect: 0
-    Building: 1
-    Amount: 1
-    Weight: 1.5
-    MinLevel: 2
-    MaxLevel: 20
-    MaxPicks: 4
   - Title: "\uC8FC\uD0DD \uC99D\uC124"
     Description: "\uC8FC\uD0DD \uAC74\uC124 \uAC00\uB2A5 \uC218\uAC00 \uB298\uC5B4\uB0A9\uB2C8\uB2E4."
     Effect: 1
@@ -51,16 +191,6 @@ MonoBehaviour:
     MinLevel: 2
     MaxLevel: 20
     MaxPicks: 3
-  - Title: "\uC804\uCD08\uAE30\uC9C0 \uAC15\uD654"
-    Description: "\uB2F9\uADFC\uC744 \uC0AC\uC6A9\uD574 \uAC74\uBB3C\uC744 \uB2E4\uC74C
-      \uB2E8\uACC4\uB85C \uAC15\uD654\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4."
-    Effect: 0
-    Building: 2
-    Amount: 1
-    Weight: 1
-    MinLevel: 2
-    MaxLevel: 20
-    MaxPicks: 4
   - Title: "\uC804\uCD08\uAE30\uC9C0 \uC99D\uC124"
     Description: "\uC804\uCD08\uAE30\uC9C0 \uAC74\uC124 \uAC00\uB2A5 \uC218\uAC00
       \uB298\uC5B4\uB0A9\uB2C8\uB2E4."
@@ -71,16 +201,6 @@ MonoBehaviour:
     MinLevel: 2
     MaxLevel: 20
     MaxPicks: 0
-  - Title: "\uC628\uC2E4 \uAC15\uD654"
-    Description: "\uB2F9\uADFC\uC744 \uC0AC\uC6A9\uD574 \uB2E4\uC74C \uB2E8\uACC4\uB85C
-      \uAC15\uD654\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4."
-    Effect: 0
-    Building: 3
-    Amount: 1
-    Weight: 1
-    MinLevel: 2
-    MaxLevel: 20
-    MaxPicks: 4
   - Title: "\uC628\uC2E4 \uC99D\uC124"
     Description: "\uC628\uC2E4 \uAC74\uC124 \uAC00\uB2A5 \uC218\uAC00 \uB298\uC5B4\uB0A9\uB2C8\uB2E4."
     Effect: 1
@@ -90,16 +210,6 @@ MonoBehaviour:
     MinLevel: 2
     MaxLevel: 20
     MaxPicks: 3
-  - Title: "\uC758\uB8CC\uC18C \uAC15\uD654"
-    Description: "\uB2F9\uADFC\uC744 \uC0AC\uC6A9\uD574 \uB2E4\uC74C \uB2E8\uACC4\uB85C
-      \uAC15\uD654\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4."
-    Effect: 0
-    Building: 4
-    Amount: 1
-    Weight: 1
-    MinLevel: 2
-    MaxLevel: 20
-    MaxPicks: 4
   - Title: "\uC758\uB8CC\uC18C \uC99D\uC124"
     Description: "\uC758\uB8CC\uC18C \uAC74\uC124 \uAC00\uB2A5 \uC218\uAC00 \uB298\uC5B4\uB0A9\uB2C8\uB2E4."
     Effect: 1
@@ -109,16 +219,6 @@ MonoBehaviour:
     MinLevel: 2
     MaxLevel: 20
     MaxPicks: 3
-  - Title: "\uBB34\uAE30\uACE0 \uAC15\uD654"
-    Description: "\uB2F9\uADFC\uC744 \uC0AC\uC6A9\uD574 \uB2E4\uC74C \uB2E8\uACC4\uB85C
-      \uAC15\uD654\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4."
-    Effect: 0
-    Building: 5
-    Amount: 1
-    Weight: 1
-    MinLevel: 2
-    MaxLevel: 20
-    MaxPicks: 4
   - Title: "\uBB34\uAE30\uACE0 \uC99D\uC124"
     Description: "\uBB34\uAE30\uACE0 \uAC74\uC124 \uAC00\uB2A5 \uC218\uAC00 \uB298\uC5B4\uB0A9\uB2C8\uB2E4."
     Effect: 1

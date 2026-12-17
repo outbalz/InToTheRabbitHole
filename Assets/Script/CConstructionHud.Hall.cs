@@ -33,12 +33,7 @@ public sealed partial class CConstructionHud
             string cap = building.HallCap == int.MaxValue ? "무제한" : building.HallCap.ToString();
             string label = i == 0 ? $"능력치 +{settings.StatPercent:0.#}%" :
                 i == 1 ? $"패시브 +{settings.PassivePercent:0.#}%" : $"자동시전 +{settings.SkillPercent:0.#}%";
-            string action = capped ? "상한 도달" : $"당근 {cost}";
-
-            if (!capped && discount > 0)
-            {
-                action = $"<color=#FFE5AC>{action} (-{discount}%)</color>";
-            }
+            string action = ResearchPrice(cost, discount, capped);
 
             Button button = _hallButtons[i];
             button.interactable = !capped && _wallet.Balance >= cost;

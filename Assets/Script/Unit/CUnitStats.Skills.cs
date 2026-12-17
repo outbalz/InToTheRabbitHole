@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using R = ELeaderReward;
 
 public sealed partial class CUnitStats
 {
@@ -21,6 +22,12 @@ public sealed partial class CUnitStats
     {
         if (bonus > 0)
         {
+            if (_markEnd > Time.time || (_bonuses != null && _bonuses.Exists(entry =>
+                entry.End > Time.time && (entry.Id is R.Slow or R.Parasite || entry.Facility == EFacilityReward.Training))))
+            {
+                return 1 + bonus * 0.01f;
+            }
+
             foreach (CEffect effect in _effects)
             {
                 if (effect.Active && (effect.Data.IsDebuff || effect.Data.Target == EEffectTarget.EnemyAura))
@@ -182,7 +189,10 @@ public sealed partial class CUnitStats
 
         foreach (CUnitManager unit in map.RegisteredUnits)
         {
-            if (unit.Leader != _owner || !Valid(unit) || unit.Stats.Find(skill.Effect, _owner) != null)
+            bool guest = Has(ELeaderReward.Everyone) && unit.TeamId == _owner.TeamId && unit.Role == EUnitNavigationRole.Support &&
+                Distance(_owner.transform.position, unit) <= Settings.EveryoneRadius * Settings.EveryoneRadius;
+
+            if ((!guest && unit.Leader != _owner) || !Valid(unit) || unit.Stats.Find(skill.Effect, unit) != null)
             {
                 continue;
             }
@@ -297,21 +307,62 @@ public sealed partial class CUnitStats
         Vector3 center = _owner.transform.position;
         Collect(map, center, radius, true);
         bool used = false;
+        CUnitManager patient = null;
+
+        if (skill.Kind == EBossSkill.Treatment)
+        {
+            foreach (CUnitManager ally in _targets)
+            {
+                if (ally.Health.CurrentHealth < ally.Health.MaximumHealth &&
+                    (patient == null || HealthPercent(ally) < HealthPercent(patient)))
+                {
+                    patient = ally;
+                }
+            }
+
+            if (patient == null)
+            {
+                return false;
+            }
+
+            if (!Has(ELeaderReward.FirstAid) || HealthPercent(patient) > Settings.FirstAidThreshold)
+            {
+                patient = null;
+            }
+        }
 
         foreach (CUnitManager unit in _targets)
         {
             if (skill.Kind == EBossSkill.Survival && unit != _owner ||
-                skill.Kind == EBossSkill.Treatment && unit.Health.CurrentHealth >= unit.Health.MaximumHealth)
+                skill.Kind == EBossSkill.Treatment && !Has(ELeaderReward.Prevent) && unit.Health.CurrentHealth >= unit.Health.MaximumHealth)
             {
                 continue;
             }
 
             if (skill.HealPercent > 0)
             {
-                unit.Health.Heal(unit.Health.MaximumHealth * skill.HealPercent * SkillPower * 0.01f);
+                float amount = unit.Health.MaximumHealth * skill.HealPercent * SkillPower * 0.01f;
+
+                if (Has(ELeaderReward.Prevent))
+                {
+                    Prevention(unit, amount);
+                }
+
+                unit.Health.Heal(amount);
+
+                if (unit == patient)
+                {
+                    HealPercent(unit, Settings.FirstAidHeal);
+                }
             }
 
             unit.Stats.ApplyEffect(skill.Effect, _owner);
+
+            if (skill.Kind == EBossSkill.Rally)
+            {
+                ProtectUnit(unit, skill.Effect.Duration);
+            }
+
             if (skill.CastEffect == null)
             {
                 Spark(unit.transform.position, 0.45f, 10);
@@ -319,6 +370,27 @@ public sealed partial class CUnitStats
 
             Emblem(unit.transform.position, skill.Kind);
             used = true;
+        }
+
+        if (used && (Has(ELeaderReward.Clinic) || Has(ELeaderReward.Tower)))
+        {
+            Buildings(center, radius, skill);
+        }
+
+        if (used && Has(ELeaderReward.Medicine))
+        {
+            _owner.StartCoroutine(Medicine(center, _owner.SpawnVersion));
+        }
+
+        if (used && skill.Kind == EBossSkill.Survival && (Has(ELeaderReward.Solo) || Has(ELeaderReward.Comrade)))
+        {
+            Survival(map, skill);
+        }
+
+        if (skill.Kind == EBossSkill.Rally)
+        {
+            _rageStacks = 0;
+            _nextRage = 0;
         }
 
         float scale = skill.Kind == EBossSkill.Treatment ? radius / skill.Radius : 1;
@@ -365,6 +437,11 @@ public sealed partial class CUnitStats
         }
 
         ApplyStrike(skill);
+
+        if (skill.Kind == EBossSkill.Grenade)
+        {
+            BlastRewards(map, skill, center, radius, Get(EStatType.AttackPower) * skill.AttackPercent * SkillPower * 0.01f);
+        }
     }
 
     private void ApplyStrike(SOBossSkill skill)
@@ -376,8 +453,27 @@ public sealed partial class CUnitStats
             if (skill.AttackPercent > 0)
             {
                 float attack = Get(EStatType.AttackPower) * skill.AttackPercent * SkillPower * 0.01f;
-                float armor = Mathf.Max(0, enemy.Health.Armor - Get(EStatType.ArmorPenetration));
-                enemy.Health.ApplyDamage(Mathf.Max(1, attack - armor) * enemy.Stats.StatusMultiplier(Get(EStatType.StatusDamage)));
+                if (skill.Kind == EBossSkill.Suppression)
+                {
+                    Suppress(enemy, skill);
+                }
+
+                if (_lastPulse && Has(R.Fourth))
+                {
+                    attack *= Settings.FourthPower * 0.01f;
+                }
+
+                if (_lastPulse && Has(R.Finish))
+                {
+                    attack *= 1 + (enemy.Stats.Milestone ? Settings.FinishBoss : Settings.FinishDamage) * 0.01f;
+                }
+
+                Deal(enemy, attack);
+
+                if (_lastPulse && Has(R.Push) && !enemy.Stats.Milestone && enemy.IsAlive)
+                {
+                    enemy.Navigation.PushAway(_owner.transform.position, Settings.PushDistance);
+                }
             }
         }
     }
@@ -401,9 +497,12 @@ public sealed partial class CUnitStats
 
         CCarrotWallet wallet = skill.Kind == EBossSkill.Escort ? Object.FindFirstObjectByType<CCarrotWallet>() : null;
         float engaged = -1;
+        float lastContact = float.NegativeInfinity;
+        bool fresh = true;
 
         while (_owner.IsAlive)
         {
+            float previousTick = Time.time;
             yield return tick;
             CNavigationScheduler map = CPathableGridHandler.HasInstance ? CPathableGridHandler.Instance.Navigation : null;
 
@@ -417,9 +516,42 @@ public sealed partial class CUnitStats
                 YieldSquad(map, skill);
             }
 
-            if (Time.time < _readyAt && skill.Kind == EBossSkill.Adaptation && NearestEnemy(map, skill.Range) == null)
+            float elapsed = Time.time - previousTick;
+
+            if (Has(R.Rest))
             {
-                engaged = -1;
+                TrackMovement();
+            }
+
+            if (Has(R.Improvise) && Time.time < _readyAt)
+            {
+                Collect(map, _owner.transform.position, skill.Range, false);
+
+                if (_targets.Count >= Settings.ImproviseCount)
+                {
+                    _readyAt -= elapsed * _targets.Count * Settings.ImproviseRate * 0.01f;
+                }
+            }
+
+            if (skill.Kind == EBossSkill.Adaptation)
+            {
+                if (Has(R.Study))
+                {
+                    Study(skill);
+                }
+
+                if (NearestEnemy(map, skill.Range) == null)
+                {
+                    if (!Has(R.Warmup) || Time.time - lastContact >= Settings.WarmupReset)
+                    {
+                        engaged = -1;
+                        fresh = true;
+                    }
+
+                    continue;
+                }
+
+                lastContact = Time.time;
             }
 
             if (Time.time < _readyAt || Get(EStatType.Stun) > 0)
@@ -432,7 +564,12 @@ public sealed partial class CUnitStats
 
             if (skill.Kind == EBossSkill.Escort)
             {
-                used = Promote(map, skill, wallet);
+                int count = Has(ELeaderReward.Mobilize) ? Settings.MobilizeCount : 1;
+
+                for (int i = 0; i < count && Promote(map, skill, wallet); i++)
+                {
+                    used = true;
+                }
             }
             else if (skill.Kind == EBossSkill.Treatment || skill.Kind == EBossSkill.Survival)
             {
@@ -461,22 +598,54 @@ public sealed partial class CUnitStats
                         engaged = Time.time;
                     }
 
-                    if (skill.Kind == EBossSkill.Adaptation && Time.time - engaged < skill.Cooldown)
+                    if (skill.Kind == EBossSkill.Adaptation && fresh &&
+                        Time.time - engaged < (Has(R.Warmup) ? Settings.WarmupWait : skill.Cooldown))
                     {
                         continue;
                     }
 
                     used = Support(map, skill, radius);
+                    fresh = false;
+
+                    if (Has(R.Study))
+                    {
+                        Study(skill);
+                    }
                 }
                 else if (skill.Kind == EBossSkill.Spores)
                 {
-                    float end = Time.time + skill.FieldSeconds;
+                    float started = Time.time;
+                    float end = started + skill.FieldSeconds;
+                    _fieldCenter = point;
+                    _fieldRadius = radius;
+                    _fieldEnd = end;
+                    _spawned = 0;
+
+                    if (Has(R.Spread))
+                    {
+                        _clouds ??= new();
+                        CUnitHealth.EnemyDefeated += SpreadOnDeath;
+                        _owner.StartCoroutine(SmallClouds(map, skill, _owner.SpawnVersion));
+                    }
                     float nextCloud = 0;
 
                     while (Time.time < end)
                     {
                         bool pulse = Time.time >= nextCloud;
-                        Strike(map, skill, point, radius, pulse);
+                        if (Has(R.Grow))
+                        {
+                            float growth = Mathf.Min(Settings.GrowSeconds, Time.time - started);
+                            _fieldRadius = radius * Mathf.Min(Settings.GrowCap, 100 + growth * Settings.GrowRate) * 0.01f;
+                        }
+
+                        Strike(map, skill, point, _fieldRadius, pulse);
+                        SporePulse(map, skill, point, _fieldRadius, false);
+
+                        if (Has(R.Grow) && _castEffect != null)
+                        {
+                            _castEffect.transform.localScale = skill.CastEffect.transform.localScale *
+                                (skill.EffectScale * _fieldRadius / skill.Radius);
+                        }
 
                         if (pulse)
                         {
@@ -485,6 +654,8 @@ public sealed partial class CUnitStats
 
                         yield return tick;
                     }
+
+                    CUnitHealth.EnemyDefeated -= SpreadOnDeath;
 
                     if (_castEffect != null)
                     {
@@ -495,7 +666,7 @@ public sealed partial class CUnitStats
                 }
                 else
                 {
-                    int pulses = skill.IsFan ? 3 : 1;
+                    int pulses = skill.IsFan ? (Has(R.Fourth) ? 4 : 3) : 1;
                     Vector3 aim = point - _owner.transform.position;
                     aim.y = 0;
                     aim = aim.sqrMagnitude > 0.0001f ? aim.normalized : Vector3.forward;
@@ -516,9 +687,16 @@ public sealed partial class CUnitStats
                             yield return null;
                         }
 
+                        _lastPulse = i == pulses - 1;
+
                         if (skill.IsFan)
                         {
                             StrikeFan(map, skill, origin, aim, angle);
+
+                            if (_lastPulse && Has(R.Refill))
+                            {
+                                Refill(map);
+                            }
                         }
                         else
                         {
@@ -539,6 +717,7 @@ public sealed partial class CUnitStats
 
             if (used)
             {
+                AfterCast();
                 CooldownLength = CooldownFor(skill);
                 _readyAt = Time.time + CooldownLength;
             }

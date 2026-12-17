@@ -8,6 +8,18 @@ public sealed class CCarrotWallet : MonoBehaviour
     [SerializeField, Min(0f)] private float _carrotsPerSecond = 5f;
     private double _fraction;
 
+    public int Expense { get; private set; }
+    public float NetIncome => CarrotsPerSecond - Expense;
+
+    internal void SetExpense(int value)
+    {
+        if (Expense != value)
+        {
+            Expense = value;
+            Changed?.Invoke();
+        }
+    }
+
     public int Balance { get; private set; }
     [SerializeField, Min(0)] private float _greenhouseIncome;
     public CCarrotShrine Shrine { get; private set; }

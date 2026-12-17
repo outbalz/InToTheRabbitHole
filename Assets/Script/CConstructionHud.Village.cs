@@ -11,7 +11,7 @@ public sealed partial class CConstructionHud
     private static readonly string[] Descriptions =
     {
         "정착지를 관리할 대장 한 명을 임명합니다.", "병력을 충원해 대장과 전초기지에 배속합니다.",
-        "중앙 밖 아군 근처에 새 정착지를 세웁니다. 탑 위 토끼는 배속 병력 없이도 자동 공격합니다.", "신단 주변에만 건설합니다. 당근을 생산하고 주변 주택·보스 홀 출신 유닛의 최대 체력을 높입니다.",
+        "중앙 밖 아군 근처에 새 정착지를 세웁니다. 탑 위 토끼는 배속 병력 없이도 자동 공격합니다.", "신단 주변에만 건설합니다. 작물을 재배하고 주변 주택·보스 홀 출신 유닛의 최대 체력을 높입니다.",
         "주변 아군을 치료하고 같은 정착지의 주택·보스 홀 출신 유닛의 체력 재생을 높입니다.", "연구는 모든 무기고가 공유합니다. 장비는 같은 정착지에서 새로 충원되는 부하에게 적용됩니다."
     };
 
@@ -25,6 +25,9 @@ public sealed partial class CConstructionHud
     private int _confirmedRefund;
     [SerializeField] private TMP_Text _tier, _score, _remain, _notice, _rewardTitle, _upgradeLabel;
     [SerializeField] private RectTransform _rewards;
+    [Header("적 보스 공세와 엔딩")]
+    [SerializeField] private TMP_Text _assaultWarning;
+    [SerializeField] private GameObject _ending;
     [SerializeField] private CPortraitGauge _progress;
     [SerializeField] private CLeaderPortrait _leaderPrefab;
     [Header("Tooltips")]
@@ -34,7 +37,10 @@ public sealed partial class CConstructionHud
     private readonly Dictionary<CUnitManager, int> _assignedCounts = new();
     private readonly List<(CRecruitmentBuilding Hall, CUnitManager Unit)> _leaders = new();
     private float _nextRefresh, _noticeUntil, _previousSpeed;
-    private bool _paused;
+    private bool _paused, _manualPause;
+    [SerializeField] private Button _pauseButton, _upgradeTool, _demolitionTool;
+    [SerializeField] private TMP_Text _pauseGlyph;
+    [SerializeField] private GameObject _upgradeLight, _demolitionLight;
     private Func<string> _hover;
     private RectTransform _hoverTarget;
     private bool _portraitTip;
@@ -96,6 +102,7 @@ public sealed partial class CConstructionHud
             _shrine.Notice -= Announce;
         }
 
+        _manualPause = false;
         PauseForReward(false);
     }
 
@@ -105,17 +112,40 @@ public sealed partial class CConstructionHud
         _tip.Initialize();
         _leaderTip.Initialize();
         _candidateTip.Initialize();
+
         _shrineButton.onClick.AddListener(() =>
         {
             if (!_construction.HasPendingBossChoice && _shrine.Ready && _construction.SelectedOption < 0)
             {
+                if (_construction.Tool != EBuildingTool.None)
+                {
+                    _construction.Cancel();
+                }
+
                 _shrine.Upgrade();
             }
         });
 
+        if (TryGetComponent(out CSettlementHud management))
+        {
+            Bind((RectTransform)management.PolicyTab.transform, () => management.PolicyTip);
+            Bind((RectTransform)management.OfferingTab.transform, () => management.OfferingTip);
+
+            for (int i = 0; i < management.Gifts.Length; i++)
+            {
+                int index = i;
+                RectTransform slot = management.Gifts[index].ActiveSlot;
+
+                if (slot != null)
+                {
+                    Bind(slot, () => management.ActiveTip(index));
+                }
+            }
+        }
+
         Bind((RectTransform)_shrineButton.transform, ShrineTip);
         Bind((RectTransform)_balance.transform.parent, () =>
-            $"당근  {_wallet.Balance:N0}\n초당 +{_wallet.CarrotsPerSecond:0.##}  ·  온실 효율 {_shrine.GreenhouseMultiplier * 100:0}%\n자생지 수입  +{_wallet.SunpatchIncome:0.##} / 초");
+            $"당근  {_wallet.Balance:N0}\n생산 +{_wallet.CarrotsPerSecond:0.##}/초 · 운영비 −{_wallet.Expense}/초\n온실 효율 {_shrine.GreenhouseMultiplier * 100:0}%\n자생지 수입  +{_wallet.SunpatchIncome:0.##} / 초");
 
         for (int i = 0; i < Facilities.Length; i++)
         {
@@ -148,6 +178,19 @@ public sealed partial class CConstructionHud
         }
 
         BindArmory();
+
+        if (_pauseButton != null)
+        {
+            _pauseButton.onClick.AddListener(() =>
+            {
+                _manualPause = !_manualPause;
+                PauseForReward(_shrine.Choosing || _shrine.Cleared);
+                _nextRefresh = 0;
+            });
+            Bind((RectTransform)_pauseButton.transform, () => _manualPause ? "다시 재생" : "일시정지");
+            BindTool(_upgradeTool, EBuildingTool.Upgrade, "연속 강화\nShift + 클릭으로 모든 정착지의 같은 종류·같은 레벨 건물을 한 단계 강화합니다.\n강화 가능한 건물만 포함 · 우클릭 종료");
+            BindTool(_demolitionTool, EBuildingTool.Demolish, "연속 철거\n클릭 즉시 건설·강화 비용을 전액 돌려받습니다.\n보스 홀·전초기지 제외 · 우클릭 종료");
+        }
         BindRewards();
         BindCandidateTips();
         Bind((RectTransform)_upgrade.transform, UpgradeTip);
@@ -179,7 +222,7 @@ public sealed partial class CConstructionHud
             _pendingDemolition = null;
             _selection.ClearBuildingSelection();
             _buildingPanel.SetActive(false);
-            Announce($"{building.DisplayName} 철거 · 당근 +{_confirmedRefund}");
+            Announce($"{building.DisplayName} 철거 · {CResourceText.Carrot} +{_confirmedRefund}");
         }
     }
 
@@ -192,12 +235,13 @@ public sealed partial class CConstructionHud
 
         string detail = _shownBuilding.IsHouse ? "\n기존 부하는 전사할 때까지 남습니다." :
             _shownBuilding.Armory != null ? "\n공유 연구는 유지되며 연구비는 제외됩니다." : "";
-        return $"건설·강화 비용 전액 환불  ·  당근 {_shownBuilding.Refund}{detail}\n4초 안에 한 번 더 누르면 철거합니다.";
+        return $"건설·강화 비용 전액 환불  ·  {CResourceText.Carrot} {_shownBuilding.Refund}{detail}\n4초 안에 한 번 더 누르면 철거합니다.";
     }
 
     private string ShrineTip()
     {
-        string message = _shrine.AtMaximum ? "최고 레벨입니다." : !_shrine.Ready ?
+        string message = _shrine.BossActive ? "적 보스를 모두 처치해야 다음 단계로 진행할 수 있습니다." :
+            _shrine.AtMaximum ? "최고 레벨입니다." : !_shrine.Ready ?
             "적을 처치하면 진척도가 오릅니다. 신단이 공격받아 진척도가 소진되면 한 단계 내려갑니다." :
             _construction.SelectedOption >= 0 ? "건설 배치를 마친 뒤 강화하세요." :
             _shrine.FirstVisit ? "눌러서 강화하고 보상을 선택하세요." : "재강화 시 기존 보상을 유지합니다.";
@@ -207,7 +251,7 @@ public sealed partial class CConstructionHud
     private string BuildingTip(int index, string label)
     {
         string detail = index >= _buildButtons.Length ? "건설 준비 중" :
-            $"당근 {_construction.Cost(index)}  ·  건설 {_construction.CountBuilt(index)} / {_construction.Limit(index)}";
+            $"{CResourceText.Carrot} {_construction.Cost(index)}  ·  건설 {_construction.CountBuilt(index)} / {_construction.Limit(index)}";
         return $"{label}    <color=#FFE1A5>{detail}</color>\n{Descriptions[index]}";
     }
 
@@ -225,8 +269,20 @@ public sealed partial class CConstructionHud
         };
     }
 
+    private void BindTool(Button button, EBuildingTool tool, string tip)
+    {
+        Bind((RectTransform)button.transform, () => tip);
+        button.onClick.AddListener(() =>
+        {
+            _selection.ClearBuildingSelection();
+            _construction.ToggleTool(tool);
+        });
+    }
+
     private void PauseForReward(bool pause)
     {
+        pause |= _manualPause;
+
         if (_paused == pause)
         {
             return;
@@ -245,12 +301,30 @@ public sealed partial class CConstructionHud
     {
         _tier.text = $"Lv. {_shrine.Level}";
         _score.text = $"{_shrine.Progress} / {_shrine.Required}";
-        _remain.text = _shrine.AtMaximum ? "최고 레벨" : _shrine.Ready ? "강화하기 ↑" :
+        _remain.text = _shrine.BossActive ? "보스 처치 필요" : _shrine.AtMaximum ? "최고 레벨" : _shrine.Ready ? "강화하기 ↑" :
             $"강화까지 {_shrine.Required - _shrine.Progress}";
         _remain.color = _shrine.Ready ? Gold : Color.white;
         _progress.SetValue((float)_shrine.Progress / _shrine.Required, _shrine.Ready, shrine: true);
         _rewards.gameObject.SetActive(_shrine.Choosing);
-        PauseForReward(_shrine.Choosing);
+        PauseForReward(_shrine.Choosing || _shrine.Cleared);
+
+        if (_ending != null)
+        {
+            _ending.SetActive(_shrine.Cleared);
+        }
+
+        if (_shrine.Cleared)
+        {
+            _construction.Cancel();
+            _notice.text = "";
+            _noticeUntil = 0;
+
+            if (_assaultWarning != null)
+            {
+                _assaultWarning.gameObject.SetActive(false);
+            }
+
+        }
 
         if (_shrine.Choosing)
         {
@@ -303,6 +377,17 @@ public sealed partial class CConstructionHud
             return;
         }
 
+        if (_pauseButton != null)
+        {
+            bool visible = !_shrine.Choosing && !_shrine.Cleared && !_construction.HasPendingBossChoice && !_construction.PolicyOpen;
+            _pauseButton.gameObject.SetActive(visible);
+            _upgradeTool.gameObject.SetActive(visible);
+            _demolitionTool.gameObject.SetActive(visible);
+            _pauseGlyph.text = _manualPause ? "\uE13F" : "\uE131";
+            _upgradeLight.SetActive(_construction.Tool == EBuildingTool.Upgrade);
+            _demolitionLight.SetActive(_construction.Tool == EBuildingTool.Demolish);
+        }
+
         UpdateRespawnFlashes();
         bool allowTip = !_shrine.Choosing && !_construction.HasPendingBossChoice;
         bool showTip = allowTip && _hoverTarget != null;
@@ -326,6 +411,12 @@ public sealed partial class CConstructionHud
         }
 
         _nextRefresh = Time.unscaledTime + 0.1f;
+
+        if (_assaultWarning != null)
+        {
+            _assaultWarning.text = _shrine.AssaultWarning;
+            _assaultWarning.gameObject.SetActive(!string.IsNullOrEmpty(_shrine.AssaultWarning) && allowTip);
+        }
 
         if (Time.unscaledTime > _noticeUntil)
         {
@@ -353,9 +444,16 @@ public sealed partial class CConstructionHud
     {
         if (_showingRestore)
         {
+            if (_shownBuilding.IsRestoring)
+            {
+                _upgrade.interactable = false;
+                _upgradeLabel.text = $"복구 중 · {Mathf.FloorToInt(100f * _shownBuilding.Durability / _shownBuilding.MaxDurability)}%";
+                return;
+            }
+
             bool safe = _shownBuilding.AreaClear();
             _upgrade.interactable = safe && _wallet.Balance >= _shownBuilding.RepairCost;
-            _upgradeLabel.text = safe ? $"복구  ·  당근 {_shownBuilding.RepairCost}" : "주변에 적이 있습니다";
+            _upgradeLabel.text = safe ? $"자동 복구 · {CResourceText.Carrot} {_shownBuilding.RepairCost}" : "자동 복구 대기 · 적 근접";
             return;
         }
 
@@ -369,7 +467,7 @@ public sealed partial class CConstructionHud
         int cost = _shownBuilding.UpgradeCost;
         _upgrade.interactable = _shownBuilding.CanUpgrade && _wallet.Balance >= cost;
         _upgradeLabel.text = _shownBuilding.Level >= 5 ? "최고 레벨" : _shownBuilding.CanUpgrade ?
-            $"강화  ·  당근 {cost}" : "신단 보상으로 강화 해금";
+            $"강화  ·  {CResourceText.Carrot} {cost}" : _shownBuilding.UnlockHint;
     }
 
     private void UpdateRespawnFlashes()

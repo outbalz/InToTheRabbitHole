@@ -588,7 +588,7 @@ SkinnedMeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: d1d360b174d8b594abb653fc4f8b5ad7, type: 2}
+  - {fileID: 2100000, guid: 9c494a620f6578d4f859ea706f059a19, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -615,7 +615,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 4300000, guid: e6e1a9fa7edf99645bdf2911a82d7776, type: 2}
+  m_Mesh: {fileID: 4300000, guid: 8e07bdc7e937cba448981741011e0081, type: 2}
   m_Bones:
   - {fileID: 6190799594773573264}
   - {fileID: 2338697149507517146}
@@ -809,9 +809,9 @@ SkinnedMeshRenderer:
   m_BlendShapeWeights: []
   m_RootBone: {fileID: 6190799594773573264}
   m_AABB:
-    m_Center: {x: 0, y: 0, z: 0}
-    m_Extent: {x: 0, y: 0, z: 0}
-  m_DirtyAABB: 1
+    m_Center: {x: 0, y: 0.81123674, z: -0.024281383}
+    m_Extent: {x: 0.6559282, y: 0.81123674, z: 0.17110783}
+  m_DirtyAABB: 0
 --- !u!1 &674771809415566707
 GameObject:
   m_ObjectHideFlags: 0
@@ -1697,7 +1697,7 @@ Transform:
   m_GameObject: {fileID: 1973362944253928337}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.06204015, z: -0.051521238}
+  m_LocalPosition: {x: 0.0000000015791181, y: 0.06204009, z: -0.09593723}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -3972,7 +3972,7 @@ Transform:
   m_GameObject: {fileID: 5783675238950200798}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0.000000005139709, y: 0.020719647, z: -0.056925375}
+  m_LocalPosition: {x: 0.000000005139711, y: 0.020719588, z: -0.056925356}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4224,7 +4224,7 @@ SkinnedMeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: f04bac0f722f4ca4db8716c33efec920, type: 2}
+  - {fileID: 2100000, guid: b9ca280f48387604085ba346d49648af, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -4251,7 +4251,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 4300000, guid: 6961fb2e5ae8ecd4080fe8b730ee369e, type: 2}
+  m_Mesh: {fileID: 4300000, guid: fda16f55f06126d49b0dcad832a7e64d, type: 2}
   m_Bones:
   - {fileID: 6190799594773573264}
   - {fileID: 2338697149507517146}
@@ -4445,9 +4445,9 @@ SkinnedMeshRenderer:
   m_BlendShapeWeights: []
   m_RootBone: {fileID: 6190799594773573264}
   m_AABB:
-    m_Center: {x: 0, y: 0, z: 0}
-    m_Extent: {x: 0, y: 0, z: 0}
-  m_DirtyAABB: 1
+    m_Center: {x: 0.00000009685755, y: 1.3137057, z: 0.01396054}
+    m_Extent: {x: 0.09629521, y: 0.10398173, z: 0.064259455}
+  m_DirtyAABB: 0
 --- !u!1 &6082771641475420125
 GameObject:
   m_ObjectHideFlags: 0
@@ -5356,7 +5356,7 @@ Transform:
   m_GameObject: {fileID: 7636564717415600547}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0.000000004678528, y: 0.01886046, z: -0.051817488}
+  m_LocalPosition: {x: 0.000000004678527, y: 0.01886046, z: -0.0518175}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -5448,7 +5448,7 @@ Animator:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 7810748348165533640}
   m_Enabled: 1
-  m_Avatar: {fileID: 9000000, guid: a1fd6555e5d3b4344aac42f8cd26408b, type: 2}
+  m_Avatar: {fileID: 9000000, guid: ae62d9159edce4e4f9d54acc3fd83b7b, type: 2}
   m_Controller: {fileID: 9100000, guid: abee25c30cf6f454fb2e3ec8b638a537, type: 2}
   m_CullingMode: 0
   m_UpdateMode: 0
@@ -5656,6 +5656,7 @@ MonoBehaviour:
   _muzzle: {fileID: 2427585753374006330}
   _muzzleFlash: {fileID: 7231981944493977071, guid: b9197009a961d13478149b42609fbe25, type: 3}
   _projectile: {fileID: 3585985107095250428, guid: d38876811a656f44a88e299d2d04d491, type: 3}
+  _pelletFan: {fileID: 0}
 --- !u!114 &1748231838296686165
 MonoBehaviour:
   m_ObjectHideFlags: 0

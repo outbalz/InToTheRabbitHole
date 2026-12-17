@@ -121,6 +121,7 @@ public sealed partial class CUnitStats
     internal void Clear()
     {
         _readyAt = CooldownLength = 0;
+        ResetRewards();
         ClearTrails();
 
         if (_castEffect != null)
@@ -162,6 +163,7 @@ public sealed partial class CUnitStats
         }
 
         _effects.Clear();
+        SetAppearance(null);
         _dirty |= changed;
 
         if (changed != 0)

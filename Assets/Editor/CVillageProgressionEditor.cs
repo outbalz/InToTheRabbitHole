@@ -70,13 +70,29 @@ public sealed class CBuildingProgressionEditor : Editor
                     else
                     {
                         Draw(step, "ExtraSupport", "최대 충원 인원 증가");
-                        Draw(step, "RefillDiscount", "재충원 당근 비용 감소");
+                        Draw(step, "RefillChange", "재충원 비용 증감 (+/−)");
+                        Draw(step, "ResidentHealthPercent", "최대 체력 추가 (%)");
+                        Draw(step, "ResidentArmor", "방어력 추가");
                     }
                 }
             }
         }
 
         serializedObject.ApplyModifiedProperties();
+
+        if (type == EFacility.RecruitHouse)
+        {
+            SOBuildingProgression house = (SOBuildingProgression)target;
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("레벨별 누적 수치 · 첫 입주 무료", EditorStyles.boldLabel);
+
+            for (int level = 1; level <= 5; level++)
+            {
+                SOBuildingProgression.SHouseStats stats = house.HouseAt(level);
+                EditorGUILayout.HelpBox($"Lv.{level}   정원 {stats.Residents}명   재충원 {stats.Cost}개 / {stats.Delay:0.##}초\n" +
+                    $"최대 체력 +{stats.HealthPercent:0.##}%   방어력 +{stats.Armor:0.##}", MessageType.None);
+            }
+        }
     }
 
     private static void DrawBase(SerializedProperty settings, EFacility type)
@@ -94,6 +110,8 @@ public sealed class CBuildingProgressionEditor : Editor
                 Draw(settings, "SkillPercent", "연구당 자동시전 강화 (%)");
                 break;
             case EFacility.RecruitHouse:
+                Draw(settings, "Limit", "전체 주택 건설 상한");
+                Draw(settings, "BuildCost", "건설 비용");
                 Draw(settings, "RefillDelay", "기본 재충원 시간 (초)");
                 Draw(settings, "RefillCost", "기본 재충원 비용");
                 break;
@@ -103,6 +121,7 @@ public sealed class CBuildingProgressionEditor : Editor
                 Draw(settings, "DetectionRadius", "기본 탐지 반경 (m)");
                 Draw(settings, "AttackInterval", "소총 공격 간격 (초)");
                 Draw(settings, "RepairCost", "복구 비용 (당근)");
+                Draw(settings, "RestoreSeconds", "완전 복구 시간 (초, 피격 제외)");
                 Draw(settings, "RepairSafetyRadius", "복구 시 적 확인 반경 (m)");
                 Draw(settings, "GuardRepairPerSecond", "배속 토끼당 초당 수리량");
                 Draw(settings, "RepairDelay", "피격 후 수리 대기 (초)");
@@ -187,7 +206,18 @@ public sealed class CShrineRewardsEditor : Editor
     {
         serializedObject.Update();
         SerializedProperty rules = serializedObject.FindProperty("Rules");
-        EditorGUILayout.HelpBox("신단이 처음 도달한 레벨에서 서로 다른 효과 3개를 뽑습니다. 가중치가 0인 항목과 상한에 도달한 항목은 제외됩니다.", MessageType.Info);
+        EditorGUILayout.LabelField("건물 강화 해금 · 최고 도달 신단 레벨", EditorStyles.boldLabel);
+        EditorGUILayout.HelpBox("모든 건물은 1레벨부터 건설합니다. 같은 값을 지정하면 여러 단계가 함께 열립니다. 강등 후에도 해금은 유지됩니다.", MessageType.Info);
+
+        for (int level = 2; level <= 5; level++)
+        {
+            EditorGUILayout.PropertyField(serializedObject.FindProperty($"BuildingLevel{level}"),
+                new GUIContent($"건물 Lv. {level} 필요 신단 레벨"));
+        }
+
+        EditorGUILayout.Space();
+        EditorGUILayout.LabelField("신단 최초 도달 보상", EditorStyles.boldLabel);
+        EditorGUILayout.HelpBox("서로 다른 효과 3개를 뽑습니다. 건설 상한, 가중치 0, 획득 한도에 도달한 항목은 제외합니다. 부족한 자리는 아래 예비 보상으로 채웁니다.", MessageType.Info);
 
         for (int i = 0; i < rules.arraySize; i++)
         {
@@ -206,16 +236,15 @@ public sealed class CShrineRewardsEditor : Editor
                 Draw(rule, "Description", "설명");
                 SerializedProperty effect = rule.FindPropertyRelative("Effect");
                 EditorGUILayout.PropertyField(effect, new GUIContent("효과"));
-                EReward kind = (EReward)effect.enumValueIndex;
+                EReward kind = (EReward)effect.intValue;
 
-                if (kind == EReward.Capacity || kind == EReward.Unlock)
+                if (kind == EReward.Capacity)
                 {
                     Draw(rule, "Building", "대상 건물");
                 }
 
                 string unit = kind switch
                 {
-                    EReward.Unlock => "해금 단계 수",
                     EReward.Capacity => "건설 상한 증가량",
                     EReward.Carrots => "즉시 지급 당근",
                     EReward.Income => "추가 당근 / 초",
@@ -240,6 +269,7 @@ public sealed class CShrineRewardsEditor : Editor
             int index = rules.arraySize++;
             SerializedProperty rule = rules.GetArrayElementAtIndex(index);
             rule.FindPropertyRelative("Title").stringValue = "새 보상";
+            rule.FindPropertyRelative("Effect").intValue = (int)EReward.Carrots;
             rule.FindPropertyRelative("Description").stringValue = "";
             rule.FindPropertyRelative("Amount").floatValue = 1;
             rule.FindPropertyRelative("Weight").floatValue = 1;
@@ -249,6 +279,8 @@ public sealed class CShrineRewardsEditor : Editor
             rule.isExpanded = true;
         }
 
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("Facilities"), new GUIContent("건물 고유 보상 · 거리 m / 시간 초"), true);
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("Leaders"), new GUIContent("대장 고유 보상 · 거리 m / 시간 초"), true);
         EditorGUILayout.PropertyField(serializedObject.FindProperty("ReserveCarrots"), new GUIContent("당근 지급량"));
         EditorGUILayout.PropertyField(serializedObject.FindProperty("ReserveIncome"), new GUIContent("추가 수입 / 초"));
         EditorGUILayout.PropertyField(serializedObject.FindProperty("ReserveGreenhousePercent"), new GUIContent("온실 효율 증가 (%p)"));

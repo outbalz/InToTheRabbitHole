@@ -25,6 +25,8 @@ public struct SStatModifier
 public sealed class SOUnitEffect : ScriptableObject
 {
     public string EffectName;
+    [Tooltip("효과가 활성화된 동안 사용할 외형. 대상과 같은 뼈대 및 LOD 구성이 필요합니다.")]
+    public LODGroup Appearance;
     public bool IsDebuff;
     public EEffectTarget Target;
     [Min(0)] public float Radius = 5f;

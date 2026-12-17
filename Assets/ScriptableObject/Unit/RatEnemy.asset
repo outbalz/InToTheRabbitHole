@@ -13,6 +13,15 @@ MonoBehaviour:
   m_Name: RatEnemy
   m_EditorClassIdentifier: Assembly-CSharp::SOUnitDefinition
   _prefab: {fileID: 4985517774783671850, guid: 37ece00313f6219489edf9a16a530cdf, type: 3}
+  _displayName: "\uBAA8\uBE0C \uB81B \xB7 \uC0BC\uC9C0\uCC3D"
+  _portrait: {fileID: 0}
+  _portraitTheme: {r: 1, g: 1, b: 1, a: 1}
+  _portraitUV:
+    serializedVersion: 2
+    x: 0
+    y: 0
+    width: 1
+    height: 1
   _moveSpeed: 5
   _rotationSpeed: 360
   _role: 2
@@ -26,6 +35,7 @@ MonoBehaviour:
   _weapon:
     _type: 2
     _attackPower: 20
+    _areaRadius: 0
     _maximumRange: 1.6
     _damageByDistance:
       serializedVersion: 2
@@ -54,5 +64,31 @@ MonoBehaviour:
     _magazineSize: 1
     _aimDelay: 0.4
     _cooldown: 1.1
+    _automaticFire: 0
     _reloadTime: 0
     _armorPenetration: 3
+  LeaderDefense:
+    GuardRadius: 5
+    GuardHealthPercent: 50
+    GuardSharePercent: 40
+    CriticalHealthPercent: 25
+    CriticalSharePercent: 80
+    CombatRegenPercentPerSecond: 0.5
+    RestRegenPercentPerSecond: 2
+    RestDelaySeconds: 5
+  PassiveEffects: []
+  BossSkill: {fileID: 0}
+  HallBonus:
+    Radius: 8
+    HealthPercent: 0
+    AttackPercent: 0
+    ArmorPercent: 0
+    MovePercent: 0
+    FlatArmor: 0
+    Shotgun: {fileID: 0}
+    ShotgunAttackPercent: 0
+    CostDiscount: 0
+  StatDescription: 
+  PassiveDescription: 
+  AutoSkillName: 
+  AutoSkillDescription: 

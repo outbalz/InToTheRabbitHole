@@ -7,12 +7,17 @@ public sealed partial class CRecruitmentBuilding
     private COutpostStatus _status;
     private Vector3 RoofPosition => PostRules.Roof[Level - 1] * _scale;
     private float _repairAfter;
+    private float _nextRestoreCheck;
+    private int _restorePayment;
+    internal bool IsRestoring => _restorePayment > 0;
+    internal bool CanBeAttacked => IsOutpost && isActiveAndEnabled && (!ConstructionLocked || IsRestoring);
+    internal float RestoreSeconds => Mathf.Max(0.1f, PostRules.RestoreSeconds);
     private SOBuildingProgression.CWatchPost PostRules => (SOBuildingProgression.CWatchPost)_progression.Settings;
 
-    internal bool ConstructionLocked => Settlement?.Disabled == true;
-    internal bool IsRuined => IsOutpost && ConstructionLocked;
+    internal bool ConstructionLocked => IsOutpost ? IsRuined : Settlement?.Disabled == true;
+    internal bool IsRuined { get; private set; }
     internal float Durability { get; private set; }
-    internal float MaxDurability => Mathf.Max(1, CServiceOption.At(PostRules.Durability, Level));
+    internal float MaxDurability => Mathf.Max(1, CServiceOption.At(PostRules.Durability, Level) * _distanceFactor);
     internal float SunpatchIncome => IsRuined ? 0 : CServiceOption.At(PostRules.SunpatchIncome, Level);
     internal int RepairCost => PostRules.RepairCost;
     internal float RepairRadius => PostRules.RepairSafetyRadius;
@@ -80,7 +85,7 @@ public sealed partial class CRecruitmentBuilding
 
         foreach (CRecruitmentBuilding post in ActiveOutposts)
         {
-            if (post == null || post.DefenseTeam == team || post.ConstructionLocked)
+            if (post == null || post.DefenseTeam == team || !post.CanBeAttacked)
             {
                 continue;
             }
@@ -97,14 +102,54 @@ public sealed partial class CRecruitmentBuilding
         return closest;
     }
 
+    internal float ProtectionEnd, ProtectionPercent;
+
     internal void DamagePost(float amount)
     {
-        if (!IsOutpost || ConstructionLocked || amount <= 0)
+        if (!CanBeAttacked || amount <= 0)
         {
             return;
         }
 
+        if (!IsRestoring && Time.time < ProtectionEnd)
+        {
+            amount *= 1 - Mathf.Clamp01(ProtectionPercent * 0.01f);
+        }
+
+        if (!IsRestoring)
+        {
+            amount *= 1 - Mathf.Clamp01((Settlement?.Policy[5] ?? 0) * 0.01f);
+            amount *= 1 - Mathf.Clamp01((_village?.TowerBlessing(this) ?? 0) * 0.01f);
+        }
+
+        float before = Durability;
         Durability = Mathf.Max(0, Durability - amount);
+
+        if (!IsRestoring)
+        {
+            OnPostHit(before);
+        }
+
+        if (Durability <= 0)
+        {
+            ProtectionEnd = 0;
+        }
+
+        if (IsRestoring)
+        {
+            UpdateScorch();
+
+            if (Durability <= 0)
+            {
+                int refund = _restorePayment;
+                _restorePayment = 0;
+                _nextRestoreCheck = Time.time + 0.2f;
+                _wallet.Grant(refund);
+            }
+
+            return;
+        }
+
         _repairAfter = Time.time + PostRules.RepairDelay;
         RefreshFire();
 
@@ -113,7 +158,11 @@ public sealed partial class CRecruitmentBuilding
             return;
         }
 
-        Settlement.Disabled = true;
+        IsRuined = true;
+        _emergencyTicks = 0;
+        _partner?.gameObject.SetActive(false);
+        Settlement.RefreshPosts();
+        _nextRestoreCheck = 0f;
         _village.RefreshSunpatches();
         _defenseTarget = null;
         _lookoutTarget = null;
@@ -149,15 +198,57 @@ public sealed partial class CRecruitmentBuilding
         return true;
     }
 
+    private void CheckAutoRestore()
+    {
+        if (Time.deltaTime <= 0f)
+        {
+            return;
+        }
+
+        if (IsRestoring)
+        {
+            float maximum = MaxDurability;
+            Durability = Mathf.Min(maximum, Durability + maximum * Time.deltaTime / RestoreSeconds);
+
+            if (Durability >= maximum)
+            {
+                CompleteRestore();
+            }
+            else
+            {
+                UpdateScorch();
+            }
+
+            return;
+        }
+
+        if (Time.time < _nextRestoreCheck || _wallet.Balance < RepairCost)
+        {
+            return;
+        }
+
+        _nextRestoreCheck = Time.time + 0.2f;
+        TryRestore();
+    }
+
     internal bool TryRestore()
     {
-        if (!IsRuined || !isActiveAndEnabled || !AreaClear() || !_wallet.TrySpend(RepairCost))
+        int cost = RepairCost;
+
+        if (!IsRuined || IsRestoring || !isActiveAndEnabled || !AreaClear() || !_wallet.TrySpend(cost))
         {
             return false;
         }
 
-        Durability = MaxDurability;
-        Settlement.Disabled = false;
+        _restorePayment = cost;
+        return true;
+    }
+
+    private void CompleteRestore()
+    {
+        _restorePayment = 0;
+        IsRuined = false;
+        Settlement.RefreshPosts();
         _village.RefreshSunpatches();
         Highlight(false);
 
@@ -167,7 +258,6 @@ public sealed partial class CRecruitmentBuilding
             PlayLookoutPose(LookoutHold);
         }
 
-        return true;
     }
 
     private void RepairWithGuards()

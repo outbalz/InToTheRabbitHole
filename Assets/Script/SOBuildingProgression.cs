@@ -22,6 +22,8 @@ public sealed class SOBuildingProgression : ScriptableObject
     [Serializable]
     public sealed class CHouse : CSettings
     {
+        [Min(1)] public int Limit = 45;
+        [Min(0)] public int BuildCost = 50;
         [Min(0)] public float RefillDelay = 5;
         [Min(0)] public int RefillCost = 10;
     }
@@ -32,6 +34,7 @@ public sealed class SOBuildingProgression : ScriptableObject
         [Min(1)] public float[] Durability = { 500, 700, 950, 1250, 1600 };
         [Min(0)] public float[] SunpatchIncome = { 1, 2, 4, 7, 12 };
         [Min(1)] public int RepairCost = 60;
+        [Min(0.1f)] public float RestoreSeconds = 20f;
         [Min(1)] public float RepairSafetyRadius = 10;
         [Min(0)] public float GuardRepairPerSecond = 4;
         [Min(0)] public float RepairDelay = 3;
@@ -111,10 +114,41 @@ public sealed class SOBuildingProgression : ScriptableObject
         [Min(0)] public int Cost = 50;
         [Min(0)] public float DelayMultiplier = 0.85f;
         [Min(0)] public int ExtraSupport;
-        [Min(0)] public int RefillDiscount;
+        public int RefillChange;
+        [Min(0)] public float ResidentHealthPercent;
+        [Min(0)] public float ResidentArmor;
         [Min(0)] public int ExtraGuards = 1;
         [Min(0)] public float ExtraDefenseRadius;
         [Min(0)] public float ExtraDetectionRadius;
+    }
+
+    public struct SHouseStats
+    {
+        public int Residents, Cost;
+        public float Delay, HealthPercent, Armor;
+    }
+
+    public SHouseStats HouseAt(int level)
+    {
+        CHouse house = (CHouse)Settings;
+        SHouseStats stats = new SHouseStats
+        {
+            Residents = StartingResidents,
+            Cost = house.RefillCost,
+            Delay = house.RefillDelay
+        };
+
+        for (int i = 2; i <= level && i <= 5; i++)
+        {
+            CStep step = Step(i);
+            stats.Residents += step.ExtraSupport;
+            stats.Cost = Mathf.Max(0, stats.Cost + step.RefillChange);
+            stats.Delay *= step.DelayMultiplier;
+            stats.HealthPercent += step.ResidentHealthPercent;
+            stats.Armor += step.ResidentArmor;
+        }
+
+        return stats;
     }
 
     public GameObject Level1;

@@ -16,6 +16,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         internal int Version;
         internal bool Spawned;
         internal float ReadyAt = -1;
+        internal float DelayScale = 1;
         internal float NextAttempt;
         internal bool Alive => Unit != null && Unit.SpawnVersion == Version && Unit.isActiveAndEnabled && Unit.IsAlive;
         internal bool Assigned => Alive && Unit.Leader != null && Unit.Leader.CanBeSelected;
@@ -41,12 +42,80 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     internal int TypeIndex { get; private set; }
     private SOBuildingProgression _progression;
     private GameObject _model;
+    internal GameObject ModelSource { get; private set; }
     private float _scale;
     private Vector3 _plotCenter, _plotSize;
     internal SOBuildingProgression.CStep NextStep => _progression != null ? _progression.Step(Level + 1) : null;
     internal int UpgradeCost => _village.DiscountedCost(NextStep?.Cost ?? 0, transform.position, this);
     internal int Refund { get; private set; }
     internal bool CanDemolish => isActiveAndEnabled && (IsHouse || Service != null) && !IsOutpost && TypeIndex != 0;
+
+    internal void ShowWorkEffect(EBuildingEffect effect)
+    {
+        Bounds bounds = _selectionSurface != null ? _selectionSurface.bounds : _clickVolume.bounds;
+        float delay = _village.CoverWithDust(_clickVolume, bounds, effect);
+
+        if (delay <= 0f)
+        {
+            return;
+        }
+
+        if (effect == EBuildingEffect.Build)
+        {
+            StartCoroutine(RevealBuilding(delay));
+            return;
+        }
+
+        // Only the visible shell survives removal of the gameplay object.
+        Highlight(false);
+        _model.transform.SetParent(null, true);
+
+        foreach (Collider part in _model.GetComponentsInChildren<Collider>(true))
+        {
+            part.enabled = false;
+        }
+
+        _village.StartCoroutine(RemoveShell(_model, delay));
+    }
+
+    private int _revealVersion;
+    private float _previewAfter;
+    internal bool DustVisible => Time.unscaledTime < _previewAfter;
+
+    private System.Collections.IEnumerator RevealBuilding(float delay, GameObject previous = null)
+    {
+        int version = ++_revealVersion;
+        _previewAfter = Time.unscaledTime + _village.DustLifetime;
+        _underDust = true;
+        ApplyModelVisibility();
+        yield return new WaitForSecondsRealtime(delay);
+        bool upgrade = previous != null;
+
+        if (upgrade)
+        {
+            previous.SetActive(false);
+            Destroy(previous);
+        }
+
+        if (version != _revealVersion)
+        {
+            yield break;
+        }
+
+        _underDust = false;
+        ApplyModelVisibility();
+
+        if (upgrade)
+        {
+            _village.PlayBuildingEffect(_clickVolume, EBuildingEffect.Upgrade);
+        }
+    }
+
+    private static System.Collections.IEnumerator RemoveShell(GameObject shell, float delay)
+    {
+        yield return new WaitForSecondsRealtime(delay);
+        Destroy(shell);
+    }
 
     internal void RecordConstruction(int paid) => Refund = paid;
 
@@ -56,6 +125,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         {
             if (slot.Alive)
             {
+                slot.Unit.Stats.Home = null;
                 slot.Unit.Stats.SetProduction(default);
                 _village.Unhoused.Enqueue((slot.Unit, slot.Version));
             }
@@ -161,9 +231,27 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         return Mathf.Abs(local.x) <= _plotSize.x / 2 && Mathf.Abs(local.z) <= _plotSize.z / 2;
     }
 
+    private bool _underDust;
+    private bool _previewHidden;
+
     internal void ShowModel(bool visible)
     {
+        _previewHidden = !visible;
+        ApplyModelVisibility();
+    }
+
+    private void ApplyModelVisibility()
+    {
+        bool visible = !_underDust && !_previewHidden;
         _model.SetActive(visible);
+
+        if (_partner != null)
+        {
+            foreach (Renderer part in _partner.GetComponentsInChildren<Renderer>(true))
+            {
+                part.forceRenderingOff = !visible;
+            }
+        }
 
         if (_lookout != null)
         {
@@ -174,8 +262,9 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         }
     }
 
+    internal string UnlockHint => $"신단 Lv. {_wallet.Shrine.RequiredShrineLevel(Level + 1)} 도달 시 해금";
     internal bool CanUpgrade => !ConstructionLocked && NextStep?.Model != null && _wallet.Shrine != null &&
-        Level < _wallet.Shrine.Unlocked(TypeIndex);
+        _wallet.Shrine.CanReachBuildingLevel(Level + 1);
 
     internal void Upgrade()
     {
@@ -201,13 +290,33 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
             }
         }
 
-        _model.SetActive(false);
-        Destroy(_model);
+        GameObject previous = _model;
+        previous.SetActive(false);
         _model = next;
+        ModelSource = step.Model;
         SetSelectionSurface(step.Model);
         _clickVolume.center = _plotCenter;
         _clickVolume.size = _plotSize;
         CVillageConstruction.ExtendClickVolume(gameObject, _clickVolume);
+
+        Bounds bounds = _selectionSurface != null ? _selectionSurface.bounds : _clickVolume.bounds;
+        float delay = _village.CoverWithDust(_clickVolume, bounds, EBuildingEffect.Upgrade);
+
+        if (delay > 0f)
+        {
+            if (!_underDust)
+            {
+                previous.SetActive(true);
+            }
+
+            StartCoroutine(RevealBuilding(delay, previous));
+        }
+        else
+        {
+            Destroy(previous);
+            _village.PlayBuildingEffect(_clickVolume, EBuildingEffect.Upgrade);
+        }
+
         Refund += paid;
         float previousMaximum = IsOutpost ? MaxDurability : 0;
         Level++;
@@ -221,6 +330,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         if (IsOutpost)
         {
             Durability *= MaxDurability / previousMaximum;
+            Settlement.RefreshPosts();
             _village.RefreshSunpatches();
             RefreshFire();
             PositionLookout();
@@ -231,7 +341,6 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         else
         {
             _replacementDelay *= step.DelayMultiplier;
-            _refillCost = Mathf.Max(0, _refillCost - (IsHouse ? step.RefillDiscount : 0));
 
             foreach (CRecruit recruit in _recruits)
             {
@@ -244,7 +353,10 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
             if (IsHouse)
             {
-                AddPlaces(step.ExtraSupport);
+                SOBuildingProgression.SHouseStats stats = HouseStats(Level);
+                _refillCost = stats.Cost;
+                AddPlaces(stats.Residents - Capacity);
+                RefreshProduction(_village.Buildings);
                 AssignUnhoused();
             }
             else
@@ -278,6 +390,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     internal CUnitManager LiveBoss => BossDefinition != null && _recruits[0].Alive ? _recruits[0].Unit : null;
     public int Capacity => _recruits.Count;
     public int RefillCost => _refillCost;
+    internal SOBuildingProgression.SHouseStats HouseStats(int level) => _progression.HouseAt(level);
     public bool NeedsCarrots => _wallet.Balance < _refillCost && _recruits.Exists(slot => slot.Spawned && !slot.Alive);
     public float ReplacementSeconds
     {
@@ -343,6 +456,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         TypeIndex = CCarrotShrine.TypeOf(option);
         _teamId = option.TeamId;
         _model = model;
+        ModelSource = option.Prefab;
         SetSelectionSurface(option.Prefab);
         _scale = scale;
         _progression = option.Progression;
@@ -381,6 +495,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     {
         _teamId = teamId;
         _guards = new CUnitManager[Mathf.Max(1, capacity)];
+        _distanceFactor = DistanceFactor();
         Durability = MaxDurability;
         _postPlot = Plot;
         _defenseRadius = Mathf.Max(1f, radius);
@@ -389,6 +504,11 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
     private void OnEnable()
     {
+        if (Service is CClinicOption)
+        {
+            Clinics.Add(this);
+        }
+
         if (IsOutpost)
         {
             ActiveOutposts.Add(this);
@@ -397,6 +517,8 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
     private void OnDisable()
     {
+        Clinics.Remove(this);
+
         if (!ActiveOutposts.Remove(this))
         {
             return;
@@ -586,9 +708,11 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         {
             if (ConstructionLocked)
             {
+                CheckAutoRestore();
                 return;
             }
 
+            TickPostRewards();
             RepairWithGuards();
             UpdateLookout();
             UpdateDefense();
@@ -611,8 +735,26 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         {
             if (!slot.Alive && slot.Spawned && slot.ReadyAt < 0)
             {
-                slot.ReadyAt = Time.time + _replacementDelay;
+                slot.DelayScale = 1;
+                slot.ReadyAt = Time.time + ReplacementDelay();
                 slot.NextAttempt = slot.ReadyAt;
+
+                if (BossDefinition != null)
+                {
+                    _village.RitualEvent(EOfferingTrigger.Death, this);
+                }
+            }
+
+            if (IsHouse && slot.ReadyAt > Time.time)
+            {
+                float scale = Mathf.Clamp01(1 - Settlement.Policy[2] * 0.01f) * Mathf.Clamp01(1 - _village.Blessing(5) * 0.01f);
+
+                if (slot.DelayScale != scale)
+                {
+                    slot.ReadyAt = Time.time + (slot.ReadyAt - Time.time) * scale / Mathf.Max(0.0001f, slot.DelayScale);
+                    slot.NextAttempt = slot.ReadyAt;
+                    slot.DelayScale = scale;
+                }
             }
 
             if (Time.time < slot.NextAttempt)
@@ -631,6 +773,34 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
                 AssignSupport(navigation, slot.Unit);
             }
         }
+    }
+
+    internal int Vacancies
+    {
+        get
+        {
+            int count = 0;
+
+            foreach (CRecruit slot in _recruits)
+            {
+                if (!slot.Alive && slot.Spawned)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
+
+    internal bool WaitingBoss => BossDefinition != null && _recruits.Count > 0 &&
+        !_recruits[0].Alive && _recruits[0].ReadyAt > Time.time;
+
+    internal void HastenReturn(float reduction)
+    {
+        CRecruit slot = _recruits[0];
+        slot.ReadyAt = Time.time + (slot.ReadyAt - Time.time) * Mathf.Clamp01(1 - reduction * 0.01f);
+        slot.NextAttempt = slot.ReadyAt;
     }
 
     private void TryRecruit(CNavigationScheduler navigation, CRecruit slot)

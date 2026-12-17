@@ -61,9 +61,11 @@ public sealed partial class CRecruitmentBuilding
             total.Attack += percent;
             total.ArmorPercent += percent;
             total.MovePercent += percent;
+            unit.Stats.BindHall(this, _wallet.Shrine, _village);
             unit.Stats.SetResearch(PassivePower, SkillPower);
         }
 
+        unit.Stats.Home = this;
         unit.Stats.SetProduction(total);
     }
 
@@ -82,6 +84,10 @@ public sealed partial class CRecruitmentBuilding
     internal float Radius => CServiceOption.At(Service.Radius, Level);
     internal int WeaponChoice => Settlement.Weapon;
     internal int ResearchCap => _village.ArmoryCap;
+    internal int LimitFor(int index) => _village.ResearchLimit(index);
+    internal float ResearchAttack => ResearchLevels[0] * Armory.AttackPerResearch * _village.ResearchMultiplier;
+    internal bool Supplied => _supply != null && _supply.isActiveAndEnabled;
+    internal CArmoryOption Equipment => Supplied ? _supply.Armory : null;
     internal int ResearchLevel(int index) => ResearchLevels[index];
 
     internal void ConfigureService(CServiceOption service)
@@ -131,13 +137,12 @@ public sealed partial class CRecruitmentBuilding
     internal void Research(int index)
     {
         if (!isActiveAndEnabled || Armory == null || index < 0 || index >= 3 ||
-            ResearchLevels[index] >= ResearchCap || !_wallet.TrySpend(ResearchCost(index, Discount)))
+            ResearchLevels[index] >= LimitFor(index) || !_wallet.TrySpend(ResearchCost(index, Discount)))
         {
             return;
         }
 
-        ResearchLevels[index]++;
-        _village.RefreshServices();
+        _village.Invest(index);
     }
 
     internal void RefreshProduction(System.Collections.Generic.IReadOnlyList<CRecruitmentBuilding> buildings)
@@ -195,6 +200,11 @@ public sealed partial class CRecruitmentBuilding
                     break;
                 case CArmoryOption armory:
                     bonus.Attack = Mathf.Max(bonus.Attack, source.ArmoryAttack(source.Level));
+                    if (IsOutpost && Granted(EFacilityReward.Support))
+                    {
+                        bonus.Attack += armory.BaseAttackPercent(source.Level) * Rules.SupportRatio * 0.01f;
+                    }
+
                     bonus.Magazine = Mathf.Max(bonus.Magazine, source.ResearchLevels[1] * armory.MagazinePerResearch);
                     bonus.Penetration = Mathf.Max(bonus.Penetration, source.ResearchLevels[2] * armory.PenetrationPerResearch);
 
@@ -214,6 +224,13 @@ public sealed partial class CRecruitmentBuilding
         bonus.FlatArmor = halls.FlatArmor;
         bonus.MovePercent = halls.MovePercent;
 
+        if (IsHouse)
+        {
+            SOBuildingProgression.SHouseStats stats = HouseStats(Level);
+            bonus.Health += stats.HealthPercent;
+            bonus.FlatArmor += stats.Armor;
+        }
+
         if (_bonus.Matches(bonus) && _shotgun == shotgun && _shotgunAttack == shotgunAttack)
         {
             return;
@@ -232,7 +249,7 @@ public sealed partial class CRecruitmentBuilding
         }
     }
 
-    private float ArmoryAttack(int level) => Armory.BaseAttackPercent(level) + ResearchLevels[0] * Armory.AttackPerResearch;
+    private float ArmoryAttack(int level) => Armory.BaseAttackPercent(level) + ResearchAttack;
 
     internal string ServiceDescription(int level)
     {
@@ -240,10 +257,10 @@ public sealed partial class CRecruitmentBuilding
 
         return Service switch
         {
-            CGreenhouseOption farm => $"{range}  ·  당근 +{CServiceOption.At(farm.IncomePerSecond, level) * _wallet.Shrine.GreenhouseMultiplier:0.##}/초\n충원 유닛 최대 체력 +{CServiceOption.At(farm.HealthPercent, level):0.#}%",
-            CClinicOption clinic => $"{range}  ·  치유 {CServiceOption.At(clinic.HealPerSecond, level):0.#}/초\n정착지 충원 유닛 재생 +{CServiceOption.At(clinic.RegenPercent, level):0.##}%/초",
+            CGreenhouseOption farm => $"{range}  ·  {CResourceText.Carrot} +{CServiceOption.At(farm.IncomePerSecond, level) * _wallet.Shrine.GreenhouseMultiplier:0.##}/초\n충원 유닛 최대 체력 +{CServiceOption.At(farm.HealthPercent, level):0.#}%",
+            CClinicOption clinic => $"{range}  ·  치유 {CServiceOption.At(clinic.HealPerSecond, level) * (1 + Settlement.Policy[4] * 0.01f):0.#}/초\n정착지 충원 유닛 재생 +{CServiceOption.At(clinic.RegenPercent, level):0.##}%/초",
             CArmoryOption armory => $"정착지 공격력 +{ArmoryAttack(level):0.##}% · 연구 상한 Lv.{Mathf.Max(ResearchCap, level * armory.ResearchLevelsPerLevel)}\n" +
-                $"기본 +{armory.BaseAttackPercent(level):0.##}% · 공유 연구 +{ResearchLevels[0] * armory.AttackPerResearch:0.##}%",
+                $"기본 +{armory.BaseAttackPercent(level):0.##}% · 공유 연구 +{ResearchAttack:0.##}%",
             _ => ""
         };
     }

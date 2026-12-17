@@ -14,6 +14,7 @@ public sealed partial class CConstructionHud
     private sealed class CRewardView
     {
         public Button Button;
+        public RawImage Portrait;
         public TMP_Text Icon, Title, Effect, Detail;
         [System.NonSerialized] public Vector2 Position;
     }
@@ -206,7 +207,7 @@ public sealed partial class CConstructionHud
     {
         if (_shownBuilding != null && _shownBuilding.IsRuined)
         {
-            return $"전초기지 복구  ·  당근 {_shownBuilding.RepairCost}\n반경 {_shownBuilding.RepairRadius:0.#}m 안에 적이 없으면 체력을 모두 회복하고\n정착지 건설과 강화를 재개합니다.";
+            return $"자동 복구 · {CResourceText.Carrot} {_shownBuilding.RepairCost} · 기본 {_shownBuilding.RestoreSeconds:0.#}초\n반경 {_shownBuilding.RepairRadius:0.#}m 안에 적이 없으면 복구를 시작합니다.\n체력이 가득 차면 재가동하고, 복구 중 체력이 0이 되면 전액 환불합니다.";
         }
 
         if (_shownBuilding != null && _shownBuilding.ConstructionLocked)
@@ -225,9 +226,18 @@ public sealed partial class CConstructionHud
             _shownBuilding.IsOutpost ?
             $"정원 +{step.ExtraGuards}   방어 반경 +{step.ExtraDefenseRadius:0.#}   탐지 반경 +{step.ExtraDetectionRadius:0.#}\n" +
             DescribeLookout(_shownBuilding, _shownBuilding.Level + 1) :
-            _shownBuilding.IsHouse ? $"정원 {_shownBuilding.Capacity} → {_shownBuilding.Capacity + step.ExtraSupport}명\n재충원 시간 ×{step.DelayMultiplier:0.##}   비용 −{step.RefillDiscount}" :
+            _shownBuilding.IsHouse ? DescribeHouseUpgrade(_shownBuilding) :
             $"재소환 시간 ×{step.DelayMultiplier:0.##}   정원 +{step.ExtraSupport}";
-        return $"{_shownBuilding.DisplayName} Lv. {_shownBuilding.Level + 1}  ·  당근 {_shownBuilding.UpgradeCost}\n{effect}";
+        string requirement = _shownBuilding.CanUpgrade ? "" : $"\n{_shownBuilding.UnlockHint}";
+        return $"{_shownBuilding.DisplayName} Lv. {_shownBuilding.Level + 1}  ·  {CResourceText.Carrot} {_shownBuilding.UpgradeCost}{requirement}\n{effect}";
+    }
+
+    private static string DescribeHouseUpgrade(CRecruitmentBuilding house)
+    {
+        SOBuildingProgression.SHouseStats current = house.HouseStats(house.Level);
+        SOBuildingProgression.SHouseStats next = house.HouseStats(house.Level + 1);
+        return $"정원 {current.Residents} → {next.Residents}명   재충원 {CResourceText.Carrot} {current.Cost} → {next.Cost}   {current.Delay:0.##} → {next.Delay:0.##}초\n" +
+            $"최대 체력 +{current.HealthPercent:0.##}% → +{next.HealthPercent:0.##}%   방어력 +{current.Armor:0.##} → +{next.Armor:0.##}";
     }
 
     private void BindRewards()
@@ -255,8 +265,24 @@ public sealed partial class CConstructionHud
             view.Title.text = rule.Title;
             view.Effect.text = _shrine.Offer(i);
             view.Detail.text = rule.Description;
+            SOUnitDefinition captain = rule.CaptainDefinition;
+            bool portrait = view.Portrait != null && captain != null && captain.Portrait != null;
+            view.Icon.gameObject.SetActive(!portrait);
+
+            if (view.Portrait != null)
+            {
+                view.Portrait.gameObject.SetActive(portrait);
+                view.Portrait.texture = portrait ? captain.Portrait : null;
+            }
+
+            if (portrait)
+            {
+                view.Portrait.uvRect = captain.PortraitUV;
+                continue;
+            }
+
             int icon = rule.Effect == EReward.Greenhouse ? 3 : (int)rule.Building;
-            view.Icon.text = rule.Effect is EReward.Carrots or EReward.Income ? "\ue259" :
+            view.Icon.text = !rule.Unique && rule.Effect is EReward.Carrots or EReward.Income ? CResourceText.Carrot :
                 transform.Find("Building Menu/" + Facilities[icon] + "/Icon").GetComponent<TMP_Text>().text;
         }
 

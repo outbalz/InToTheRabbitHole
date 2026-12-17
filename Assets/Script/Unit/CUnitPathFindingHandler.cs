@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEngine;
 
 public enum EUnitNavigationRole { Leader, Support, Enemy }
@@ -148,6 +148,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         }
 
         _navigation?.ReleaseTransit(_transitClaims);
+        _pendingPush = 0;
         _navigation?.ReleaseStop(_unit, _reservedCell >= 0 ? _reservedCell : _occupiedCell);
         _navigation?.RemoveUnitPosition(_unit);
         ResetNavigation();
@@ -235,7 +236,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
     internal void RequestMove(Vector3 destination)
     {
 
-        if (!isActiveAndEnabled || (_unit.Role != EUnitNavigationRole.Leader && !_unit.Retreating) || !BindGrid())
+        if (!isActiveAndEnabled || (_unit.Role != EUnitNavigationRole.Leader && !_unit.Retreating && !_unit.Rallying) || !BindGrid())
         {
             return;
         }
@@ -257,6 +258,17 @@ public class CUnitPathFindingHandler : MonoBehaviour
         {
             _manualMove = true;
             QueueMove();
+        }
+
+    }
+
+    internal void EndRally()
+    {
+        _unit.Rallying = false;
+
+        if (_manualMove && !_unit.Retreating)
+        {
+            ClearRoute();
         }
 
     }
@@ -442,7 +454,8 @@ public class CUnitPathFindingHandler : MonoBehaviour
         {
             AdvancePath();
 
-            if (_unit.Role == EUnitNavigationRole.Enemy && !_unit.Retreating && IsSettled && _unit.Combat?.CanAdvanceObjective != false)
+            if (_unit.Role == EUnitNavigationRole.Enemy && !_unit.Retreating && !_unit.Rallying &&
+                IsSettled && _unit.Combat?.CanAdvanceObjective != false)
             {
                 AdvanceObjective();
             }
@@ -894,6 +907,60 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
     }
 
+    internal void PushAway(Vector3 origin, float distance)
+    {
+        if (_navigation == null || _occupiedCell < 0 || distance <= 0)
+        {
+            return;
+        }
+
+        if (_reservedCell >= 0)
+        {
+            if (distance > _pendingPush)
+            {
+                _pushFrom = origin;
+                _pendingPush = distance;
+            }
+
+            return;
+        }
+
+        Vector3 start = transform.position;
+        Vector3 direction = start - origin;
+        direction.y = 0;
+        direction.Normalize();
+        int stop = -1;
+
+        for (float d = _navigation.CellSize * 0.25f; d <= distance + 0.001f; d += _navigation.CellSize * 0.25f)
+        {
+            int cell = _navigation.Cell(start + direction * d);
+
+            if (cell < 0 || _navigation.WalkableCell(_navigation.Coordinates(cell)) < 0)
+            {
+                break;
+            }
+
+            if (_navigation.CanStop(_unit, cell) &&
+                CNavigationScheduler.PlanarDistanceSquared(_navigation.Position(cell), start) <= distance * distance)
+            {
+                stop = cell;
+            }
+        }
+
+        if (stop >= 0 && stop != _occupiedCell &&
+            _navigation.TryReserveStraight(_unit, _occupiedCell, stop, OccupancyRadius, _transitClaims))
+        {
+            _path.Clear();
+            _waypoints.Clear();
+            _reservedCell = stop;
+            _straightMoving = true;
+            _unitMovementController.MoveTo(_navigation.Position(stop));
+        }
+    }
+
+    private Vector3 _pushFrom;
+    private float _pendingPush;
+
     private bool TryMoveToStop(int cell, IEnumerable<int> path = null)
     {
 
@@ -955,6 +1022,18 @@ public class CUnitPathFindingHandler : MonoBehaviour
         _occupiedCell = _reservedCell;
         _reservedCell = -1;
         _straightMoving = false;
+
+        if (_pendingPush > 0)
+        {
+            float pending = _pendingPush;
+            _pendingPush = 0;
+            PushAway(_pushFrom, pending);
+
+            if (_reservedCell >= 0)
+            {
+                return;
+            }
+        }
 
         if (_moveGoal == _occupiedCell)
         {

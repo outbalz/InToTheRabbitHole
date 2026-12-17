@@ -49,7 +49,7 @@ public sealed partial class CConstructionHud : MonoBehaviour
     [SerializeField] private string _leaderRespawning = "대장 리스폰";
     [SerializeField] private string _outpostGarrison = "배속 병력";
     [SerializeField] private string _waitingForSpace = "생성 가능한 공간 대기";
-    [SerializeField] private string _waitingForCarrots = "당근 부족";
+    [SerializeField] private string _waitingForCarrots = CResourceText.Carrot + " 부족";
 
     private Canvas _canvas;
     private RectTransform _buildingRect;
@@ -83,7 +83,7 @@ public sealed partial class CConstructionHud : MonoBehaviour
 
     private void Start()
     {
-        _income.text = $"+{_wallet.CarrotsPerSecond:0.##} / 초";
+        _income.text = $"{_wallet.NetIncome:+0.##;-0.##;0} / 초";
 
         foreach (SBuildButton entry in _buildButtons)
         {
@@ -229,7 +229,7 @@ public sealed partial class CConstructionHud : MonoBehaviour
         SUnitWeaponSettings weapon = building.LookoutWeapon(level);
         string power = Stat(weapon.AttackPower, CServiceOption.At(option.AttackPower, level));
         string penetration = Stat(weapon.ArmorPenetration, option.LookoutDefinition?.Weapon.ArmorPenetration ?? 0);
-        return $"공격력 {power} x {option.FireRate(level):0.##}rps / AP {penetration}";
+        return $"공격력 {power} x {building.EffectiveRate(level):0.##}rps / AP {penetration}";
 
         static string Stat(float value, float baseline)
         {
@@ -287,13 +287,13 @@ public sealed partial class CConstructionHud : MonoBehaviour
         {
             building.CountResidents(out int followers, out int guards, out int reserves);
             int total = followers + guards + reserves;
-            string status = $"부하 {total}/{building.Capacity}";
+            string status = $"부하 {total}/{building.Capacity}  ·  재충원 {CResourceText.Carrot} {building.RefillCost}";
 
             if (total < building.Capacity)
             {
                 int next = Mathf.CeilToInt(building.ReplacementSeconds);
                 string reason = next > 0 ? $"재충원 {next}초" : building.NeedsCarrots ?
-                    $"{_waitingForCarrots} · {building.RefillCost}개 필요" : _waitingForSpace;
+                    _waitingForCarrots : _waitingForSpace;
                 status += $" · {reason}";
             }
 
@@ -321,7 +321,7 @@ public sealed partial class CConstructionHud : MonoBehaviour
     private void RefreshBalance()
     {
         _balance.text = _wallet.Balance.ToString("N0");
-        _income.text = $"+{_wallet.CarrotsPerSecond:0.##} / 초";
+        _income.text = $"{_wallet.NetIncome:+0.##;-0.##;0} / 초";
 
         foreach (SBuildButton entry in _buildButtons)
         {

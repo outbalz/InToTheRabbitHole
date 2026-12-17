@@ -13,6 +13,7 @@ public class CUnitHealth : MonoBehaviour
     private Coroutine _corpseRoutine;
     private Coroutine _regeneration;
     private float _lastHitTime;
+    private float _rescueReady;
     private float _restRegen;
     private SOUnitDefinition.CLeaderDefense _defense;
     private CUnitCorpseRegistry _registry;
@@ -32,6 +33,7 @@ public class CUnitHealth : MonoBehaviour
         CurrentHealth = MaximumHealth;
         Armor = definition != null ? definition.Armor : 0f;
         _lastHitTime = float.NegativeInfinity;
+        _rescueReady = 0;
         _restRegen = _defense?.RestRegenPercentPerSecond ?? 0;
     }
 
@@ -56,27 +58,33 @@ public class CUnitHealth : MonoBehaviour
         }
     }
 
-    internal float CalculateDamage(SUnitWeaponSettings weapon, float distance)
+    internal float CalculateDamage(SUnitWeaponSettings weapon, float distance, float falloffRelief = 0)
     {
         float penetration = weapon.ArmorPenetration;
         float effectiveArmor = Mathf.Max(0f, Armor - penetration);
         float damage = Mathf.Max(penetration, weapon.AttackPower - effectiveArmor);
         float normalizedDistance = weapon.MaximumRange > 0f ? Mathf.Clamp01(distance / weapon.MaximumRange) : 0f;
         float multiplier = weapon.DamageByDistance?.Evaluate(normalizedDistance) ?? 1f;
+        if (multiplier < 1)
+        {
+            multiplier = Mathf.Lerp(multiplier, 1, falloffRelief);
+        }
+
         return damage * Mathf.Max(0f, multiplier);
     }
 
-    public void ApplyDamage(float damage) => ReceiveDamage(damage, false);
+    public void ApplyDamage(float damage, CUnitManager source = null) => ReceiveDamage(damage, false, source);
 
     internal void Heal(float amount)
     {
         if (IsAlive && amount > 0)
         {
             CurrentHealth = Mathf.Min(MaximumHealth, CurrentHealth + amount);
+            _unit.Stats.CheckEscort();
         }
     }
 
-    private void ReceiveDamage(float damage, bool transferred)
+    private void ReceiveDamage(float damage, bool transferred, CUnitManager source = null)
     {
 
         if (!IsAlive || _unit == null || _unit.Retreating || !_unit.isActiveAndEnabled || !(damage > 0f))
@@ -86,7 +94,13 @@ public class CUnitHealth : MonoBehaviour
 
         if (!transferred && _unit.Definition != null)
         {
+            damage = _unit.Stats.DirectHit(damage, source);
             damage *= 1 - _unit.Stats.Get(EStatType.DamageReduction) * 0.01f;
+
+            if (_unit.Role != EUnitNavigationRole.Enemy)
+            {
+                damage *= 1 - CRecruitmentBuilding.FortReduction(_unit);
+            }
 
             if (_defense != null && _unit.Role == EUnitNavigationRole.Leader)
             {
@@ -95,7 +109,20 @@ public class CUnitHealth : MonoBehaviour
         }
 
         _lastHitTime = Time.time;
-        CurrentHealth = Mathf.Max(0f, CurrentHealth - damage);
+        damage = _unit.Stats.Absorb(damage);
+
+        if (!transferred && damage >= CurrentHealth && _unit.Role != EUnitNavigationRole.Enemy &&
+            Time.time >= _rescueReady && CRecruitmentBuilding.Rescue(_unit) is CFacilityRewards rules)
+        {
+            CurrentHealth = Mathf.Min(MaximumHealth, rules.RescueLife);
+            _rescueReady = Time.time + rules.RescueLock;
+            StartCoroutine(EmergencyCare(_unit.SpawnVersion, rules));
+        }
+        else
+        {
+            CurrentHealth = Mathf.Max(0f, CurrentHealth - damage);
+        }
+        _unit.Stats.CheckEscort();
 
         if (IsAlive)
         {
@@ -107,6 +134,11 @@ public class CUnitHealth : MonoBehaviour
 
         if (_unit.Role == EUnitNavigationRole.Enemy)
         {
+            if (source != null && source.IsAlive)
+            {
+                source.Stats.OnDefeat();
+            }
+
             EnemyDefeated?.Invoke(_unit);
         }
 
@@ -119,6 +151,21 @@ public class CUnitHealth : MonoBehaviour
             CPathableGridHandler.Instance.TrackCorpse(this);
         }
 
+    }
+
+    private IEnumerator EmergencyCare(int version, CFacilityRewards rules)
+    {
+        for (int i = 0; i < rules.RescueTicks; i++)
+        {
+            yield return new WaitForSeconds(1);
+
+            if (!IsAlive || version != _unit.SpawnVersion)
+            {
+                yield break;
+            }
+
+            Heal(MaximumHealth * rules.RescueHeal * 0.01f);
+        }
     }
 
     private float ShareDamage(float damage)

@@ -2,7 +2,7 @@ using UnityEngine;
 using System.Collections.Generic;
 
 [DisallowMultipleComponent]
-public sealed class CEnemyWaveSpawner : MonoBehaviour
+public sealed partial class CEnemyWaveSpawner : MonoBehaviour
 {
     [System.Serializable]
     public sealed class CEnemyGroup
@@ -17,6 +17,8 @@ public sealed class CEnemyWaveSpawner : MonoBehaviour
         [Min(1), Tooltip("이 웨이브에 동시에 사용하는 진입로 수")] public int Directions = 1;
         [Tooltip("끄면 Entries 순서대로 진입로를 사용합니다.")] public bool RandomizeEntries;
         public CEnemyGroup[] Groups;
+        [Tooltip("최초 도달 시 한 번만 등장합니다. 배열 순서대로 서로 다른 방면에서 공세를 시작합니다.")]
+        public SOUnitDefinition[] Bosses;
     }
 
     [SerializeField] private CUnitFactory _factory;
@@ -48,12 +50,14 @@ public sealed class CEnemyWaveSpawner : MonoBehaviour
     {
         // A shrine retreat also withdraws enemies that have not yet entered the map.
         _pending.Clear();
+        WithdrawBosses();
         _nextWaveAt = System.Math.Max(_nextWaveAt, time);
     }
 
     private void OnEnable()
     {
         _nextWaveAt = Time.timeAsDouble + _initialDelay;
+        CheckMilestone();
     }
 
     private void OnDisable()
@@ -65,10 +69,13 @@ public sealed class CEnemyWaveSpawner : MonoBehaviour
     private void Update()
     {
 
-        if (_factory == null || _entries == null || Time.timeScale <= 0f || (_shrine != null && _shrine.Respite > 0))
+        if (_factory == null || _entries == null || Time.timeScale <= 0f ||
+            (_shrine != null && (_shrine.Respite > 0 || _shrine.Cleared || _shrine.Choosing)))
         {
             return;
         }
+
+        UpdateAssault();
 
         if (_pending.Count == 0)
         {
@@ -91,6 +98,7 @@ public sealed class CEnemyWaveSpawner : MonoBehaviour
 
             _nextWaveAt = now + Mathf.Max(0.1f, _waveInterval);
             BeginWave(wave, legacy);
+            DeployBosses(wave);
         }
 
         SpawnBatch();
@@ -230,10 +238,14 @@ public sealed class CEnemyWaveSpawner : MonoBehaviour
             int side = slot % 2 == 0 ? -1 : 1;
             Vector3 position = entry.position + entry.right * (side * ((slot + 1) / 2) * 1.5f);
             position.y = entry.position.y;
-            bool success = _factory.Spawn(group.Enemy, position, entry.rotation) != null;
+            CAssault rally = RallyAt(entry);
+
+            CUnitManager spawned = _factory.Spawn(group.Enemy, position, entry.rotation);
+            bool success = spawned != null;
 
             if (success)
             {
+                rally?.Gather(spawned);
                 _spawned++;
                 _groupIndex++;
             }

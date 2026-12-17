@@ -5,21 +5,37 @@ internal readonly struct SUnitHit
     private readonly SUnitWeaponSettings _settings;
     private readonly float _distance;
     private readonly int _team;
+    private readonly CUnitManager _source;
+    private readonly int _version;
+    private readonly float _honor;
+    private readonly CRecruitmentBuilding _post;
+    private readonly float _power;
     private readonly float _statusDamage;
     internal float AreaRadius => _settings.AreaRadius;
 
-    public SUnitHit(SUnitWeaponSettings settings, float distance, int team, float statusDamage = 0)
+    public SUnitHit(SUnitWeaponSettings settings, float distance, int team, float statusDamage = 0, CUnitManager source = null,
+        CRecruitmentBuilding post = null, float power = 1)
     {
         _settings = settings;
         _distance = distance;
         _team = team;
         _statusDamage = statusDamage;
+        _source = source;
+        _post = post;
+        _power = power * (source != null ? source.Stats.CaptainPower : 1);
+        _version = source != null ? source.SpawnVersion : 0;
+        _honor = source != null && settings.AreaRadius > 0 ? source.Stats.Honor() : 1;
     }
 
     private void Damage(CUnitManager target)
     {
         float multiplier = target.Stats.StatusMultiplier(_statusDamage);
-        target.Health.ApplyDamage(target.Health.CalculateDamage(_settings, _distance) * multiplier);
+        CUnitManager source = _source != null && _source.SpawnVersion == _version ? _source : null;
+        CRecruitmentBuilding home = source != null ? source.Stats.Home : _post;
+        float relief = source != null ? target.Stats.Training(source, _distance) : 0;
+        float focus = target.Stats.FocusMultiplier(home, source);
+        target.Health.ApplyDamage(target.Health.CalculateDamage(_settings, _distance, relief) *
+            multiplier * _honor * _power * focus, source);
     }
 
     public void Apply(CUnitManager target)

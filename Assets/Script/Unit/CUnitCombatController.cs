@@ -23,7 +23,7 @@ public class CUnitCombatController : MonoBehaviour
     private int _searchTicket;
     private CRecruitmentBuilding _postTarget;
     private float _retryPostAt;
-    private bool HasPost => _postTarget != null && _postTarget.isActiveAndEnabled && !_postTarget.IsRuined;
+    private bool HasPost => _postTarget != null && _postTarget.CanBeAttacked;
     private Vector3 TargetPoint => HasPost ? _postTarget.PostEdge(transform.position) : Target.transform.position;
     private bool PostInRange(float range) => HasPost && (TargetPoint - transform.position).sqrMagnitude <= range * range;
 
@@ -31,7 +31,8 @@ public class CUnitCombatController : MonoBehaviour
     public EUnitCombatState State { get; private set; }
     public int RoundsRemaining { get; private set; }
     internal bool CanAdvanceObjective => !isActiveAndEnabled || (State == EUnitCombatState.Hold && Target == null && !HasPost);
-    private float ChaseRange => _unit.Role == EUnitNavigationRole.Support ? 0f : _unit.Definition.ChaseRange;
+    private float ChaseRange => _unit.Role == EUnitNavigationRole.Support || _unit.Stats.HoldsPosition
+        ? 0f : _unit.Definition.ChaseRange;
     private float DetectionRange => Mathf.Max(_weapon.MaximumRange, ChaseRange);
     private bool TargetInAttackRange => PostInRange(_weapon.MaximumRange) || IsTargetValid(Target, _targetVersion, _weapon.MaximumRange);
     private bool CanPursueTarget => PostInRange(DetectionRange) || Target != null && (_unit.AssignedOutpost is CRecruitmentBuilding outpost
@@ -77,12 +78,17 @@ public class CUnitCombatController : MonoBehaviour
     private void Update()
     {
 
-        if (_unit == null || !_unit.isActiveAndEnabled || !_unit.IsRegistered || _unit.Stats.Get(EStatType.Stun) > 0)
+        if (_unit == null || _unit.Rallying || !_unit.isActiveAndEnabled || !_unit.IsRegistered || _unit.Stats.Get(EStatType.Stun) > 0)
         {
             return;
         }
 
         float now = Time.time;
+
+        if (_unit.Role != EUnitNavigationRole.Enemy)
+        {
+            _unit.Stats.TickFacilities(now);
+        }
 
         if (_unit.Navigation.HasPriorityMove)
         {
@@ -218,6 +224,7 @@ public class CUnitCombatController : MonoBehaviour
     private void Fire(float now)
     {
         CUnitManager target = Target;
+        _unit.Stats.StartAttack(now);
         RoundsRemaining -= _weapon.UsesMagazine ? 1 : 0;
         _readyToAttackAt = now + _weapon.Cooldown;
 
@@ -235,13 +242,29 @@ public class CUnitCombatController : MonoBehaviour
         }
 
         float distance = Mathf.Sqrt(CNavigationScheduler.PlanarDistanceSquared(transform.position, target.transform.position));
-        SUnitHit hit = new SUnitHit(_weapon, distance, _unit.TeamId, _unit.Stats.Get(EStatType.StatusDamage));
+        SUnitHit hit = new SUnitHit(_weapon, distance, _unit.TeamId, _unit.Stats.Get(EStatType.StatusDamage), _unit);
 
         if (_shotEffects == null || !_shotEffects.QueueShot(target, hit))
         {
             hit.Apply(target);
         }
 
+    }
+
+    internal void Refill(float percent)
+    {
+        if (!_weapon.UsesMagazine || percent <= 0)
+        {
+            return;
+        }
+
+        RoundsRemaining = Mathf.Min(_weapon.MagazineSize,
+            RoundsRemaining + Mathf.CeilToInt(_weapon.MagazineSize * percent * 0.01f));
+
+        if (State == EUnitCombatState.Reload && RoundsRemaining == _weapon.MagazineSize)
+        {
+            _reloadEndsAt = Time.time;
+        }
     }
 
     private void UpdateReload(float now)
