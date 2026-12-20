@@ -6,8 +6,10 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     [SerializeField] private CUnitManager _prefab;
     [SerializeField] private string _displayName;
     [SerializeField] private Texture2D _portrait;
-    [SerializeField, ColorUsage(false), Tooltip("대장 초상화 배경색")]
+    [SerializeField, ColorUsage(false), Tooltip("보스 초상화 및 오라 테마색")]
     private Color _portraitTheme = Color.white;
+    [SerializeField, InspectorName("보스 테마색 오라")] private MeshRenderer _bossAura;
+    internal MeshRenderer BossAura => _bossAura;
     [SerializeField] private Rect _portraitUV = new Rect(0f, 0f, 1f, 1f);
     [SerializeField, Min(0.01f)] private float _moveSpeed = 5f;
     [SerializeField, Min(0f)] private float _rotationSpeed = 360f;

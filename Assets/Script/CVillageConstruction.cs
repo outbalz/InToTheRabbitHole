@@ -13,6 +13,8 @@ public sealed partial class CVillageConstruction : MonoBehaviour
     [SerializeField] private CUnitFactory _factory;
     [SerializeField] private Shader _previewShader;
     [SerializeField] private Transform _protectedObjective;
+    [SerializeField, Tooltip("건물 입구가 신단 바깥을 향하도록 자동 회전합니다. 끄면 기존 드래그 회전으로 돌아갑니다.")]
+    private bool _faceAwayFromShrine = true;
     [SerializeField, Min(0f)] private float _objectiveRadius = 10.5f;
     [SerializeField, Min(0.01f)] private float _buildingScale = 0.5f;
     [SerializeReference, SubclassSelector]
@@ -66,7 +68,14 @@ public sealed partial class CVillageConstruction : MonoBehaviour
     private bool _pressed;
     private Vector2 _pressScreen;
     private Vector3 _lockedPosition;
-    private Quaternion _rotation = Quaternion.identity;
+    // Building entrances are on the local -Z face.
+    private Quaternion PlacementRotation(Vector3 position)
+    {
+        Vector3 inward = ShrineCenter - position;
+        inward.y = 0f;
+        return _faceAwayFromShrine && inward.sqrMagnitude > 0.0001f
+            ? Quaternion.LookRotation(inward, Vector3.up) : Quaternion.identity;
+    }
 
     public int OptionCount => _options.Count;
     public string Label(int index) => _options[index]?.Label ?? "";
@@ -110,8 +119,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
         Cancel();
         _selected = index;
-        _rotation = Quaternion.identity;
-        _preview = CreateBuilding(_options[index].Prefab, Vector3.zero, _rotation, out _previewFootprint);
+        _preview = CreateBuilding(_options[index].Prefab, Vector3.zero, Quaternion.identity, out _previewFootprint);
         _preview.name = "Construction preview";
         _previewFootprint.enabled = false;
         _previewPlot = _previewFootprint.GetComponent<BoxCollider>();
@@ -301,8 +309,8 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         }
 
         Vector3 position = _pressed ? _lockedPosition : ground;
-        Quaternion rotation = _rotation;
-        bool dragged = _pressed && (pointer - _pressScreen).sqrMagnitude >= 36f;
+        Quaternion rotation = PlacementRotation(position);
+        bool dragged = !_faceAwayFromShrine && _pressed && (pointer - _pressScreen).sqrMagnitude >= 36f;
 
         if (dragged && new Plane(Vector3.up, position).Raycast(_view.ScreenPointToRay(pointer), out float distance))
         {
@@ -377,7 +385,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         }
 
         // Partial overlap is only unambiguous when a single plot is involved.
-        _preview.transform.SetPositionAndRotation(ground, _rotation);
+        _preview.transform.SetPositionAndRotation(ground, PlacementRotation(ground));
 
         foreach (CRecruitmentBuilding building in _built)
         {
@@ -445,6 +453,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         if (model != null && !deferPreview)
         {
             _upgradePreview = Instantiate(model, _staging.transform);
+            ConfigureBuildingLod(_upgradePreview);
             _upgradePreview.SetActive(false);
             _upgradePreview.transform.SetParent(null, false);
             _upgradePreview.transform.SetPositionAndRotation(target.transform.position, target.transform.rotation);
@@ -530,7 +539,8 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         int price = PlacementCost(_selected, position);
         _previewMaterial.SetColor("_BaseColor", valid ? new Color(0.2f, 0.64f, 1f, 0.52f) : new Color(1f, 0.22f, 0.24f, 0.52f));
         PlacementMessage = valid
-            ? (_clearance.Count > 0 ? "건설 시 아군이 자리를 비웁니다 · 우클릭으로 취소" : "클릭 건설 · Shift 연속 건설 · 드래그 회전 · 우클릭 취소")
+            ? (_clearance.Count > 0 ? "건설 시 아군이 자리를 비웁니다 · 우클릭으로 취소" :
+                _faceAwayFromShrine ? "클릭 건설 · Shift 연속 건설 · 우클릭 취소" : "클릭 건설 · Shift 연속 건설 · 드래그 회전 · 우클릭 취소")
             : CountBuilt(_selected) >= Limit(_selected) ? "건설 상한 도달 · 같은 건물 위에서 강화"
             : _wallet.Balance < price ? "건설 " + CResourceText.Carrot + " 부족 · 같은 건물 위에서 강화"
             : _outside ? _zoneMessage
@@ -690,6 +700,8 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
         _wallet.Shrine?.RecordFacility(recruitment.TypeIndex);
         _built.Add(recruitment);
+        recruitment.RefreshRoof();
+        InvalidateGround();
         building.SetActive(true);
 
         ExtendClickVolume(building, footprint.GetComponent<BoxCollider>());
@@ -726,6 +738,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         }
 
         building.ShowWorkEffect(EBuildingEffect.Demolish);
+        InvalidateGround();
         building.DetachResidents();
         building.gameObject.SetActive(false);
         RefreshServices();
@@ -795,6 +808,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         }
 
         GameObject building = Instantiate(prefab, _staging.transform);
+        ConfigureBuildingLod(building);
         building.SetActive(false);
         building.transform.SetParent(null, false);
         building.transform.SetPositionAndRotation(position, rotation);
@@ -865,5 +879,12 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         PlacementMessage = "";
     }
 
-    private void OnDisable() => Cancel();
+    private void OnDisable()
+    {
+        Cancel();
+        ClearDecorations();
+        ClearGround();
+        Shader.SetGlobalFloat(GroundStyle, 0f);
+        _lastStyle = -1;
+    }
 }

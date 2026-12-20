@@ -21,6 +21,8 @@ public class CRTSCameraController : MonoBehaviour
     [SerializeField] private float _mapGroundHeight;
     [SerializeField, Range(0f, 1f), Tooltip("원근 카메라의 화면 반폭 중 좌우 이동 한도에서 제외할 비율")]
     private float _horizontalInsetRatio;
+    [SerializeField, Tooltip("화면 반높이에 비례해 줄일 북쪽(-Z), 남쪽(+Z) 이동 한도")]
+    private Vector2 _verticalInsetRatios;
 
     private Camera _camera;
     private InputAction _mousePosition;
@@ -385,10 +387,13 @@ public class CRTSCameraController : MonoBehaviour
         if (!_camera.orthographic)
         {
             // Measure at the focus depth so the distant horizon cannot lock the camera in place.
-            float halfWidth = _baseDistance * _zoom * Mathf.Tan(_camera.fieldOfView * Mathf.Deg2Rad * 0.5f) * _camera.aspect;
+            float halfHeight = _baseDistance * _zoom * Mathf.Tan(_camera.fieldOfView * Mathf.Deg2Rad * 0.5f);
+            float halfWidth = halfHeight * _camera.aspect;
             float inset = Mathf.Min(_mapBounds.width * 0.5f, halfWidth * _horizontalInsetRatio);
             float focusX = Mathf.Clamp(_groundFocus.x, _mapBounds.xMin + inset, _mapBounds.xMax - inset);
-            float focusZ = Mathf.Clamp(_groundFocus.z, _mapBounds.yMin, _mapBounds.yMax);
+            float northInset = Mathf.Min(_mapBounds.height * 0.5f, halfHeight * Mathf.Clamp01(_verticalInsetRatios.x));
+            float southInset = Mathf.Min(_mapBounds.height * 0.5f, halfHeight * Mathf.Clamp01(_verticalInsetRatios.y));
+            float focusZ = Mathf.Clamp(_groundFocus.z, _mapBounds.yMin + northInset, _mapBounds.yMax - southInset);
             MoveOnGround(new Vector3(focusX - _groundFocus.x, 0f, focusZ - _groundFocus.z));
             return;
         }
@@ -412,12 +417,12 @@ public class CRTSCameraController : MonoBehaviour
             _initialGroundFocus.z - focus.z, close);
         // Allow the authored camera to begin outside the map and ease that allowance out on zoom-in.
         float overview = Mathf.InverseLerp(CloseViewStart, 1f, _zoom);
-        float west = Mathf.Lerp(_mapBounds.xMin, Mathf.Min(_mapBounds.xMin, _initialCameraSpan.xMin), overview) - cameraSpan.xMin;
-        float east = Mathf.Lerp(_mapBounds.xMax, Mathf.Max(_mapBounds.xMax, _initialCameraSpan.xMax), overview) - cameraSpan.xMax;
-        float south = Mathf.Lerp(_mapBounds.yMin, Mathf.Min(_mapBounds.yMin, _initialCameraSpan.yMin), overview) - cameraSpan.yMin;
-        float north = Mathf.Lerp(_mapBounds.yMax, Mathf.Max(_mapBounds.yMax, _initialCameraSpan.yMax), overview) - cameraSpan.yMax;
-        x = Mathf.Clamp(x, Mathf.Min(west, east), Mathf.Max(west, east));
-        z = Mathf.Clamp(z, Mathf.Min(south, north), Mathf.Max(south, north));
+        float minX = Mathf.Lerp(_mapBounds.xMin, Mathf.Min(_mapBounds.xMin, _initialCameraSpan.xMin), overview) - cameraSpan.xMin;
+        float maxX = Mathf.Lerp(_mapBounds.xMax, Mathf.Max(_mapBounds.xMax, _initialCameraSpan.xMax), overview) - cameraSpan.xMax;
+        float minZ = Mathf.Lerp(_mapBounds.yMin, Mathf.Min(_mapBounds.yMin, _initialCameraSpan.yMin), overview) - cameraSpan.yMin;
+        float maxZ = Mathf.Lerp(_mapBounds.yMax, Mathf.Max(_mapBounds.yMax, _initialCameraSpan.yMax), overview) - cameraSpan.yMax;
+        x = Mathf.Clamp(x, Mathf.Min(minX, maxX), Mathf.Max(minX, maxX));
+        z = Mathf.Clamp(z, Mathf.Min(minZ, maxZ), Mathf.Max(minZ, maxZ));
         MoveOnGround(new Vector3(x, 0f, z));
     }
 

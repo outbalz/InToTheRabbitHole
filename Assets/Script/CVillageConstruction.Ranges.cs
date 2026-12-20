@@ -56,6 +56,15 @@ internal readonly struct SSettlementPlot
         Mathf.Abs(Vector2.Dot(delta, other._right)) < other._extent.x + Projection(other._right) &&
         Mathf.Abs(Vector2.Dot(delta, other._forward)) < other._extent.y + Projection(other._forward);
 
+    internal SSettlementPlot(Vector3 center, Quaternion rotation, Vector3 half)
+    {
+        Vector3 right = rotation * Vector3.right;
+        Center = new Vector2(center.x, center.z);
+        _right = new Vector2(right.x, right.z);
+        _forward = new Vector2(-right.z, right.x);
+        _extent = new Vector2(half.x, half.z);
+    }
+
     internal SSettlementPlot(Transform marker, Vector3 center, Vector3 size)
     {
         Vector3 world = marker.TransformPoint(center);
@@ -63,6 +72,16 @@ internal readonly struct SSettlementPlot
         _right = new Vector2(marker.right.x, marker.right.z);
         _forward = new Vector2(marker.forward.x, marker.forward.z);
         _extent = new Vector2(Mathf.Abs(marker.lossyScale.x * size.x), Mathf.Abs(marker.lossyScale.z * size.z)) * 0.5f;
+    }
+
+    // In the boundary map each candidate cell has its own radial orientation.
+    internal SSettlementPlot(SSettlementPlot source, Vector2 offset, Vector2 forward)
+    {
+        Vector2 right = new(forward.y, -forward.x);
+        Center = right * offset.x + forward * offset.y;
+        _right = right * source._right.x + forward * source._right.y;
+        _forward = right * source._forward.x + forward * source._forward.y;
+        _extent = source._extent;
     }
 
     private float PointDistance(Vector2 delta)
@@ -138,17 +157,17 @@ public sealed partial class CVillageConstruction
         }
 
         // The outpost grants a circular area, but all competing owners are ranked by the same plot gap.
-        internal float Priority(Vector2 position, SSettlementPlot candidate)
+        internal float Priority(Vector2 position, SSettlementPlot candidate, Vector2 offset = default)
         {
             Vector2 delta = position - Center;
-            float distance = Extension ? Plot.GapSquared(candidate, delta) : delta.sqrMagnitude;
+            float distance = Extension ? Plot.GapSquared(candidate, delta + offset) : delta.sqrMagnitude;
 
             if (distance > Radius * Radius)
             {
                 return float.PositiveInfinity;
             }
 
-            return _outpost ? Plot.GapSquared(candidate, delta + _plotOffset) : distance;
+            return _outpost ? Plot.GapSquared(candidate, delta + _plotOffset + offset) : distance;
         }
     }
 
@@ -166,7 +185,7 @@ public sealed partial class CVillageConstruction
         _ => 0
     };
 
-    private void CollectZones(int option)
+    private void CollectZones(int option, bool radialMap = false)
     {
         _zones.Clear();
         _exclusions.Clear();
@@ -182,6 +201,14 @@ public sealed partial class CVillageConstruction
             _candidatePlot = new SSettlementPlot(_previewPlot.transform, _previewPlot.center, _previewPlot.size);
             Vector3 pivot = _preview.transform.position;
             offset = _candidatePlot.Center - new Vector2(pivot.x, pivot.z);
+
+            if (radialMap)
+            {
+                Vector3 axis = _preview.transform.forward;
+                Vector2 inverse = new(-axis.x, axis.z);
+                _candidatePlot = new SSettlementPlot(_candidatePlot, offset, inverse);
+                offset = default;
+            }
         }
 
         if (_protectedObjective != null)
@@ -378,6 +405,14 @@ public sealed partial class CVillageConstruction
     private void PaintZone(CGrid<bool> grid, SZone zone, bool exclude, bool hall)
     {
         float reach = zone.Radius + (zone.Extension ? zone.Plot.Reach + _candidatePlot.Reach : 0);
+        bool radial = _faceAwayFromShrine && (zone.Extension || zone.Owner != null && zone.Owner != _central);
+        Vector2 shrine = new(ShrineCenter.x, ShrineCenter.z);
+
+        if (radial && zone.Extension)
+        {
+            reach += _candidatePlot.Center.magnitude;
+        }
+
         float step = grid.CellSize;
         Vector2 origin = new(grid.OriginPosition.x, grid.OriginPosition.z);
         Vector2 cell = (zone.Center - origin) / step;
@@ -442,7 +477,17 @@ public sealed partial class CVillageConstruction
                     continue;
                 }
 
-                float distance = zone.Priority(new Vector2(origin.x + x * step, z), _candidatePlot);
+                Vector2 position = new(origin.x + x * step, z);
+                SSettlementPlot candidate = _candidatePlot;
+
+                if (radial)
+                {
+                    Vector2 inward = shrine - position;
+                    Vector2 forward = inward.sqrMagnitude > 0.0001f ? inward.normalized : Vector2.up;
+                    candidate = new SSettlementPlot(_candidatePlot, _candidatePlot.Center, forward);
+                }
+
+                float distance = zone.Priority(position, candidate, radial ? candidate.Center : default);
 
                 if (distance < _nearest[index])
                 {
@@ -490,7 +535,7 @@ public sealed partial class CVillageConstruction
         }
 
         bool moving = _options[_selected] is COutpostOption;
-        Quaternion rotation = _preview.transform.rotation;
+        Quaternion rotation = _faceAwayFromShrine ? Quaternion.identity : _preview.transform.rotation;
 
         if (_boundaryCount == _built.Count && rotation == _boundaryRotation && Time.unscaledTime < _nextBoundary)
         {
@@ -500,7 +545,7 @@ public sealed partial class CVillageConstruction
         _boundaryCount = _built.Count;
         _boundaryRotation = rotation;
         _nextBoundary = Time.unscaledTime + (moving ? 0.1f : 1f);
-        CollectZones(_selected);
+        CollectZones(_selected, _faceAwayFromShrine);
         DrawBoundary(CPathableGridHandler.Grid);
     }
 

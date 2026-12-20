@@ -4,6 +4,18 @@ using UnityEngine;
 
 public sealed partial class CVillageConstruction
 {
+    [SerializeField, Range(1f, 3f), InspectorName("건물 LOD 전환 거리 배율")]
+    private float _buildingLodDistance = 1.8f;
+
+    // Apply once per instance, including unbaked previews and merged player models.
+    internal void ConfigureBuildingLod(GameObject model)
+    {
+        foreach (LODGroup group in model.GetComponentsInChildren<LODGroup>(true))
+        {
+            group.size *= _buildingLodDistance;
+        }
+    }
+
     [Serializable]
     private struct SRenderModel
     {
@@ -52,9 +64,14 @@ public sealed partial class CVillageConstruction
 #endif
     }
 
-#if UNITY_EDITOR
     private void OnDestroy()
     {
+        foreach (Material material in _roofMaterials.Values)
+        {
+            Destroy(material);
+        }
+
+#if UNITY_EDITOR
         foreach (SRenderModel entry in _renderModels)
         {
             if (entry.Model == null && entry.SelectionMesh != null)
@@ -64,8 +81,10 @@ public sealed partial class CVillageConstruction
 
         }
 
+#endif
     }
 
+#if UNITY_EDITOR
     private static Mesh BuildSelectionMesh(GameObject source)
     {
         // Pick one intermediate silhouette per LOD group. Include fixed walls and props too.

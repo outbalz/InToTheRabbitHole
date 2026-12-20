@@ -26,6 +26,8 @@ public class CUnitManager : MonoBehaviour
     private CUnitShotEffects _suspendedShotEffects;
     private CUnitFirearmGrip _suspendedGrip;
     private bool _suspendedAfterDeath;
+    private MeshRenderer _bossAura;
+    private static readonly int AuraTint = Shader.PropertyToID("_AuraTint");
 
     internal event System.Action<CUnitManager> Deactivated;
 
@@ -157,6 +159,24 @@ public class CUnitManager : MonoBehaviour
         SupportCapacity = 8;
         ReleaseOutpost();
         Definition = definition;
+
+        if (definition.BossAura != null)
+        {
+            if (_bossAura == null)
+            {
+                _bossAura = Instantiate(definition.BossAura, transform, false);
+            }
+
+            MaterialPropertyBlock tint = new MaterialPropertyBlock();
+            tint.SetColor(AuraTint, definition.PortraitTheme);
+            _bossAura.SetPropertyBlock(tint);
+            _bossAura.enabled = true;
+        }
+        else if (_bossAura != null)
+        {
+            _bossAura.enabled = false;
+        }
+
         _role = definition.Role;
 
         if (_role == EUnitNavigationRole.Leader)
@@ -197,6 +217,12 @@ public class CUnitManager : MonoBehaviour
     internal void DisableForDeath()
     {
         _suspendedAfterDeath = true;
+
+        if (_bossAura != null)
+        {
+            _bossAura.enabled = false;
+        }
+
         _navigation.enabled = false;
         _movement.enabled = false;
 

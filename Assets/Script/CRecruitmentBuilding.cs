@@ -277,6 +277,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
         SOBuildingProgression.CStep step = NextStep;
         GameObject next = Instantiate(_village.RenderModel(step.Model), transform);
+        _village.ConfigureBuildingLod(next);
         next.transform.localPosition = Vector3.zero;
         next.transform.localRotation = Quaternion.identity;
         next.transform.localScale = step.Model.transform.localScale * _scale;
@@ -320,6 +321,8 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         Refund += paid;
         float previousMaximum = IsOutpost ? MaxDurability : 0;
         Level++;
+        RefreshRoof();
+        _village.InvalidateDecorations();
 
         if (Service != null)
         {
@@ -489,6 +492,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         _definition = boss.Definition;
         _teamId = _definition.TeamId;
         BossName = boss.DisplayName;
+        _village.RefreshCommandRoofs(Settlement);
     }
 
     internal void ConfigureOutpost(int teamId, int capacity, float radius, float detectionRadius)

@@ -26,7 +26,7 @@ public sealed partial class CConstructionHud
     [SerializeField] private TMP_Text _tier, _score, _remain, _notice, _rewardTitle, _upgradeLabel;
     [SerializeField] private RectTransform _rewards;
     [Header("적 보스 공세와 엔딩")]
-    [SerializeField] private TMP_Text _assaultWarning;
+    [SerializeField] private CEnemyBossHud _enemyBossHud;
     [SerializeField] private GameObject _ending;
     [SerializeField] private CPortraitGauge _progress;
     [SerializeField] private CLeaderPortrait _leaderPrefab;
@@ -319,9 +319,9 @@ public sealed partial class CConstructionHud
             _notice.text = "";
             _noticeUntil = 0;
 
-            if (_assaultWarning != null)
+            if (_enemyBossHud != null)
             {
-                _assaultWarning.gameObject.SetActive(false);
+                _enemyBossHud.gameObject.SetActive(false);
             }
 
         }
@@ -390,6 +390,12 @@ public sealed partial class CConstructionHud
 
         UpdateRespawnFlashes();
         bool allowTip = !_shrine.Choosing && !_construction.HasPendingBossChoice;
+
+        if (_enemyBossHud != null)
+        {
+            _enemyBossHud.Show(_shrine.AssaultSource, allowTip && !_shrine.Cleared && !_construction.PolicyOpen);
+        }
+
         bool showTip = allowTip && _hoverTarget != null;
         CRecruitmentBuilding post = allowTip && !showTip && CPathableGridHandler.HasInstance
             ? _selection.HoveredPost : null;
@@ -412,11 +418,6 @@ public sealed partial class CConstructionHud
 
         _nextRefresh = Time.unscaledTime + 0.1f;
 
-        if (_assaultWarning != null)
-        {
-            _assaultWarning.text = _shrine.AssaultWarning;
-            _assaultWarning.gameObject.SetActive(!string.IsNullOrEmpty(_shrine.AssaultWarning) && allowTip);
-        }
 
         if (Time.unscaledTime > _noticeUntil)
         {
@@ -612,6 +613,11 @@ public sealed partial class CConstructionHud
         int count = _construction.HasPendingBossChoice || _shrine.Choosing ? 0 : Mathf.Min(9, _leaders.Count);
         float spacing = _leaderPrefab.Root.rect.width + 8;
         float step = Mathf.Min(spacing, (((RectTransform)transform).rect.width - 72) / Mathf.Max(1, count));
+
+        if (_enemyBossHud != null)
+        {
+            _enemyBossHud.PartyWidth = count > 0 ? count * step + 88 : 0;
+        }
 
         while (_portraits.Count < count)
         {

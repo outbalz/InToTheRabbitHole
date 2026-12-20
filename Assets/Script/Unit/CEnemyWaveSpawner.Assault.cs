@@ -12,7 +12,16 @@ public sealed partial class CEnemyWaveSpawner
     private readonly List<SOUnitDefinition> _awaiting = new();
     private readonly List<CAssault> _assaults = new();
     internal bool BossActive => _awaiting.Count > 0 || _assaults.Count > 0;
-    internal string Warning { get; private set; }
+    internal int AssaultCount => _assaults.Count;
+
+    internal CUnitManager GetAssaultBoss(int index, out int seconds)
+    {
+        CAssault group = _assaults[index];
+        // Ignore floating point noise at whole seconds without starting the assault early.
+        float remaining = group.MarchAt - Time.time;
+        seconds = remaining > 0f ? Mathf.Max(1, Mathf.CeilToInt(remaining - .001f)) : 0;
+        return group.Current && group.Boss.IsAlive ? group.Boss : null;
+    }
 
     private sealed class CAssault
     {
@@ -22,7 +31,6 @@ public sealed partial class CEnemyWaveSpawner
         internal int Version;
         internal float MarchAt;
         internal float AttackAt;
-        internal string Direction;
         private readonly List<(CUnitManager Unit, int Version)> _group = new();
         internal bool Current => Boss != null && Boss.SpawnVersion == Version && Boss.isActiveAndEnabled;
 
@@ -110,13 +118,10 @@ public sealed partial class CEnemyWaveSpawner
             boss.Stats.Milestone = true;
             boss.Rallying = true;
             float march = Time.time + _rallySeconds + _assaults.Count * _assaultSpacing;
-            Vector3 offset = entry.position - _shrine.transform.position;
-            string direction = Mathf.Abs(offset.x) > Mathf.Abs(offset.z)
-                ? (offset.x > 0 ? "동쪽" : "서쪽") : (offset.z > 0 ? "북쪽" : "남쪽");
             _shrine.GetComponent<CVillageConstruction>()?.RitualEvent(EOfferingTrigger.Boss);
             _assaults.Add(new CAssault
             {
-                Boss = boss, Definition = boss.Definition, Version = boss.SpawnVersion, Entry = entry, Direction = direction,
+                Boss = boss, Definition = boss.Definition, Version = boss.SpawnVersion, Entry = entry,
                 MarchAt = march, AttackAt = march + _bossFollowDelay
             });
         }
@@ -138,21 +143,11 @@ public sealed partial class CEnemyWaveSpawner
         return null;
     }
 
-    private float _nextWarning;
-
     private void UpdateAssault()
     {
         if (_assaults.Count == 0)
         {
             return;
-        }
-
-        bool refresh = Time.time >= _nextWarning;
-
-        if (refresh)
-        {
-            Warning = "";
-            _nextWarning = Time.time + 0.2f;
         }
 
         for (int i = 0; i < _assaults.Count; i++)
@@ -173,12 +168,6 @@ public sealed partial class CEnemyWaveSpawner
                 group.Boss.Rallying = Time.time < group.AttackAt;
             }
 
-            if (refresh)
-            {
-                string state = Time.time < group.MarchAt ? $"집결 중  {Mathf.CeilToInt(group.MarchAt - Time.time)}초" : "공세 중";
-                Warning += (i == 0 ? "" : "\n") + $"{group.Direction}  ·  {group.Boss.Definition.DisplayName}   {state}";
-            }
-
         }
 
     }
@@ -194,8 +183,6 @@ public sealed partial class CEnemyWaveSpawner
                 _defeated.Add((_shrine.Level, unit.Definition));
                 group.Release();
                 _assaults.RemoveAt(i);
-                Warning = "";
-                _nextWarning = 0;
                 return true;
             }
 
@@ -219,7 +206,5 @@ public sealed partial class CEnemyWaveSpawner
 
         _assaults.Clear();
         _awaiting.Clear();
-        Warning = "";
-        _nextWarning = 0;
     }
 }

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEngine;
 
 [DefaultExecutionOrder(-100)]
@@ -38,6 +38,9 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
     #region property
     public static CGrid<bool> Grid => Instance._grid;
     #endregion
+
+    // Includes walkable terrain temporarily occupied by a building footprint.
+    internal bool IsTerrainCell(int x, int y) => _grid[x, y] || _blocked.Contains(y * _grid.Width + x);
 
     internal void TrackCorpse(CUnitHealth health)
     {

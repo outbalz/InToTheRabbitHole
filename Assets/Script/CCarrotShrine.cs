@@ -44,7 +44,7 @@ public sealed class CCarrotShrine : MonoBehaviour
     public int Required => _required;
     public bool AtMaximum => Level >= _maxLevel;
     public bool BossActive => _waves != null && _waves.BossActive;
-    internal string AssaultWarning => BossActive ? _waves.Warning : "";
+    internal CEnemyWaveSpawner AssaultSource => _waves;
     public bool Cleared { get; private set; }
     public bool Ready => !AtMaximum && Progress >= Required && !Choosing && !BossActive && !Cleared;
     public bool Choosing => _offers.Count > 0;
@@ -78,7 +78,41 @@ public sealed class CCarrotShrine : MonoBehaviour
     };
 
     internal int RequiredShrineLevel(int buildingLevel) => _rewardSettings.RequiredShrineLevel(buildingLevel);
-    internal bool CanReachBuildingLevel(int buildingLevel) => _highest >= RequiredShrineLevel(buildingLevel);
+    internal bool CanReachBuildingLevel(int buildingLevel)
+    {
+#if UNITY_EDITOR
+        if (DebugBuildingsUnlocked)
+        {
+            return true;
+        }
+#endif
+        return _highest >= RequiredShrineLevel(buildingLevel);
+    }
+
+#if UNITY_EDITOR
+    public bool DebugBuildingsUnlocked { get; private set; }
+
+    public void DebugSetBuildingUnlock(bool enabled)
+    {
+        DebugBuildingsUnlocked = enabled;
+        Changed?.Invoke();
+    }
+
+    public void DebugFillProgress()
+    {
+        if (!Cleared && !Choosing && !AtMaximum)
+        {
+            Progress = Required;
+            Changed?.Invoke();
+        }
+    }
+
+    public void DebugGrantCarrots(int amount)
+    {
+        CCarrotWallet wallet = GetComponent<CCarrotWallet>();
+        wallet.Grant(Mathf.Clamp(amount, 0, int.MaxValue - wallet.Balance));
+    }
+#endif
 
     private void OnEnable()
     {
