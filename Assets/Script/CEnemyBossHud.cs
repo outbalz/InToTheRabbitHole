@@ -23,12 +23,32 @@ public sealed class CEnemyBossHud : MonoBehaviour
                     Unit.IsAlive && !Unit.Retreating && view != null &&
                     view.TryGetComponent(out CRTSCameraController controller))
                 {
-                    controller.FocusOn(Unit.transform.position);
+                    controller.FocusOn(Unit);
                 }
             }
 
             Portrait.GetComponentInParent<CHudHover>(true).DoubleClick = Focus;
             Marker.GetComponent<CHudHover>().DoubleClick = Focus;
+        }
+
+        public void Preview(SOUnitDefinition definition, string direction)
+        {
+            if (Unit == null && Definition == definition && Card.gameObject.activeSelf)
+            {
+                return;
+            }
+
+            Bind(null, 0, false);
+            Card.gameObject.SetActive(true);
+            Definition = definition;
+            Name.text = definition.DisplayName;
+            Portrait.SetPortrait(definition.Portrait);
+            Icon.SetPortrait(definition.Portrait);
+            State.text = direction + " 예정";
+            Health.gameObject.SetActive(false);
+            Percent.text = "예고";
+            Gauge.SetRatio(0);
+            LastSeconds = LastHp = LastMax = -1;
         }
 
         public void Bind(CUnitManager unit, int seconds, bool compact)
@@ -97,13 +117,14 @@ public sealed class CEnemyBossHud : MonoBehaviour
     internal void Show(CEnemyWaveSpawner waves, bool visible)
     {
         int count = visible && waves != null ? waves.AssaultCount : 0;
+        int preview = visible && waves != null ? waves.ForecastCount : 0;
 
-        if (gameObject.activeSelf != (count > 0))
+        if (gameObject.activeSelf != (count + preview > 0))
         {
-            gameObject.SetActive(count > 0);
+            gameObject.SetActive(count + preview > 0);
         }
 
-        if (count == 0)
+        if (count + preview == 0)
         {
             return;
         }
@@ -118,6 +139,12 @@ public sealed class CEnemyBossHud : MonoBehaviour
             {
                 _slots[active++].Bind(unit, seconds, count >= 3);
             }
+        }
+
+        for (int i = 0; i < preview && active < _slots.Length; i++)
+        {
+            SOUnitDefinition boss = waves.ForecastAt(i, out string direction);
+            _slots[active++].Preview(boss, direction);
         }
 
         for (int i = active; i < _slots.Length; i++)

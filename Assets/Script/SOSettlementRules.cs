@@ -14,6 +14,45 @@ public enum EOfferingTrigger
 [CreateAssetMenu(menuName = "Village/Settlement Policies and Offerings")]
 public sealed class SOSettlementRules : ScriptableObject
 {
+    [Header("정착지 예비대")]
+    [InspectorName("지원 요청 최소 결원율 (%)"), Range(0, 100)]
+    [Tooltip("대장 부대 또는 전초기지별 결원율입니다. 지역 예비대가 없고 빈 주택 자리가 있어야 요청합니다.")]
+    public int ReinforcementVacancy = 50;
+    [InspectorName("지원 후 남길 최소 예비대 (명)"), Min(0)]
+    public int ReserveMinimum = 1;
+
+    [Serializable]
+    public sealed class CCrisis
+    {
+        [InspectorName("발동 체력 (%)"), Range(0, 100)] public float Threshold = 30;
+        [InspectorName("피해 감소 (%)"), Range(0, 100)] public float Reduction = 35;
+        [InspectorName("지속 시간 (초)"), Min(0)] public float Duration = 4;
+        [InspectorName("발동 간격 (초)"), Min(0)] public float Cooldown = 50;
+        [InspectorName("가용 예비대 또는 합류 중인 인원 필요")] public bool RequireReserve;
+    }
+
+    [Serializable]
+    public sealed class CFrontLine
+    {
+        [Header("대장 전사 시 임시 방어")]
+        [InspectorName("전초기지 임시 방어")] public bool Defend = true;
+        [InspectorName("방어 배치 반경 (m)"), Min(1)] public float Radius = 5;
+        [Header("위기 대응")]
+        [InspectorName("대장")] public CCrisis Leader = new();
+        [InspectorName("전초기지")] public CCrisis Post = new() { Duration = 5 };
+        [Header("병력 합류")]
+        [InspectorName("합류 이동속도 증가 (%)"), Min(0)] public float Speed = 25;
+        [InspectorName("합류 판정 거리 (m)"), Min(0.5f)] public float Arrival = 5;
+        [InspectorName("최대 가속 시간 (초)"), Min(0)] public float Sprint = 15;
+        [Header("휴대용 구급품")]
+        [InspectorName("의료소 체류 시간 (초)"), Min(0)] public float Charge = 5;
+        [InspectorName("총 회복량 (HP)"), Min(0)] public float Kit = 50;
+        [InspectorName("사용 체력 (%)"), Range(0, 100)] public float Trigger = 60;
+        [InspectorName("회복 시간 (초)"), Min(.1f)] public float HealTime = 5;
+    }
+
+    public CFrontLine FrontLine = new();
+
     [Serializable]
     public sealed class CPolicy
     {
@@ -87,7 +126,7 @@ public sealed class SOSettlementRules : ScriptableObject
     [Min(0), InspectorName("자동 봉헌 최소 보유량 초기값")] public int Reserve = 2000;
     [Min(1), InspectorName("보유량 조정 단위")] public int ReserveStep = 500;
     [InspectorName("무운 · 아군 공격력")] public CGift WarGift = new("무운",EOfferingTrigger.Boss,0,60,80,new[]{200,400,800,1600},new float[]{10,15,25,35});
-    [InspectorName("건강 · 아군 회복")] public CGift HealGift = new("건강",EOfferingTrigger.Wounded,30,30,50,new[]{100,200,400,900},new float[]{1,2,3,5});
+    [InspectorName("건강 · 아군 회복")] public CGift HealGift = new("건강",EOfferingTrigger.Wounded,30,30,50,new[]{100,200,400,900},new float[]{2,4,6,10});
     [InspectorName("수호 · 해당 탑 피해 감소")] public CGift TowerGift = new("수호",EOfferingTrigger.Tower,30,30,50,new[]{80,160,300,700},new float[]{10,20,35,50});
     [InspectorName("귀환 · 대장 부활 단축")] public CGift ReturnGift = new("귀환",EOfferingTrigger.Death,0,0,45,new[]{100,250,600,1500},new float[]{20,40,60,100});
     [InspectorName("안녕 · 진척도 피해 감소")] public CGift ShrineGift = new("안녕",EOfferingTrigger.Shrine,0,10,45,new[]{100,250,500,1200},new float[]{20,35,50,75});

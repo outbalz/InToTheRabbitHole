@@ -11,6 +11,10 @@ public sealed class CSunpatch : MonoBehaviour
     private int _wildChildren;
 
     internal CRecruitmentBuilding Owner { get; private set; }
+    internal bool Cultivated { get; private set; }
+
+    internal void Cultivate() => Cultivated = true;
+
     internal int Level { get; private set; }
     internal SSettlementPlot Plot => new(transform, Vector3.zero, new Vector3(_size.x, 0, _size.y));
 
@@ -19,7 +23,7 @@ public sealed class CSunpatch : MonoBehaviour
     internal float Assign(CRecruitmentBuilding owner)
     {
         Owner = owner;
-        int level = owner == null ? 0 : owner.Level;
+        int level = owner == null || !Cultivated ? 0 : owner.Level;
 
         if (Level != level)
         {
@@ -46,6 +50,6 @@ public sealed class CSunpatch : MonoBehaviour
             }
         }
 
-        return owner == null ? 0 : owner.SunpatchIncome;
+        return level == 0 ? 0 : owner.SunpatchIncome;
     }
 }

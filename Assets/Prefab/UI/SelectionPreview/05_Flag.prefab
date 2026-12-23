@@ -11,6 +11,7 @@ GameObject:
   - component: {fileID: 4342057111176449780}
   - component: {fileID: 7918498015592060491}
   - component: {fileID: 1351503240526687115}
+  - component: {fileID: 7307450539078443903}
   m_Layer: 2
   m_Name: 05_Flag
   m_TagString: Untagged
@@ -90,3 +91,15 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
+--- !u!114 &7307450539078443903
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1059238892154852241}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c95f58c758ba4914d840401c624c82e0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CSelectionFlagTheme

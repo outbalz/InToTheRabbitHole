@@ -392,11 +392,35 @@ public sealed partial class CVillageConstruction
         private void AddGate(CRecruitmentBuilding b)
         {
             Transform t = b.transform;
-            Vector3 entry = b.Plot.ClosestPoint(t.position - t.forward * 20f);
-            Vector3 outside = entry - t.forward * 0.85f;
+            SSettlementPlot plot = b.Plot;
+            int best = FindGateCell(plot, t.position, -t.forward, out _);
+
+            // A sunpatch can block the entire approach in front of an outpost.
+            if (best < 0 && b.IsOutpost)
+            {
+                int left = FindGateCell(plot, t.position, -t.right, out float leftScore);
+                int right = FindGateCell(plot, t.position, t.right, out float rightScore);
+                best = leftScore <= rightScore ? left : right;
+
+                if (best < 0)
+                {
+                    best = FindGateCell(plot, t.position, t.forward, out _);
+                }
+            }
+
+            if (best >= 0)
+            {
+                _gates.Add(new SGate(b, best, Position(best) - _shrine, _gates.Count));
+            }
+        }
+
+        private int FindGateCell(SSettlementPlot plot, Vector3 position, Vector3 direction, out float score)
+        {
+            Vector3 entry = plot.ClosestPoint(position + direction * 20f);
+            Vector3 outside = entry + direction * 0.85f;
             _grid.GetXY(outside, out int x, out int y);
             int best = -1;
-            float score = 4f;
+            score = 4f;
             int span = Mathf.CeilToInt(2f / _step);
 
             for (int j = y - span; j <= y + span; j++)
@@ -419,10 +443,7 @@ public sealed partial class CVillageConstruction
                 }
             }
 
-            if (best >= 0)
-            {
-                _gates.Add(new SGate(b, best, Position(best) - _shrine, _gates.Count));
-            }
+            return best;
         }
 
         private void ConnectTowns(bool linkOutposts)

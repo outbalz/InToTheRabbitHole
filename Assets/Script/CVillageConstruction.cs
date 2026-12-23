@@ -126,7 +126,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         _previewMaterial = CreatePreviewMaterial();
 
         PreparePreview(_preview);
-        PlacementMessage = "건설 위치 선택 · Shift 연속 건설 · 같은 건물 위에서 강화";
+        PlacementMessage = "건설 위치 선택 · Shift 연속 건설";
     }
 
     private void PreparePreview(GameObject preview)
@@ -159,7 +159,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
             return false;
         }
 
-        return CountBuilt(index) > 0 || CanPlaceNew(index);
+        return CanPlaceNew(index);
     }
 
     private bool CanPlaceNew(int index)
@@ -212,10 +212,13 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         }
     }
 
+    private readonly CRecruitmentBuilding.CReserveDispatch _dispatch = new();
+
     private void Update()
     {
         TickPolicies();
         TickServices();
+        _dispatch.Tick(this);
 
         if (_clearanceDeadline > 0f)
         {
@@ -273,25 +276,6 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         {
             ClearUpgradePreview();
             _preview.SetActive(false);
-            return;
-        }
-
-        bool confirmUpgrade = released && _upgradeTarget != null;
-        CRecruitmentBuilding pointed = null;
-
-        if (!_pressed || confirmUpgrade)
-        {
-            pointed = FindTarget(_view.ScreenPointToRay(pointer), ground, onGround);
-        }
-
-        if (!_pressed)
-        {
-            SetUpgradeTarget(pointed);
-        }
-
-        if (_upgradeTarget != null)
-        {
-            UpdateUpgrade(pressed, released, onScreen && !overUi && pointed == _upgradeTarget);
             return;
         }
 
@@ -359,52 +343,6 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         return nearest;
     }
 
-    private CRecruitmentBuilding FindTarget(Ray ray, Vector3 ground, bool onGround)
-    {
-        CRecruitmentBuilding nearest = PickBuilding(ray, Mathf.Infinity);
-
-        if (nearest == null && onGround)
-        {
-            foreach (CRecruitmentBuilding building in _built)
-            {
-                if (building != null && building.isActiveAndEnabled && building.ContainsPlot(ground))
-                {
-                    nearest = building;
-                    break;
-                }
-
-            }
-
-        }
-
-        int type = CCarrotShrine.TypeOf(_options[_selected]);
-
-        if (nearest != null || !onGround)
-        {
-            return nearest != null && nearest.TypeIndex == type ? nearest : null;
-        }
-
-        // Partial overlap is only unambiguous when a single plot is involved.
-        _preview.transform.SetPositionAndRotation(ground, PlacementRotation(ground));
-
-        foreach (CRecruitmentBuilding building in _built)
-        {
-            if (building == null || !building.isActiveAndEnabled || !building.OverlapsPlot(_previewPlot))
-            {
-                continue;
-            }
-
-            if (nearest != null || building.TypeIndex != type)
-            {
-                return null;
-            }
-
-            nearest = building;
-        }
-
-        return nearest;
-    }
-
     private void ClearUpgradePreview()
     {
         if (_upgradePreview != null)
@@ -464,47 +402,6 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         }
     }
 
-    private void UpdateUpgrade(bool pressed, bool released, bool inside)
-    {
-        CRecruitmentBuilding target = _upgradeTarget;
-        bool valid = target.CanUpgrade && _wallet.Balance >= target.UpgradeCost;
-        _previewMaterial.SetColor("_BaseColor", valid ? new Color(0.36f, 0.92f, 0.64f, 0.58f) :
-            new Color(1f, 0.22f, 0.24f, 0.52f));
-        string action = !target.CanUpgrade && _upgradeModel != null ? target.UnlockHint : valid ? "클릭하여 강화" : CResourceText.Carrot + " 부족";
-        PlacementMessage = target.ConstructionLocked ? "전초기지를 먼저 수리하세요" :
-            _upgradeModel == null ? "최고 레벨입니다 · 우클릭으로 취소" :
-            $"{target.DisplayName} Lv. {target.Level + 1} · {CResourceText.Carrot} {target.UpgradeCost} · {action}";
-
-        if (pressed)
-        {
-            _pressed = true;
-        }
-
-        if (!_pressed || !released)
-        {
-            return;
-        }
-
-        _pressed = false;
-
-        if (!valid || !inside || _builtFrame == Time.frameCount || target.NextStep?.Model != _upgradeModel)
-        {
-            return;
-        }
-
-        int index = _selected;
-        bool repeat = _shift != null && _shift.IsPressed();
-        ClearUpgradePreview();
-        target.Upgrade();
-        _builtFrame = Time.frameCount;
-        Cancel();
-
-        if (repeat)
-        {
-            Begin(index);
-        }
-    }
-
     private bool TryPreviewPlane(Vector2 pointer, out Vector3 position)
     {
         Ray ray = _view.ScreenPointToRay(pointer);
@@ -541,8 +438,8 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         PlacementMessage = valid
             ? (_clearance.Count > 0 ? "건설 시 아군이 자리를 비웁니다 · 우클릭으로 취소" :
                 _faceAwayFromShrine ? "클릭 건설 · Shift 연속 건설 · 우클릭 취소" : "클릭 건설 · Shift 연속 건설 · 드래그 회전 · 우클릭 취소")
-            : CountBuilt(_selected) >= Limit(_selected) ? "건설 상한 도달 · 같은 건물 위에서 강화"
-            : _wallet.Balance < price ? "건설 " + CResourceText.Carrot + " 부족 · 같은 건물 위에서 강화"
+            : CountBuilt(_selected) >= Limit(_selected) ? "건설 상한 도달"
+            : _wallet.Balance < price ? "건설 " + CResourceText.Carrot + " 부족"
             : _outside ? _zoneMessage
             : "이 위치에는 건설할 수 없습니다 · 우클릭으로 취소";
 
@@ -682,7 +579,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
         int paid = PlacementCost(_selected, position);
 
-        if (!_wallet.TrySpend(paid))
+        if (!_wallet.TrySpend(paid, "건설"))
         {
             Destroy(building);
             return null;
@@ -691,15 +588,18 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         _builtFrame = Time.frameCount;
         recruitment.RecordConstruction(paid);
         recruitment.Settlement = _placement ?? FoundTown();
+        recruitment.ExpansionFrom = recruitment.Settlement.ExpansionVersion + (recruitment.Settlement.Disabled ? 1 : 0);
 
         if (recruitment.IsOutpost)
         {
             recruitment.Settlement.Posts.Add(recruitment);
+            recruitment.PostStats = CGameplayStats.Active?.RegisterPost(recruitment.Settlement, position);
             recruitment.Settlement.RefreshPosts();
         }
 
         _wallet.Shrine?.RecordFacility(recruitment.TypeIndex);
         _built.Add(recruitment);
+        CGameplayStats.Active?.Record("건설", ((SOShrineRewards.EBuilding)recruitment.TypeIndex).ToString(), paid);
         recruitment.RefreshRoof();
         InvalidateGround();
         building.SetActive(true);
@@ -742,7 +642,8 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         building.DetachResidents();
         building.gameObject.SetActive(false);
         RefreshServices();
-        _wallet.Grant(building.Refund);
+        _wallet.Grant(building.Refund, "철거 환불");
+        CGameplayStats.Active?.Record("철거", ((SOShrineRewards.EBuilding)building.TypeIndex).ToString(), building.Level);
         Destroy(building.gameObject);
         return true;
     }

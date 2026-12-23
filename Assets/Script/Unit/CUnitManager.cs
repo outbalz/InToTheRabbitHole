@@ -47,8 +47,13 @@ public class CUnitManager : MonoBehaviour
     public bool CanBeSelected => IsAlive && isActiveAndEnabled && _navigation != null && _navigation.isActiveAndEnabled &&
         _role == EUnitNavigationRole.Leader;
     internal bool IsRegistered => _navigation != null && _navigation.OccupiedCell >= 0;
+    internal int OffensiveId;
+    internal string OffensiveRoute;
+    internal bool AttackLogged;
     internal int SpawnVersion => _spawnVersion;
     internal Vector3 SpawnPoint { get; private set; }
+    internal Vector3 EntryPoint { get; set; }
+    internal CCarrotShrine ShrineTarget { get; set; }
     internal bool Retreating { get; set; }
     internal bool Rallying { get; set; }
     internal int SupportCapacity { get; set; } = 8;
@@ -75,8 +80,42 @@ public class CUnitManager : MonoBehaviour
 
     }
 
+    internal CSelectionFlagTheme Flag { get; private set; }
+
+    private void AttachFlag()
+    {
+        bool leader = _role == EUnitNavigationRole.Leader && TeamId == 0 && Definition != null;
+
+        if (Flag != null)
+        {
+            Flag.gameObject.SetActive(leader);
+        }
+
+        if (!leader || !CUnitSelectionManager.HasInstance)
+        {
+            return;
+        }
+
+        CUnitSelectionManager manager = CUnitSelectionManager.Instance;
+
+        if (Flag == null && manager.FlagPrefab != null)
+        {
+            Flag = Instantiate(manager.FlagPrefab, transform, false);
+        }
+
+        if (Flag != null)
+        {
+            Flag.Bind(manager);
+        }
+    }
+
     private void Start()
     {
+        if (_role == EUnitNavigationRole.Leader && Flag == null)
+        {
+            AttachFlag();
+        }
+
         // Scene units can run Awake before their assigned leader initializes its definition.
         if (_sceneDefinition != null && Definition == _sceneDefinition && _role == EUnitNavigationRole.Support &&
             _leader != null && _leaderSpawnVersion == 0)
@@ -88,6 +127,7 @@ public class CUnitManager : MonoBehaviour
     private void OnEnable()
     {
         RegisterSupport();
+        RefreshFollowerSpeeds(true);
 
         if (Definition != null)
         {
@@ -98,6 +138,8 @@ public class CUnitManager : MonoBehaviour
     private void OnDisable()
     {
         _leader?._assignedSupports?.Remove(this);
+        RefreshFollowerSpeeds(false);
+        CGameplayStats.Active?.EnemyGone(this);
         Stats.Clear();
         ReleaseOutpost();
         Deactivated?.Invoke(this);
@@ -152,8 +194,13 @@ public class CUnitManager : MonoBehaviour
             return false;
         }
 
+        OffensiveId = 0;
+        OffensiveRoute = null;
+        AttackLogged = false;
         _spawnVersion++;
-        SpawnPoint = transform.position;
+        SpawnPoint = EntryPoint = transform.position;
+        ShrineTarget = null;
+        WaitingHall = null;
         Retreating = false;
         Rallying = false;
         SupportCapacity = 8;
@@ -185,10 +232,17 @@ public class CUnitManager : MonoBehaviour
         }
 
         _teamId = definition.TeamId;
+
+        if (_role == EUnitNavigationRole.Leader || Flag != null)
+        {
+            AttachFlag();
+        }
+
         _pushPriority = definition.PushPriority;
         Stats.Initialize(this, definition);
         _health.Initialize(this, definition);
         _navigation.InitializeFormation(definition);
+        _squadResearch = 0f;
         _movement.InitializeSpawn(definition.MoveSpeed, definition.RotationSpeed);
         _animation?.ResetLocomotion();
         _combat?.Initialize(this, weapon);
@@ -216,6 +270,11 @@ public class CUnitManager : MonoBehaviour
 
     internal void DisableForDeath()
     {
+        if (_role == EUnitNavigationRole.Leader && Stats.Home != null)
+        {
+            Stats.Home.RememberDeath(this);
+        }
+
         _suspendedAfterDeath = true;
 
         if (_bossAura != null)
@@ -299,14 +358,61 @@ public class CUnitManager : MonoBehaviour
         _suspendedColliders.Clear();
     }
 
-    public void RequestMove(Vector3 destination)
+    public void RequestMove(Vector3 destination, bool attackMove = false)
     {
 
         if (CanBeSelected)
         {
-            _navigation.RequestMove(destination);
+            _navigation.RequestMove(destination, attackMove);
         }
 
+    }
+
+    internal CRecruitmentBuilding WaitingHall { get; private set; }
+
+    internal int LivingSquad()
+    {
+        int count = 0;
+
+        if (_assignedSupports != null)
+        {
+            foreach (CUnitManager support in _assignedSupports)
+            {
+                if (support != null && support.Leader == this && support.IsAlive && support.isActiveAndEnabled)
+                {
+                    count++;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    internal void CollectSquad(List<(CUnitManager Unit, int Version)> squad)
+    {
+
+        if (_assignedSupports == null)
+        {
+            return;
+        }
+
+        foreach (CUnitManager support in _assignedSupports)
+        {
+
+            if (support != null && support.Leader == this && support.IsAlive && support.isActiveAndEnabled)
+            {
+                squad.Add((support, support.SpawnVersion));
+            }
+
+        }
+
+    }
+
+    internal void WaitForLeader(CRecruitmentBuilding hall)
+    {
+        Follow(null);
+        WaitingHall = hall;
+        _navigation.AssembleAt(hall.AssemblyPoint);
     }
 
     public void Follow(CUnitManager leader)
@@ -317,6 +423,7 @@ public class CUnitManager : MonoBehaviour
             return;
         }
 
+        WaitingHall = null;
         ReleaseOutpost();
         _navigation.ResetFollowing();
         _role = EUnitNavigationRole.Support;
@@ -347,6 +454,37 @@ public class CUnitManager : MonoBehaviour
         _navigation.ResetFollowing();
     }
 
+    // Only the definition and hall research are shared. Each follower resolves its own auras.
+    private float _squadResearch;
+
+    internal void SetSquadResearch(float percent)
+    {
+        if (_squadResearch == percent)
+        {
+            return;
+        }
+
+        _squadResearch = percent;
+        RefreshFollowerSpeeds(true);
+    }
+
+    private void RefreshFollowerSpeeds(bool active)
+    {
+        if (_assignedSupports == null)
+        {
+            return;
+        }
+
+        foreach (CUnitManager support in _assignedSupports)
+        {
+            if (support != null && support._leader == this && support._leaderSpawnVersion == _spawnVersion)
+            {
+                support.Stats.SetSquadSpeed(active ? Definition.MoveSpeed : support.Definition.MoveSpeed,
+                    active ? _squadResearch : 0f);
+            }
+        }
+    }
+
     private void SetLeader(CUnitManager leader)
     {
         if (_leader == leader && (leader == null || _leaderSpawnVersion == leader._spawnVersion))
@@ -358,6 +496,12 @@ public class CUnitManager : MonoBehaviour
         _leader?._assignedSupports?.Remove(this);
         _leader = leader;
         _leaderSpawnVersion = leader != null ? leader._spawnVersion : 0;
+
+        if (leader == null && Definition != null)
+        {
+            Stats.SetSquadSpeed(Definition.MoveSpeed);
+        }
+
         RegisterSupport();
     }
 
@@ -368,11 +512,16 @@ public class CUnitManager : MonoBehaviour
         {
             _leader._assignedSupports ??= new HashSet<CUnitManager>();
             _leader._assignedSupports.Add(this);
+            if (_leader.Definition != null && _leader.Role == EUnitNavigationRole.Leader)
+            {
+                Stats.SetSquadSpeed(_leader.Definition.MoveSpeed, _leader._squadResearch);
+            }
+
             Stats.SetSquad(_leader, true);
         }
     }
 
-    internal CUnitHealth NearestGuard(float radius)
+    internal CUnitHealth NearestGuard(float radius, CUnitHealth first, CUnitHealth second)
     {
         if (_assignedSupports == null || radius <= 0f)
         {
@@ -386,7 +535,7 @@ public class CUnitManager : MonoBehaviour
         foreach (CUnitManager support in _assignedSupports)
         {
             if (support == null || !support.isActiveAndEnabled || !support.IsAlive || support.Retreating ||
-                support.TeamId != TeamId || !support.IsSupportOf(this))
+                support.TeamId != TeamId || !support.IsSupportOf(this) || support.Health == first || support.Health == second)
             {
                 continue;
             }

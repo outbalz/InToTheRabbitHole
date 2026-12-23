@@ -60,7 +60,6 @@ public sealed class CLeaderRewards
     [InspectorName("임기응변 · 가속%"), Min(0)] public float ImproviseRate = 10f;
 
     [Header("게으른 토끼")]
-    [InspectorName("눕고 싶어 · 자동 추적 중지")] public bool RestHoldPosition = true;
     [InspectorName("눕고 싶어 · 측정초"), Min(0)] public float RestWindow = 4f;
     [InspectorName("눕고 싶어 · 이동한도"), Min(0)] public float RestTravel = 0.5f;
     [InspectorName("눕고 싶어 · 추가초"), Min(0)] public float RestExtra = 0.8f;
@@ -74,14 +73,14 @@ public sealed class CLeaderRewards
     [Header("세심한 토끼")]
     [InspectorName("예방 치료 · 전환%"), Min(0)] public float PreventRatio = 60f;
     [InspectorName("예방 치료 · 지속초"), Min(0)] public float PreventSeconds = 6f;
-    [InspectorName("예방 치료 · 체력상한%"), Min(0)] public float PreventCap = 15f;
+    [InspectorName("예방 치료 · 보호막 상한 (HP)"), Min(0)] public float PreventCap = 30f;
     [InspectorName("남은 약 · 반경"), Min(0)] public float MedicineRadius = 3f;
     [InspectorName("남은 약 · 지속초"), Min(0)] public float MedicineSeconds = 5f;
-    [InspectorName("남은 약 · 초당회복%"), Min(0)] public float MedicineHeal = 3f;
+    [InspectorName("남은 약 · 초당회복 (HP)"), Min(0)] public float MedicineHeal = 6f;
     [InspectorName("응급 처치 · 발동체력%"), Min(0)] public float FirstAidThreshold = 40f;
-    [InspectorName("응급 처치 · 회복%"), Min(0)] public float FirstAidHeal = 20f;
+    [InspectorName("응급 처치 · 회복 (HP)"), Min(0)] public float FirstAidHeal = 40f;
     [InspectorName("의료 협력 · 지연(초)"), Min(0)] public float ClinicDelay = 1f;
-    [InspectorName("의료 협력 · 회복%"), Min(0)] public float ClinicHeal = 8f;
+    [InspectorName("의료 협력 · 회복 (HP)"), Min(0)] public float ClinicHeal = 16f;
 
     [Header("능숙한 토끼")]
     [InspectorName("팡! 팡! 팡! 팡! · 위력%"), Min(0)] public float FourthPower = 100f;
@@ -92,11 +91,11 @@ public sealed class CLeaderRewards
     [InspectorName("손에 익은 동작 · 산탄총부하충전%"), Min(0)] public float RefillSquad = 50f;
 
     [Header("그 토끼... 애는 착해")]
-    [InspectorName("버,버텨요...! · 보호막%"), Min(0)] public float BarrierShield = 12f;
-    [InspectorName("버,버텨요...! · 합산상한%"), Min(0)] public float BarrierCap = 25f;
+    [InspectorName("버,버텨요...! · 보호막 (HP)"), Min(0)] public float BarrierShield = 24f;
+    [InspectorName("버,버텨요...! · 합산상한 (HP)"), Min(0)] public float BarrierCap = 50f;
     [InspectorName("거, 거기는 안돼...! · 피해감소%"), Min(0)] public float TowerReduction = 35f;
     [InspectorName("이..이거, 드실래요...? · 지속초"), Min(0)] public float SnackSeconds = 3f;
-    [InspectorName("이..이거, 드실래요...? · 초당회복%"), Min(0)] public float SnackHeal = 4f;
+    [InspectorName("이..이거, 드실래요...? · 초당회복 (HP)"), Min(0)] public float SnackHeal = 8f;
     [InspectorName("으그으으윽!! · 공격력%"), Min(0)] public float RageAttack = 5f;
     [InspectorName("으그으으윽!! · 간격초"), Min(0)] public float RageInterval = 0.5f;
     [InspectorName("으그으으윽!! · 최대중첩"), Min(1)] public int RageCount = 5;
@@ -109,14 +108,14 @@ public sealed class CLeaderRewards
     [InspectorName("조용한 전우 · 공유%"), Min(0)] public float ComradeRatio = 50f;
     [InspectorName("아직 안 끝났어 · 발동체력%"), Min(0)] public float LastThreshold = 40f;
     [InspectorName("아직 안 끝났어 · 지속초"), Min(0)] public float LastSeconds = 5f;
-    [InspectorName("아직 안 끝났어 · 보호막%"), Min(0)] public float LastShield = 20f;
+    [InspectorName("아직 안 끝났어 · 보호막 (HP)"), Min(0)] public float LastShield = 40f;
     [InspectorName("투쟁심 · 추가초"), Min(0)] public float FightExtra = 1f;
 
     [Header("똑똑한 토끼")]
     [InspectorName("포자 증식 · 반경"), Min(0)] public float SpreadRadius = 2f;
     [InspectorName("포자 증식 · 지속초"), Min(0)] public float SpreadSeconds = 3f;
     [InspectorName("포자 증식 · 최대개수"), Min(1)] public int SpreadCount = 2;
-    [InspectorName("공생 관계 · 초당회복%"), Min(0)] public float SymbiosisHeal = 3f;
+    [InspectorName("공생 관계 · 초당회복 (HP)"), Min(0)] public float SymbiosisHeal = 6f;
     [InspectorName("기생 포자 · 체류초"), Min(0)] public float ParasiteWait = 1f;
     [InspectorName("기생 포자 · 방어감소"), Min(0)] public float ParasiteArmor = 4f;
     [InspectorName("기생 포자 · 이탈후초"), Min(0)] public float ParasiteSeconds = 2f;
@@ -177,17 +176,16 @@ public sealed class CLeaderRewards
                 Add(ELeaderReward.Improvise, "임기응변", $"사거리 내 {ImproviseCount:0.##}명부터 적 한 명당 재사용 가속 +{ImproviseRate:0.##}%");
                 break;
             case EBossSkill.Suppression:
-                Add(ELeaderReward.Rest, "눕고 싶어",  $"{RestWindow:0.##}초간 {RestTravel:0.##}m 이하 이동 시 마지막 경직 +{RestExtra:0.##}초" +
-                    (RestHoldPosition ? "\n사거리 밖 자동 추적 중지" : ""));
+                Add(ELeaderReward.Rest, "눕고 싶어", $"{RestWindow:0.##}초간 {RestTravel:0.##}m 이하 이동 시 마지막 경직 +{RestExtra:0.##}초");
                 Add(ELeaderReward.Mark, "남이 해주겠지", $"제압한 적에게 {MarkSeconds:0.##}초간 다른 아군 피해 +{MarkDamage:0.##}%");
                 Add(ELeaderReward.Wide, "귀찮으니까 한 번에", $"제압 각도 +{WideAngle:0.##}° (최대 {WideLimit:0.##}°)");
                 Add(ELeaderReward.Slow, "여기 오지 마", $"경직 종료 후 {SlowSeconds:0.##}초간 이동 속도 −{SlowRate:0.##}%");
                 break;
             case EBossSkill.Treatment:
-                Add(ELeaderReward.Prevent, "예방 치료", $"초과 치료의 {PreventRatio:0.##}%를 {PreventSeconds:0.##}초간 보호막으로 전환");
-                Add(ELeaderReward.Medicine, "남은 약", $"반경 {MedicineRadius:0.##}m에 {MedicineSeconds:0.##}초간 매초 {MedicineHeal:0.##}% 회복");
-                Add(ELeaderReward.FirstAid, "응급 처치", $"체력 {FirstAidThreshold:0.##}% 이하 가장 위급한 아군 {FirstAidHeal:0.##}% 추가 치료");
-                Add(ELeaderReward.Clinic, "의료 협력", $"근처 의료소가 {ClinicDelay:0.##}초 뒤 범위 내 아군 {ClinicHeal:0.##}% 치료");
+                Add(ELeaderReward.Prevent, "예방 치료", $"초과 치료의 {PreventRatio:0.##}%를 {PreventSeconds:0.##}초간 보호막으로 전환 (최대 {PreventCap:0.##})");
+                Add(ELeaderReward.Medicine, "남은 약", $"반경 {MedicineRadius:0.##}m에 {MedicineSeconds:0.##}초간 매초 {MedicineHeal:0.##} 회복");
+                Add(ELeaderReward.FirstAid, "응급 처치", $"체력 {FirstAidThreshold:0.##}% 이하 가장 위급한 아군 {FirstAidHeal:0.##} 추가 치료");
+                Add(ELeaderReward.Clinic, "의료 협력", $"근처 의료소가 {ClinicDelay:0.##}초 뒤 범위 내 아군 {ClinicHeal:0.##} 치료");
                 break;
             case EBossSkill.Burst:
                 Add(ELeaderReward.Fourth, "팡! 팡! 팡! 팡!", $"마지막에 {FourthPower:0.##}% 위력으로 한 번 더 공격");
@@ -196,20 +194,20 @@ public sealed class CLeaderRewards
                 Add(ELeaderReward.Refill, "손에 익은 동작", $"마지막 공격 후 탄창 충전 대장 {RefillLeader:0.##}%·산탄총 부하 {RefillSquad:0.##}%");
                 break;
             case EBossSkill.Rally:
-                Add(ELeaderReward.Barrier, "버,버텨요...!", $"방어 중 최대 체력 {BarrierShield:0.##}%의 보호막 부여");
+                Add(ELeaderReward.Barrier, "버,버텨요...!", $"방어 중 {BarrierShield:0.##} 보호막 부여");
                 Add(ELeaderReward.Tower, "거, 거기는 안돼...!", $"범위 내 가동 중인 전초기지 피해 −{TowerReduction:0.##}%");
-                Add(ELeaderReward.Snack, "이..이거, 드실래요...?", $"보호 중 첫 피격 후 {SnackSeconds:0.##}초간 매초 {SnackHeal:0.##}% 회복");
+                Add(ELeaderReward.Snack, "이..이거, 드실래요...?", $"보호 중 첫 피격 후 {SnackSeconds:0.##}초간 매초 {SnackHeal:0.##} 회복");
                 Add(ELeaderReward.Rage, "으그으으윽!!", $"보호한 아군 피격 시 공격력 +{RageAttack:0.##}% 최대 {RageCount:0.##}회");
                 break;
             case EBossSkill.Survival:
                 Add(ELeaderReward.Solo, "혼자면 충분해", $"{SoloRadius:0.##}m 내 다른 대장이 없으면 생존본능 +{SoloExtra:0.##}초");
                 Add(ELeaderReward.Comrade, "조용한 전우", $"{ComradeRadius:0.##}m 내 직속 부하에게 생존본능 {ComradeRatio:0.##}% 공유");
-                Add(ELeaderReward.Last, "아직 안 끝났어", $"종료 시 체력 {LastThreshold:0.##}% 이하면 {LastSeconds:0.##}초간 {LastShield:0.##}% 보호막");
+                Add(ELeaderReward.Last, "아직 안 끝났어", $"종료 시 체력 {LastThreshold:0.##}% 이하면 {LastSeconds:0.##}초간 {LastShield:0.##} 보호막");
                 Add(ELeaderReward.Fight, "투쟁심", $"생존본능 중 직접 처치할 때마다 지속시간 +{FightExtra:0.##}초");
                 break;
             case EBossSkill.Spores:
                 Add(ELeaderReward.Spread, "포자 증식", $"영역 내 적 사망 시 {SpreadSeconds:0.##}초짜리 작은 포자 최대 {SpreadCount:0.##}개");
-                Add(ELeaderReward.Symbiosis, "공생 관계", $"포자 안의 아군이 매초 체력 {SymbiosisHeal:0.##}% 회복");
+                Add(ELeaderReward.Symbiosis, "공생 관계", $"포자 안의 아군이 매초 체력 {SymbiosisHeal:0.##} 회복");
                 Add(ELeaderReward.Parasite, "기생 포자", $"{ParasiteWait:0.##}초 노출 시 방어력 −{ParasiteArmor:0.##}\n이탈 후 {ParasiteSeconds:0.##}초 유지");
                 Add(ELeaderReward.Grow, "균사 확장", $"{GrowSeconds:0.##}초간 매초 포자 반경 +{GrowRate:0.##}% (최대 {GrowCap:0.##}%)");
                 break;

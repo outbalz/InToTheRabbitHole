@@ -11,9 +11,8 @@ public sealed class CCarrotShrine : MonoBehaviour
     [SerializeField, Min(2)] private int _maxLevel = 20;
     [SerializeField, Min(1)] private int _required = 100;
     [SerializeField, Min(1)] private int _perKill = 16;
-    [SerializeField, Min(1)] private int _perAttack = 25;
-    [SerializeField, Min(0.2f)] private float _attackInterval = 2f;
-    [SerializeField, Min(5f)] private float _respite = 12f;
+    [SerializeField, Min(0), InspectorName("신단 진척도 피해 배율")] private float _damageScale = 1f;
+    [SerializeField, Min(5f)] private float _respite = 45f;
     [SerializeField, Range(0, 1)] private float _afterDemotion = 0.5f;
     [SerializeField, Min(0)] private float _baseBonus = 0.5f;
     [SerializeField, Min(0)] private float _greenhouseBonus = 0.1f;
@@ -30,23 +29,41 @@ public sealed class CCarrotShrine : MonoBehaviour
     [SerializeField, Min(1)] private int _startingArmories = 8;
 
     private readonly List<CUnitManager> _enemies = new();
-    private readonly Dictionary<CUnitManager, float> _attacks = new();
+    private int _returning;
+    public bool Withdrawing => _returning > 0;
+    public const string WithdrawalText = "적이 거대 당근의 조각을 들고 도망갑니다!";
     private readonly List<CRule> _offers = new();
     private readonly Dictionary<CRule, int> _picks = new();
     private float _earnedIncome;
     private float _earnedEfficiency;
-    private float _nextScan;
+    private float _nextNotice;
     private float _resumeAt;
     private int _highest = 1;
 
     public int Level { get; private set; } = 1;
     public int Progress { get; private set; }
-    public int Required => _required;
+    private CEnemyWaveSpawner.CLevelWave Pace => _waves != null ? _waves.SettingsAt(Level) : null;
+    public int Required => Pace is { RequiredProgress: > 0 } pace ? pace.RequiredProgress : Mathf.Max(1, _required);
+    public int MinimumWaves => AtMaximum ? 0 : Mathf.Max(0, _waves != null && _waves._staged ? Pace?.MinimumAssaults ?? 0 : Pace?.MinimumWaves ?? 0);
+    public int WavesStarted { get; private set; }
+    public bool WaitingForWaves => WavesStarted < MinimumWaves;
+
+    internal void WaveStarted(int level)
+    {
+        if (level != Level)
+        {
+            return;
+        }
+
+        WavesStarted++;
+        Changed?.Invoke();
+    }
+
     public bool AtMaximum => Level >= _maxLevel;
     public bool BossActive => _waves != null && _waves.BossActive;
     internal CEnemyWaveSpawner AssaultSource => _waves;
     public bool Cleared { get; private set; }
-    public bool Ready => !AtMaximum && Progress >= Required && !Choosing && !BossActive && !Cleared;
+    public bool Ready => !Withdrawing && !AtMaximum && Progress >= Required && !WaitingForWaves && !Choosing && !BossActive && !Cleared;
     public bool Choosing => _offers.Count > 0;
     public bool FirstVisit => Level >= _highest;
     public float IncomeBonus => (Level - 1) * _baseBonus + _earnedIncome;
@@ -94,6 +111,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
     public void DebugSetBuildingUnlock(bool enabled)
     {
+        CGameplayStats.Active?.Record("디버그", "건물 상한", enabled ? 1 : 0);
         DebugBuildingsUnlocked = enabled;
         Changed?.Invoke();
     }
@@ -102,6 +120,8 @@ public sealed class CCarrotShrine : MonoBehaviour
     {
         if (!Cleared && !Choosing && !AtMaximum)
         {
+            CGameplayStats.Active?.Record("디버그", "진척도");
+            WavesStarted = Mathf.Max(WavesStarted, MinimumWaves);
             Progress = Required;
             Changed?.Invoke();
         }
@@ -110,7 +130,7 @@ public sealed class CCarrotShrine : MonoBehaviour
     public void DebugGrantCarrots(int amount)
     {
         CCarrotWallet wallet = GetComponent<CCarrotWallet>();
-        wallet.Grant(Mathf.Clamp(amount, 0, int.MaxValue - wallet.Balance));
+        wallet.Grant(Mathf.Clamp(amount, 0, int.MaxValue - wallet.Balance), "디버그");
     }
 #endif
 
@@ -126,7 +146,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
     private void OnKill(CUnitManager unit)
     {
-        _attacks.Remove(unit);
+
 
         if (unit.gameObject.scene != gameObject.scene || unit.Retreating || Cleared)
         {
@@ -137,6 +157,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
         if (boss)
         {
+            CGameplayStats.Active?.Record("보스 처치", unit.Definition.DisplayName);
             Cleared = AtMaximum && !BossActive;
             Notice?.Invoke($"{unit.Definition.DisplayName} 처치");
         }
@@ -162,14 +183,22 @@ public sealed class CCarrotShrine : MonoBehaviour
             return;
         }
 
+        CGameplayStats.Active?.Leave("승급");
         Level++;
+        WavesStarted = 0;
         _waves?.CheckMilestone();
         Progress = AtMaximum ? Required : 0;
+        CGameplayStats.Active?.Enter();
 
         if (Level > _highest)
         {
             _highest = Level;
             DrawRewards();
+
+            foreach (CRule rule in _offers)
+            {
+                CGameplayStats.Active?.Record("보상 제시", rule.Title);
+            }
         }
         else
         {
@@ -317,6 +346,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
         CRule reward = _offers[index];
         string label = $"{reward.Title} · {Offer(index)}";
+        CGameplayStats.Active?.Record("보상 선택", reward.Title);
         _offers.Clear();
 
         if (reward.FacilityReward is EFacilityReward facility)
@@ -362,24 +392,76 @@ public sealed class CCarrotShrine : MonoBehaviour
         Changed?.Invoke();
     }
 
-    private void Update()
+    internal bool InAttackRange(CUnitManager unit, float range, out Vector3 point)
     {
-        if (Cleared || Choosing || Time.time < _nextScan || Respite > 0 || !CPathableGridHandler.HasInstance)
+        point = default;
+
+        if (Cleared || Choosing || Withdrawing || Respite > 0 || !CPathableGridHandler.HasInstance ||
+            unit.Retreating || unit.Rallying || !unit.IsAlive)
+        {
+            return false;
+        }
+
+        CEnemyMarchObjective objective = CPathableGridHandler.Instance.Navigation?.Objective;
+
+        if (objective == null || !objective.isActiveAndEnabled)
+        {
+            return false;
+        }
+
+        point = objective.Position;
+        float reach = objective.ArrivalRadius + range;
+        return CNavigationScheduler.PlanarDistanceSquared(unit.transform.position, point) <= reach * reach;
+    }
+
+    internal void TakeHit(float power)
+    {
+        if (Cleared || Choosing || Withdrawing || Respite > 0 || power <= 0)
         {
             return;
         }
 
-        _nextScan = Time.time + 0.2f;
-        CNavigationScheduler map = CPathableGridHandler.Instance.Navigation;
+        CVillageConstruction village = GetComponent<CVillageConstruction>();
+        village?.RitualEvent(EOfferingTrigger.Shrine);
+        int damage = Mathf.RoundToInt(power * _damageScale * Mathf.Clamp01(1 - (village?.Blessing(4) ?? 0) * 0.01f));
 
-        if (map == null)
+        if (damage == 0)
         {
             return;
         }
 
+        CGameplayStats.Active?.Combat("중앙");
+        CGameplayStats.Active?.Record("신단 피격", "", damage);
+        Progress = Mathf.Max(0, Progress - damage);
+
+        if (Progress == 0)
+        {
+            if (Level > 1)
+            {
+                CGameplayStats.Active?.Leave("강등");
+                Level--;
+                WavesStarted = 0;
+                Progress = Mathf.RoundToInt(Required * _afterDemotion);
+                CGameplayStats.Active?.Enter();
+            }
+
+            BeginWithdrawal(village);
+        }
+        else if (Time.time >= _nextNotice)
+        {
+            _nextNotice = Time.time + .35f;
+            Notice?.Invoke($"신단 피격  −{damage}");
+        }
+
+        Changed?.Invoke();
+    }
+
+    private void BeginWithdrawal(CVillageConstruction village)
+    {
+        _waves?.DelayUntil(Time.timeAsDouble);
         _enemies.Clear();
 
-        foreach (CUnitManager unit in map.RegisteredUnits)
+        foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
         {
             if (unit.Role == EUnitNavigationRole.Enemy && unit.IsAlive && !unit.Retreating)
             {
@@ -387,111 +469,86 @@ public sealed class CCarrotShrine : MonoBehaviour
             }
         }
 
-        foreach (CUnitManager enemy in _enemies)
+        _returning = _enemies.Count;
+        Notice?.Invoke(WithdrawalText);
+        CGameplayStats.Active?.Record("퇴각 시작", "", _returning);
+
+        foreach (CUnitManager unit in _enemies)
         {
-            int cell = enemy.Navigation.OccupiedCell;
+            bool carry = village != null && village.InsideCentralTown(unit.transform.position);
+            unit.Rallying = false;
+            unit.Retreating = true;
 
-            if (cell < 0 || enemy.Rallying || !enemy.Navigation.IsSettled || enemy.Combat?.CanAdvanceObjective == false ||
-                map.ObjectiveStep(cell) != cell)
+            if (unit.Combat != null)
             {
-                _attacks.Remove(enemy);
-                continue;
+                unit.Combat.enabled = false;
             }
 
-            if (!_attacks.TryGetValue(enemy, out float next))
-            {
-                _attacks[enemy] = Time.time + _attackInterval;
-                continue;
-            }
+            unit.Animation?.PlayWeaponState(EUnitCombatState.Hold, immediate: true);
+            StartCoroutine(Retreat(unit, carry));
+        }
 
-            if (Time.time >= next)
-            {
-                _attacks[enemy] = Time.time + _attackInterval;
-                TakeHit();
-
-                if (Respite > 0)
-                {
-                    break;
-                }
-            }
+        if (_enemies.Count == 0)
+        {
+            StartRespite();
         }
     }
 
-    private void TakeHit()
+    private void StartRespite()
     {
-        CVillageConstruction village = GetComponent<CVillageConstruction>();
-        village?.RitualEvent(EOfferingTrigger.Shrine);
-        int damage = Mathf.RoundToInt(_perAttack * Mathf.Clamp01(1 - (village?.Blessing(4) ?? 0) * 0.01f));
-
-        if (damage == 0)
-        {
-            return;
-        }
-
-        Progress = Mathf.Max(0, Progress - damage);
-
-        if (Progress == 0)
-        {
-            bool demoted = Level > 1;
-
-            if (demoted)
-            {
-                Level--;
-                Progress = Mathf.RoundToInt(Required * _afterDemotion);
-            }
-
-            _attacks.Clear();
-            _resumeAt = Time.time + _respite;
-            if (_waves != null)
-            {
-                _waves.DelayUntil(_resumeAt);
-            }
-
-            foreach (CUnitManager enemy in _enemies)
-            {
-                StartCoroutine(Retreat(enemy));
-            }
-
-            Notice?.Invoke(demoted ? $"신단 Lv. {Level} 강등 · 적이 물러납니다" : "적이 당근을 들고 물러납니다");
-        }
-        else
-        {
-            Notice?.Invoke($"신단 피격  −{damage}");
-        }
-
+        _resumeAt = Time.time + _respite;
+        _waves?.DelayUntil(Time.timeAsDouble + _respite);
+        CGameplayStats.Active?.Record("재정비");
         Changed?.Invoke();
     }
 
-    private IEnumerator Retreat(CUnitManager unit)
+    private IEnumerator Retreat(CUnitManager unit, bool carry)
     {
         int version = unit.SpawnVersion;
-        unit.Retreating = true;
+        GameObject loot = carry ? CarryCarrot(unit) : null;
+        Vector3 exit = unit.EntryPoint;
+        float checkAt = Time.time + 1f;
+        unit.Navigation.RequestMove(exit);
+        yield return null;
 
-        if (unit.Combat != null)
+        while (unit != null && unit.SpawnVersion == version && unit.isActiveAndEnabled && unit.IsAlive)
         {
-            unit.Combat.enabled = false;
-        }
+            Vector3 position = unit.transform.position;
 
-        unit.Navigation.RequestMove(unit.SpawnPoint);
-        GameObject loot = CarryCarrot(unit);
-        float end = Time.time + Mathf.Min(6, _respite - 1);
-
-        while (unit != null && unit.SpawnVersion == version && unit.isActiveAndEnabled && Time.time < end)
-        {
-            if (CNavigationScheduler.PlanarDistanceSquared(unit.transform.position, unit.SpawnPoint) < 1f)
+            if (CNavigationScheduler.PlanarDistanceSquared(position, exit) <= 2.5f * 2.5f)
             {
                 break;
+            }
+
+            if (Time.time >= checkAt)
+            {
+                checkAt = Time.time + 1f;
+
+                if (unit.Navigation.IsSettled)
+                {
+                    unit.Navigation.RequestMove(exit);
+                }
             }
 
             yield return null;
         }
 
-        Destroy(loot);
+        if (loot != null)
+        {
+            loot.SetActive(false);
+            Destroy(loot);
+        }
 
-        if (unit != null && unit.isActiveAndEnabled && unit.SpawnVersion == version &&
+        // Death already started the corpse animation and pool return.
+        if (unit != null && unit.isActiveAndEnabled && unit.IsAlive && unit.SpawnVersion == version &&
             (!CUnitObjectPool.HasInstance || !CUnitObjectPool.Instance.TryReturnToPool(unit)))
         {
             Destroy(unit.gameObject);
+        }
+
+        if (--_returning == 0)
+        {
+            StartRespite();
         }
     }
 

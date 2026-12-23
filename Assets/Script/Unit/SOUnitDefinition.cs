@@ -27,11 +27,16 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     [System.Serializable]
     public sealed class CLeaderDefense
     {
-        [Min(0f)] public float GuardRadius = 5f;
+        [Min(0f)] public float GuardRadius = 6.5f;
+        [Range(0, 100)] public int EarlyGuardHealthPercent = 70;
+        [Range(0, 100)] public int EarlyGuardSharePercent = 35;
         [Range(0, 100)] public int GuardHealthPercent = 50;
-        [Range(0, 100)] public int GuardSharePercent = 40;
+        [Range(0, 100)] public int GuardSharePercent = 65;
         [Range(0, 100)] public int CriticalHealthPercent = 25;
-        [Range(0, 100)] public int CriticalSharePercent = 80;
+        [Range(0, 100)] public int CriticalSharePercent = 88;
+        [InspectorName("부활 피해 감소 (%)"), Range(0, 100)] public float RespawnReduction = 60f;
+        [InspectorName("부활 보호 최대 시간 (초)"), Min(0)] public float RespawnSeconds = 6f;
+        [InspectorName("첫 발사 후 보호 감소 시간 (초)"), Min(0)] public float RespawnFade = 2f;
         [Min(0f)] public float CombatRegenPercentPerSecond = 0.5f;
         [Min(0f)] public float RestRegenPercentPerSecond = 2f;
         [Min(0f)] public float RestDelaySeconds = 5f;

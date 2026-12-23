@@ -106,12 +106,11 @@ public sealed partial class CVillageConstruction
         _lastServiceTick = Time.time;
         RefreshServices();
 
-        if (!CPathableGridHandler.HasInstance || CPathableGridHandler.Instance.Navigation == null ||
-            !_built.Exists(b => b != null && b.isActiveAndEnabled && b.Service is CClinicOption))
+        if (!CPathableGridHandler.HasInstance || CPathableGridHandler.Instance.Navigation == null)
         {
             return;
         }
 
-        CRecruitmentBuilding.TreatAll(CPathableGridHandler.Instance.Navigation, _built, elapsed);
+        CRecruitmentBuilding.TreatAll(CPathableGridHandler.Instance.Navigation, _built, elapsed, Ruleset?.FrontLine);
     }
 }

@@ -72,12 +72,12 @@ public class CUnitFirearmGrip : MonoBehaviour
     private void LateUpdate()
     {
 
-        if (!_animator.isActiveAndEnabled || !_animator.isInitialized || _leftHandGrip == null)
+        if (_unitAnimation != null && !_unitAnimation.ShouldUpdateGrip(_animator))
         {
             return;
         }
 
-        if (_unitAnimation != null && !_unitAnimation.ShouldUpdateGrip(_animator))
+        if (!_animator.isActiveAndEnabled || !_animator.isInitialized || _leftHandGrip == null)
         {
             return;
         }

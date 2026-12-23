@@ -13,6 +13,19 @@ public sealed partial class CRecruitmentBuilding
     private bool Covers(CUnitManager unit) => isActiveAndEnabled && unit.TeamId == DefenseTeam &&
         unit.gameObject.scene == gameObject.scene && DistanceTo(unit) <= Radius * Radius;
 
+    internal static bool InClinic(CUnitManager unit)
+    {
+        foreach (CRecruitmentBuilding clinic in Clinics)
+        {
+            if (clinic != null && clinic.Covers(unit))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private float DistanceTo(CUnitManager unit) =>
         CNavigationScheduler.PlanarDistanceSquared(transform.position, unit.transform.position);
 
@@ -32,7 +45,7 @@ public sealed partial class CRecruitmentBuilding
         return _replacementDelay;
     }
 
-    internal static void TreatAll(CNavigationScheduler map, IReadOnlyList<CRecruitmentBuilding> buildings, float elapsed)
+    internal static void TreatAll(CNavigationScheduler map, IReadOnlyList<CRecruitmentBuilding> buildings, float elapsed, SOSettlementRules.CFrontLine rules)
     {
         foreach (CRecruitmentBuilding clinic in Clinics)
         {
@@ -43,7 +56,7 @@ public sealed partial class CRecruitmentBuilding
 
         foreach (CUnitManager unit in map.RegisteredUnits)
         {
-            if (!unit.IsAlive || unit.Role == EUnitNavigationRole.Enemy || unit.Health.CurrentHealth >= unit.Health.MaximumHealth)
+            if (!unit.IsAlive || unit.Role == EUnitNavigationRole.Enemy)
             {
                 continue;
             }
@@ -58,7 +71,7 @@ public sealed partial class CRecruitmentBuilding
                     continue;
                 }
 
-                if (ratio < clinic._urgentRatio)
+                if (ratio < 100f && ratio < clinic._urgentRatio)
                 {
                     clinic._urgentRatio = ratio;
                     clinic._urgent = unit;
@@ -71,7 +84,9 @@ public sealed partial class CRecruitmentBuilding
                 }
             }
 
-            if (best != null)
+            unit.Health.TickKit(rules, best != null, elapsed);
+
+            if (best != null && unit.Health.CurrentHealth < unit.Health.MaximumHealth)
             {
                 best._patients.Add(unit);
             }
@@ -163,7 +178,7 @@ public sealed partial class CRecruitmentBuilding
             {
                 if (unit.IsAlive && unit.TeamId == DefenseTeam && DistanceTo(unit) <= radius * radius)
                 {
-                    unit.Health.Heal(unit.Health.MaximumHealth * Rules.WaveHeal * 0.01f);
+                    unit.Health.Heal(Rules.WaveHeal);
                 }
             }
         }

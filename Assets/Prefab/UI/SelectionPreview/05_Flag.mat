@@ -23,18 +23,30 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
+    - _ClothTex:
+        m_Texture: {fileID: 2800000, guid: 4957b1f952353c54a9e09a3eb4185b4f, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _FlagTex:
+        m_Texture: {fileID: 2800000, guid: e8d29e1d2de902e4eacb95e2551e1629, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _StarTex:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ClothBrightness: 0.44
+    - _FlagOpacity: 1
+    - _GroundOverride: -1
     - _Height: 2.28
     - _Radius: 0.84
     - _Speed: 1
     - _Style: 5
     - _UseFlagTexture: 0
     m_Colors:
+    - _ClothTint: {r: 0.11999995, g: 0.22999996, b: 0.41999996, a: 1}
     - _Gold: {r: 1, g: 0.8, b: 0.32999998, a: 1}
     - _Ivory: {r: 1, g: 0.97999996, b: 0.82, a: 1}
   m_BuildTextureStacks: []

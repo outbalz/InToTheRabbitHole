@@ -16,6 +16,7 @@ internal struct SNavigationJob : IJob
 {
     public int Width, Height, ClusterSize, Start, Goal;
     public long Stamp;
+    public bool ExactPath;
     public ENavigationSearch Mode;
     [ReadOnly] public NativeArray<int> Regions, RegionCells, EdgeStarts, Neighbors;
     public NativeArray<SSearchNode> Nodes;
@@ -40,6 +41,13 @@ internal struct SNavigationJob : IJob
 
         if (TryDirectPath())
         {
+            return;
+        }
+
+        // For reinforcements, a corridor with fewer clusters can still take a long detour.
+        if (ExactPath)
+        {
+            SearchCells(Start, false);
             return;
         }
 
@@ -143,7 +151,7 @@ internal struct SNavigationJob : IJob
                     continue;
                 }
 
-                if (!flow && Corridor[Regions[next]] != Stamp)
+                if (!flow && !ExactPath && Corridor[Regions[next]] != Stamp)
                 {
                     continue;
                 }

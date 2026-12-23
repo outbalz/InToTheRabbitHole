@@ -5,8 +5,8 @@ public sealed partial class CEnemyWaveSpawner
 {
     [Header("마일스톤 공세")]
     [SerializeField, Min(1)] private float _rallySeconds = 18f;
-    [SerializeField, Min(0)] private float _bossFollowDelay = 1.5f;
-    [SerializeField, Min(1)] private float _assaultSpacing = 12f;
+    [SerializeField, Min(0), InspectorName("호위대 출발 후 보스 지연 (초)")] private float _bossFollowDelay;
+    [SerializeField, Min(0), InspectorName("보스 간 출발 간격 (초)")] private float _assaultSpacing;
 
     private readonly HashSet<(int, SOUnitDefinition)> _defeated = new();
     private readonly List<SOUnitDefinition> _awaiting = new();
@@ -32,6 +32,8 @@ public sealed partial class CEnemyWaveSpawner
         internal float MarchAt;
         internal float AttackAt;
         private readonly List<(CUnitManager Unit, int Version)> _group = new();
+        private readonly List<(CUnitManager Unit, int Version)> _escort = new();
+        private bool _released;
         internal bool Current => Boss != null && Boss.SpawnVersion == Version && Boss.isActiveAndEnabled;
 
         internal void Gather(CUnitManager unit)
@@ -41,13 +43,53 @@ public sealed partial class CEnemyWaveSpawner
             unit.Rallying = true;
             Vector3 forward = Vector3.ProjectOnPlane(Entry.forward, Vector3.up).normalized;
             Vector3 side = Vector3.Cross(Vector3.up, forward);
-            int row = index % 7;
-            int slot = (row + 1) / 2 * (row % 2 == 0 ? 1 : -1);
-            unit.Navigation.RequestMove(Boss.transform.position + forward * (1.5f + index / 7) + side * slot);
+            // Leave the central lane clear for the boss at the bend out of spawn.
+            int slot = (index % 6 / 2 + 1) * (index % 2 == 0 ? 1 : -1);
+            unit.Navigation.RequestMove(Boss.transform.position - forward * (index / 6) + side * slot);
+        }
+
+        internal void FollowFront(Vector3 objective)
+        {
+            Boss.Movement.MarchMultiplier = 1f;
+
+            if (Boss.Rallying || Boss.Retreating || Boss.Health.CurrentHealth < Boss.Health.MaximumHealth ||
+                Boss.Combat.State != EUnitCombatState.Hold || !Boss.Combat.CanAdvanceObjective)
+            {
+                if (!Boss.Rallying)
+                {
+                    _escort.Clear();
+                }
+
+                return;
+            }
+
+            if (_escort.Count == 0)
+            {
+                return;
+            }
+
+            float remaining = Mathf.Sqrt(CNavigationScheduler.PlanarDistanceSquared(Boss.transform.position, objective));
+            float gap = 0f;
+
+            foreach ((CUnitManager unit, int version) in _escort)
+            {
+                if (unit != null && unit.SpawnVersion == version && unit.isActiveAndEnabled && unit.IsAlive && !unit.Retreating)
+                {
+                    gap = Mathf.Max(gap, remaining - Mathf.Sqrt(CNavigationScheduler.PlanarDistanceSquared(unit.transform.position, objective)));
+                }
+            }
+
+            Boss.Movement.MarchMultiplier += .25f * Mathf.InverseLerp(2f, 6f, gap);
         }
 
         internal void Release()
         {
+            if (!_released)
+            {
+                _released = true;
+                _escort.AddRange(_group);
+            }
+
             foreach ((CUnitManager unit, int version) in _group)
             {
                 if (unit != null && unit.SpawnVersion == version && unit.isActiveAndEnabled && unit.IsAlive)
@@ -58,6 +100,131 @@ public sealed partial class CEnemyWaveSpawner
             }
 
             _group.Clear();
+        }
+    }
+
+    private readonly List<Transform> _routes = new();
+    private readonly List<SOUnitDefinition> _forecast = new();
+    private int _forecastLevel;
+    internal int ForecastCount => _shrine != null && _shrine.Ready && _forecastLevel == _shrine.Level + 1 ?
+        _forecast.Count : 0;
+
+    internal SOUnitDefinition ForecastAt(int index, out string direction)
+    {
+        direction = Direction(_routes[index]);
+        return _forecast[index];
+    }
+
+    private readonly System.Collections.Generic.List<Transform> _previewEntries = new();
+
+    internal string ExpansionWarning(int level)
+    {
+        CLevelWave current = SettingsAt(level);
+        CLevelWave next = SettingsAt(level + 1);
+
+        if (_entries == null || current == null || next == null || next.Directions <= current.Directions)
+        {
+            return "";
+        }
+
+        // Keep the live reinforcement order and boss forecast untouched.
+        CollectEntries(_previewEntries);
+        int before = Mathf.Min(_previewEntries.Count, Mathf.Max(1, current.Directions));
+        int after = Mathf.Min(_previewEntries.Count, Mathf.Max(1, next.Directions));
+
+        if (before >= after)
+        {
+            return "";
+        }
+
+        if (current.RandomizeEntries || next.RandomizeEntries)
+        {
+            return $"Lv. {level + 1} 강화 시 공세 확대  {before} → {after}방면";
+        }
+
+        string names = Direction(_previewEntries[before]);
+
+        for (int i = before + 1; i < after; i++)
+        {
+            names += "·" + Direction(_previewEntries[i]);
+        }
+
+        return $"Lv. {level + 1} 강화 시 {names} 공세 추가";
+    }
+
+    internal static string Direction(Transform entry)
+    {
+        if (entry == null)
+        {
+            return "미정";
+        }
+
+        string name = entry.name;
+        return name.EndsWith("East") ? "동쪽" : name.EndsWith("West") ? "서쪽" :
+            name.EndsWith("North") ? "북쪽" : name.EndsWith("South") ? "남쪽" : name;
+    }
+
+    private void ClearForecast()
+    {
+        _forecastLevel = 0;
+        _forecast.Clear();
+        _routes.Clear();
+    }
+
+    private void PlanForecast()
+    {
+        if (_shrine == null || !_shrine.Ready || _levels == null || _shrine.Level >= _levels.Length ||
+            _forecastLevel == _shrine.Level + 1)
+        {
+            return;
+        }
+
+        ClearForecast();
+        _forecastLevel = _shrine.Level + 1;
+        CLevelWave wave = SettingsAt(_forecastLevel);
+
+        if (wave?.Bosses == null || !wave.Warn)
+        {
+            return;
+        }
+
+        foreach (SOUnitDefinition boss in wave.Bosses)
+        {
+            if (boss != null && boss.Prefab != null && boss.Role == EUnitNavigationRole.Enemy &&
+                !_defeated.Contains((_forecastLevel, boss)) && !_forecast.Contains(boss))
+            {
+                _forecast.Add(boss);
+            }
+        }
+
+        if (_forecast.Count == 0)
+        {
+            return;
+        }
+
+        CollectEntries(_routes);
+
+        int count = Mathf.Min(_routes.Count, Mathf.Max(1, wave.Directions));
+
+        if (!wave.RandomizeEntries && count < _routes.Count)
+        {
+            _routes.RemoveRange(count, _routes.Count - count);
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            int other = Random.Range(i, _routes.Count);
+            (_routes[i], _routes[other]) = (_routes[other], _routes[i]);
+        }
+
+        if (_forecast.Count > count)
+        {
+            _forecast.RemoveRange(count, _forecast.Count - count);
+        }
+
+        for (int i = 0; i < _forecast.Count; i++)
+        {
+            CGameplayStats.Active?.Record("보스 예고", _forecast[i].DisplayName + " · " + Direction(_routes[i]));
         }
     }
 
@@ -87,7 +254,15 @@ public sealed partial class CEnemyWaveSpawner
 
         if (_awaiting.Count > 0)
         {
-            _nextWaveAt = Time.timeAsDouble;
+            if (!_staged)
+            {
+                _nextWaveAt = Time.timeAsDouble;
+            }
+            else
+            {
+                // Finish the preceding column before starting the new level's boss escort.
+                _nextWaveAt = System.Math.Max(_nextPart, Time.timeAsDouble);
+            }
         }
 
     }
@@ -104,7 +279,13 @@ public sealed partial class CEnemyWaveSpawner
 
         while (_awaiting.Count > 0 && routes.Count > 0)
         {
-            int index = Random.Range(0, routes.Count);
+            int reserved = _forecastLevel == _waveLevel ? _forecast.IndexOf(_awaiting[0]) : -1;
+            int index = reserved >= 0 ? routes.IndexOf(_routes[reserved]) : -1;
+
+            if (index < 0)
+            {
+                index = Random.Range(0, routes.Count);
+            }
             Transform entry = routes[index];
             routes.RemoveAt(index);
             CUnitManager boss = _factory.Spawn(_awaiting[0], entry.position, entry.rotation);
@@ -115,10 +296,14 @@ public sealed partial class CEnemyWaveSpawner
             }
 
             _awaiting.RemoveAt(0);
+            boss.EntryPoint = entry.position;
+            boss.ShrineTarget = _shrine;
             boss.Stats.Milestone = true;
             boss.Rallying = true;
-            float march = Time.time + _rallySeconds + _assaults.Count * _assaultSpacing;
+            float march = Time.time + (_staged ? wave.Rally : _rallySeconds) + _assaults.Count * _assaultSpacing;
             _shrine.GetComponent<CVillageConstruction>()?.RitualEvent(EOfferingTrigger.Boss);
+            CGameplayStats.Active?.Record("보스 등장", boss.Definition.DisplayName);
+            CGameplayStats.Active?.TrackEnemy(boss, Direction(entry), true);
             _assaults.Add(new CAssault
             {
                 Boss = boss, Definition = boss.Definition, Version = boss.SpawnVersion, Entry = entry,
@@ -156,6 +341,7 @@ public sealed partial class CEnemyWaveSpawner
 
             if (!group.Current)
             {
+                CGameplayStats.Active?.EndBoss(group.Boss, group.Version, "이탈");
                 group.Release();
                 _awaiting.Add(group.Definition);
                 _assaults.RemoveAt(i--);
@@ -166,6 +352,8 @@ public sealed partial class CEnemyWaveSpawner
             {
                 group.Release();
                 group.Boss.Rallying = Time.time < group.AttackAt;
+                group.FollowFront(_shrine.transform.position);
+                CGameplayStats.Active?.SampleMarch(group.Boss);
             }
 
         }
@@ -180,6 +368,7 @@ public sealed partial class CEnemyWaveSpawner
 
             if (group.Boss == unit && group.Version == unit.SpawnVersion)
             {
+                CGameplayStats.Active?.EndBoss(unit, group.Version, "처치");
                 _defeated.Add((_shrine.Level, unit.Definition));
                 group.Release();
                 _assaults.RemoveAt(i);
@@ -195,10 +384,12 @@ public sealed partial class CEnemyWaveSpawner
     {
         foreach (CAssault group in _assaults)
         {
+            CGameplayStats.Active?.EndBoss(group.Boss, group.Version, "철수");
             group.Release();
 
             if (group.Current)
             {
+                group.Boss.Movement.MarchMultiplier = 1f;
                 group.Boss.Rallying = false;
             }
 

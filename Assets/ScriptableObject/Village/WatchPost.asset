@@ -19,38 +19,38 @@ MonoBehaviour:
   StartingResidents: 1
   Level2:
     Model: {fileID: 4449475511450263800, guid: ab8450bc07e0785449a9cd62f30a96fb, type: 3}
-    Cost: 50
+    Cost: 85
     DelayMultiplier: 0.85
     ExtraSupport: 0
     RefillDiscount: 0
-    ExtraGuards: 2
+    ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   Level3:
     Model: {fileID: 8588194109718006732, guid: ba991d21a37f3b34b851cebf555ac558, type: 3}
-    Cost: 100
+    Cost: 220
     DelayMultiplier: 0.85
     ExtraSupport: 0
     RefillDiscount: 0
-    ExtraGuards: 2
+    ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   Level4:
     Model: {fileID: 1825461777063076012, guid: 56872f7f283535e43a51f086ffa00637, type: 3}
-    Cost: 150
+    Cost: 610
     DelayMultiplier: 0.85
     ExtraSupport: 0
     RefillDiscount: 0
-    ExtraGuards: 2
+    ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   Level5:
     Model: {fileID: 2216237968744200130, guid: 8bd6829426d37124fbc0d612c560a51a, type: 3}
-    Cost: 200
+    Cost: 1450
     DelayMultiplier: 0.85
     ExtraSupport: 0
     RefillDiscount: 0
-    ExtraGuards: 2
+    ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   references:
@@ -71,10 +71,14 @@ MonoBehaviour:
         - 4
         - 7
         - 12
+        CultivationCost: 240
         RepairCost: 60
         RestoreSeconds: 20
         RepairSafetyRadius: 10
-        GuardRepairPerSecond: 4
+        BaseRepairPercent: 1
+        FullGuardRepairPercent: 3
+        CombatRepairEfficiency: 50
+        HitRepairEfficiency: 20
         RepairDelay: 3
         FireThreshold: 0.7
         FireEffect: {fileID: 4579487615499756036, guid: bffb6415464ee4b4aa1d5742418cb86e, type: 3}
@@ -85,7 +89,7 @@ MonoBehaviour:
         - {x: -0.88, y: 7.42, z: 0.75}
         - {x: -1.01, y: 10.06, z: 0.86}
         - {x: -1.01, y: 10.06, z: 0.86}
-        Capacity: 6
+        Capacity: 3
         DefenseRadius: 4
         DetectionRadius: 12
         AttackPower:

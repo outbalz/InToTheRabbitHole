@@ -34,8 +34,17 @@ internal readonly struct SUnitHit
         CRecruitmentBuilding home = source != null ? source.Stats.Home : _post;
         float relief = source != null ? target.Stats.Training(source, _distance) : 0;
         float focus = target.Stats.FocusMultiplier(home, source);
-        target.Health.ApplyDamage(target.Health.CalculateDamage(_settings, _distance, relief) *
-            multiplier * _honor * _power * focus, source);
+        float damage = target.Health.CalculateDamage(_settings, _distance, relief) *
+            multiplier * _honor * _power * focus;
+
+        if (_post != null && source == null)
+        {
+            target.Health.ApplyPostDamage(damage, _post.Settlement);
+        }
+        else
+        {
+            target.Health.ApplyDamage(damage, source);
+        }
     }
 
     public void Apply(CUnitManager target)

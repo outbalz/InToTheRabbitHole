@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 
 public class CUnitMovementCotroller : MonoBehaviour
 {
@@ -15,6 +15,7 @@ public class CUnitMovementCotroller : MonoBehaviour
     #region property
     public System.Action OnReachTargetPos;
     internal event System.Action OnPositionChanged;
+    internal float MarchMultiplier { get; set; } = 1f;
     public float PlanarSpeed { get; private set; }
     internal bool IsMoving => _isMoving;
     #endregion
@@ -41,7 +42,7 @@ public class CUnitMovementCotroller : MonoBehaviour
         Vector3 start = transform.position;
         Vector3 moveDirection = (_targetPos - start).normalized;
         float deltaTime = Time.deltaTime;
-        float moveVector = _moveSpeed * deltaTime;
+        float moveVector = _moveSpeed * MarchMultiplier * deltaTime;
         float distanceToTarget = (start - _targetPos).sqrMagnitude;
         bool arrived = moveVector * moveVector >= distanceToTarget;
 
@@ -97,6 +98,7 @@ public class CUnitMovementCotroller : MonoBehaviour
     internal void InitializeSpawn(float moveSpeed, float rotationSpeed)
     {
         StopMoving();
+        MarchMultiplier = 1f;
         _targetPos = transform.position;
         _moveSpeed = Mathf.Max(0.01f, moveSpeed);
         _rotationSpeed = Mathf.Max(0f, rotationSpeed);

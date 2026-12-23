@@ -13,7 +13,7 @@ public sealed class SOBuildingProgression : ScriptableObject
     [Serializable]
     public sealed class CHall : CSettings
     {
-        [Min(1)] public int SupportCapacity = 8;
+        [Min(1), InspectorName("대장 기본 부대 정원")] public int SupportCapacity = 6;
         [Min(0)] public float RespawnDelay = 8;
         [Min(1)] public int BaseCost = 60, CostStep = 30, LevelsPerHallLevel = 1;
         [Min(0)] public float StatPercent = 5, PassivePercent = 15, SkillPercent = 15;
@@ -33,10 +33,22 @@ public sealed class SOBuildingProgression : ScriptableObject
     {
         [Min(1)] public float[] Durability = { 500, 700, 950, 1250, 1600 };
         [Min(0)] public float[] SunpatchIncome = { 1, 2, 4, 7, 12 };
+        [Min(0), InspectorName("자생지 한 곳 개척 비용")] public int CultivationCost = 240;
         [Min(1)] public int RepairCost = 60;
         [Min(0.1f)] public float RestoreSeconds = 20f;
         [Min(1)] public float RepairSafetyRadius = 10;
-        [Min(0)] public float GuardRepairPerSecond = 4;
+        [Min(0)] public float BaseRepairPercent = 1;
+        [Min(0)] public float FullGuardRepairPercent = 3;
+        [Range(0, 100)] public float CombatRepairEfficiency = 50;
+        [Range(0, 100)] public float HitRepairEfficiency = 20;
+
+        internal float RepairRate(int assigned, int capacity, bool combat, bool hit)
+        {
+            float occupancy = capacity > 0 ? Mathf.Clamp01((float)assigned / capacity) : 0;
+            float efficiency = hit ? HitRepairEfficiency : combat ? CombatRepairEfficiency : 100;
+            return (BaseRepairPercent + FullGuardRepairPercent * occupancy) * 0.01f * Mathf.Clamp01(efficiency * 0.01f);
+        }
+
         [Min(0)] public float RepairDelay = 3;
         [Range(0.05f, 1)] public float FireThreshold = 0.7f;
         public ParticleSystem FireEffect;
@@ -45,7 +57,7 @@ public sealed class SOBuildingProgression : ScriptableObject
             new(-0.72f, 3.42f, 0.7f), new(0, 4.77f, 0), new(-0.88f, 7.42f, 0.75f),
             new(-1.01f, 10.06f, 0.86f), new(-1.01f, 10.06f, 0.86f)
         };
-        [Min(1)] public int Capacity = 6;
+        [Min(1), InspectorName("전초기지 기본 주둔 정원")] public int Capacity = 3;
         [Min(1)] public float DefenseRadius = 4, DetectionRadius = 12;
         [Min(0)] public float[] AttackPower = { 22, 27, 9, 10, 11 };
         [Min(0)] public float[] AttackRange = { 10, 11, 12, 13, 14 };
@@ -113,11 +125,11 @@ public sealed class SOBuildingProgression : ScriptableObject
         public GameObject Model;
         [Min(0)] public int Cost = 50;
         [Min(0)] public float DelayMultiplier = 0.85f;
-        [Min(0)] public int ExtraSupport;
+        [Min(0), InspectorName("추가 부대 정원 / 주택 인원")] public int ExtraSupport;
         public int RefillChange;
         [Min(0)] public float ResidentHealthPercent;
         [Min(0)] public float ResidentArmor;
-        [Min(0)] public int ExtraGuards = 1;
+        [Min(0), InspectorName("추가 주둔 정원")] public int ExtraGuards = 1;
         [Min(0)] public float ExtraDefenseRadius;
         [Min(0)] public float ExtraDetectionRadius;
     }

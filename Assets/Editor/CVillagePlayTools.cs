@@ -6,6 +6,21 @@ public sealed class CVillagePlayTools : EditorWindow
     [SerializeField] private int _amount = 10000;
     private CCarrotWallet _wallet;
 
+    [MenuItem("Tools/Rabbit Hole/게임플레이 통계 폴더")]
+    private static void OpenStats()
+    {
+        string path = System.IO.Path.Combine(Application.persistentDataPath, "GameplayStats");
+
+        if (System.IO.Directory.Exists(path))
+        {
+            EditorUtility.RevealInFinder(path);
+        }
+        else
+        {
+            EditorUtility.DisplayDialog("게임플레이 통계", "전투 맵에서 통계 기록을 켜고 플레이하면 기록이 생성됩니다.", "확인");
+        }
+    }
+
     [MenuItem("Tools/Rabbit Hole/플레이 테스트")]
     private static void Open()
     {
@@ -50,6 +65,12 @@ public sealed class CVillagePlayTools : EditorWindow
         }
 
         CCarrotShrine shrine = _wallet.Shrine;
+
+        if (!string.IsNullOrEmpty(_wallet.StatsFolder) && GUILayout.Button("게임플레이 통계 저장 및 폴더 열기"))
+        {
+            _wallet.SaveStats();
+            EditorUtility.RevealInFinder(System.IO.Path.Combine(_wallet.StatsFolder, "levels.csv"));
+        }
         EditorGUILayout.Space();
         EditorGUILayout.LabelField($"당근  {_wallet.Balance:N0}", EditorStyles.boldLabel);
         _amount = Mathf.Clamp(EditorGUILayout.IntField("지급량", _amount), 1, 10000000);
@@ -85,7 +106,7 @@ public sealed class CVillagePlayTools : EditorWindow
         EditorGUILayout.Space();
         EditorGUILayout.LabelField($"당근 신단  Lv.{shrine.Level}    {shrine.Progress} / {shrine.Required}", EditorStyles.boldLabel);
 
-        using (new EditorGUI.DisabledScope(shrine.Choosing || shrine.Cleared || shrine.AtMaximum || shrine.Progress >= shrine.Required))
+        using (new EditorGUI.DisabledScope(shrine.Choosing || shrine.Cleared || shrine.AtMaximum || (shrine.Progress >= shrine.Required && !shrine.WaitingForWaves)))
         {
             if (GUILayout.Button("신단 진척도 채우기"))
             {

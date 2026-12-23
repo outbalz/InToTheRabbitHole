@@ -6,7 +6,84 @@ public sealed partial class CRecruitmentBuilding
     private ParticleSystem _fire;
     private COutpostStatus _status;
     private Vector3 RoofPosition => PostRules.Roof[Level - 1] * _scale;
-    private float _repairAfter;
+    private float _hitRepairUntil;
+    private float _crisisEnd, _crisisReady;
+
+    internal void CountReserves(out int ready, out int incoming, out int joining)
+    {
+        ready = incoming = joining = 0;
+
+        foreach (CRecruitmentBuilding house in _village.Buildings)
+        {
+            if (house == null || house.Settlement != Settlement || !house.IsHouse)
+            {
+                continue;
+            }
+
+            foreach (CRecruit slot in house._recruits)
+            {
+                if (slot.Transfer != null)
+                {
+                    if (slot.Transfer.To == slot && slot.Transfer.From.Alive)
+                    {
+                        incoming++;
+                    }
+                }
+                else if (slot.Idle && slot.Unit.Leader == null)
+                {
+                    ready++;
+                }
+                else if (slot.Alive && slot.Unit.Navigation.Joining)
+                {
+                    joining++;
+                }
+            }
+        }
+    }
+
+    internal float CrisisDamage(float amount, float remaining, float maximum)
+    {
+        SOSettlementRules.CCrisis rule = IsOutpost ? FrontLine?.Post : FrontLine?.Leader;
+
+        if (rule == null || amount <= 0 || rule.Duration <= 0 || rule.Reduction <= 0 || rule.Threshold <= 0)
+        {
+            return amount;
+        }
+
+        float now = Time.time;
+        float exposed = 0;
+
+        if (now >= _crisisEnd)
+        {
+            exposed = Mathf.Max(0, remaining - maximum * rule.Threshold * .01f);
+
+            if (now < _crisisReady || amount < exposed)
+            {
+                return amount;
+            }
+
+            if (rule.RequireReserve)
+            {
+                CountReserves(out int ready, out int incoming, out int joining);
+
+                if (ready + incoming + joining == 0)
+                {
+                    return amount;
+                }
+            }
+
+            _crisisEnd = now + rule.Duration;
+            _crisisReady = now + Mathf.Max(rule.Duration, rule.Cooldown);
+            CGameplayStats.Active?.Add("위기 대응 발동", IsOutpost ? Settlement.Name : BossName, 1);
+        }
+
+        // Only the part of the triggering hit below the threshold is reduced.
+        float saved = (amount - exposed) * Mathf.Clamp01(rule.Reduction * .01f);
+        CGameplayStats.Active?.Add("위기 대응 경감량", IsOutpost ? Settlement.Name : BossName, saved);
+        return amount - saved;
+    }
+
+    private bool _unsafeForRestore;
     private float _nextRestoreCheck;
     private int _restorePayment;
     internal bool IsRestoring => _restorePayment > 0;
@@ -14,11 +91,16 @@ public sealed partial class CRecruitmentBuilding
     internal float RestoreSeconds => Mathf.Max(0.1f, PostRules.RestoreSeconds);
     private SOBuildingProgression.CWatchPost PostRules => (SOBuildingProgression.CWatchPost)_progression.Settings;
 
-    internal bool ConstructionLocked => IsOutpost ? IsRuined : Settlement?.Disabled == true;
+    internal bool ConstructionLocked => IsOutpost && IsRuined;
+    internal int ExpansionFrom;
+    internal bool ExpansionEnabled => Settlement.ExpansionVersion >= ExpansionFrom;
+    internal CGameplayStats.CPostStats PostStats;
     internal bool IsRuined { get; private set; }
     internal float Durability { get; private set; }
     internal float MaxDurability => Mathf.Max(1, CServiceOption.At(PostRules.Durability, Level) * _distanceFactor);
-    internal float SunpatchIncome => IsRuined ? 0 : CServiceOption.At(PostRules.SunpatchIncome, Level);
+    internal float SunpatchIncome => IsRuined ? 0 : PotentialIncome;
+    internal float PotentialIncome => CServiceOption.At(PostRules.SunpatchIncome, Level);
+    internal int CultivationCost => Mathf.Max(0, PostRules.CultivationCost);
     internal int RepairCost => PostRules.RepairCost;
     internal float RepairRadius => PostRules.RepairSafetyRadius;
     internal Vector3 PostEdge(Vector3 point) => _postPlot.ClosestPoint(point);
@@ -78,6 +160,34 @@ public sealed partial class CRecruitmentBuilding
         }
     }
 
+    internal CUnitManager LocalDefender(Vector3 attacker, float radius, int ignoredId)
+    {
+        CUnitManager nearest = null;
+        float best = radius * radius;
+
+        foreach (CUnitManager guard in _guards)
+        {
+
+            if (guard == null || !guard.IsAlive || !guard.IsRegistered || !guard.isActiveAndEnabled ||
+                guard.GetInstanceID() == ignoredId || guard.AssignedOutpost != this ||
+                CNavigationScheduler.PlanarDistanceSquared(transform.position, guard.transform.position) > _detectionRadius * _detectionRadius)
+            {
+                continue;
+            }
+
+            float distance = CNavigationScheduler.PlanarDistanceSquared(attacker, guard.transform.position);
+
+            if (distance <= best)
+            {
+                best = distance;
+                nearest = guard;
+            }
+
+        }
+
+        return nearest;
+    }
+
     internal static CRecruitmentBuilding NearestEnemyPost(Vector3 position, int team, float range)
     {
         CRecruitmentBuilding closest = null;
@@ -104,7 +214,7 @@ public sealed partial class CRecruitmentBuilding
 
     internal float ProtectionEnd, ProtectionPercent;
 
-    internal void DamagePost(float amount)
+    internal void DamagePost(float amount, CUnitManager attacker = null)
     {
         if (!CanBeAttacked || amount <= 0)
         {
@@ -120,10 +230,20 @@ public sealed partial class CRecruitmentBuilding
         {
             amount *= 1 - Mathf.Clamp01((Settlement?.Policy[5] ?? 0) * 0.01f);
             amount *= 1 - Mathf.Clamp01((_village?.TowerBlessing(this) ?? 0) * 0.01f);
+            amount = CrisisDamage(amount, Durability, MaxDurability);
         }
 
         float before = Durability;
         Durability = Mathf.Max(0, Durability - amount);
+
+        if (before > Durability)
+        {
+            _underFireUntil = Time.time + 3f;
+            _hitRepairUntil = Time.time + PostRules.RepairDelay;
+            CGameplayStats.Active?.PostHit(Settlement, attacker, before - Durability);
+            CGameplayStats.Active?.Add("받은 피해", "전초기지", before - Durability);
+        }
+
 
         if (!IsRestoring)
         {
@@ -141,16 +261,21 @@ public sealed partial class CRecruitmentBuilding
 
             if (Durability <= 0)
             {
+                if (PostStats != null)
+                {
+                    PostStats.Cancelled++;
+                }
+
                 int refund = _restorePayment;
                 _restorePayment = 0;
                 _nextRestoreCheck = Time.time + 0.2f;
-                _wallet.Grant(refund);
+                _unsafeForRestore = false;
+                _wallet.Grant(refund, "복구 환불");
             }
 
             return;
         }
 
-        _repairAfter = Time.time + PostRules.RepairDelay;
         RefreshFire();
 
         if (Durability > 0)
@@ -158,6 +283,13 @@ public sealed partial class CRecruitmentBuilding
             return;
         }
 
+        if (CGameplayStats.Active != null)
+        {
+            PostStats?.Ruined(CGameplayStats.Active.Now);
+            CGameplayStats.Active.Record("전초기지 파손", PostStats?.Name, Level);
+        }
+        _crisisEnd = 0;
+        CGameplayStats.Active?.PostLost(this);
         IsRuined = true;
         _emergencyTicks = 0;
         _partner?.gameObject.SetActive(false);
@@ -222,20 +354,34 @@ public sealed partial class CRecruitmentBuilding
             return;
         }
 
-        if (Time.time < _nextRestoreCheck || _wallet.Balance < RepairCost)
+        // Count one blocking reason per tick. Funds are checked first to avoid unnecessary scans.
+        if (_wallet.Balance < RepairCost)
         {
+            if (PostStats != null)
+            {
+                PostStats.PoorWait += Time.deltaTime;
+            }
+
             return;
         }
 
-        _nextRestoreCheck = Time.time + 0.2f;
-        TryRestore();
+        if (Time.time >= _nextRestoreCheck)
+        {
+            _nextRestoreCheck = Time.time + 0.2f;
+            _unsafeForRestore = !TryRestore();
+        }
+
+        if (_unsafeForRestore && PostStats != null)
+        {
+            PostStats.UnsafeWait += Time.deltaTime;
+        }
     }
 
     internal bool TryRestore()
     {
         int cost = RepairCost;
 
-        if (!IsRuined || IsRestoring || !isActiveAndEnabled || !AreaClear() || !_wallet.TrySpend(cost))
+        if (!IsRuined || IsRestoring || !isActiveAndEnabled || !AreaClear() || !_wallet.TrySpend(cost, "복구"))
         {
             return false;
         }
@@ -247,6 +393,11 @@ public sealed partial class CRecruitmentBuilding
     private void CompleteRestore()
     {
         _restorePayment = 0;
+        if (CGameplayStats.Active != null)
+        {
+            PostStats?.Restored(CGameplayStats.Active.Now);
+            CGameplayStats.Active.Record("복구 완료", PostStats?.Name, Level);
+        }
         IsRuined = false;
         Settlement.RefreshPosts();
         _village.RefreshSunpatches();
@@ -262,29 +413,37 @@ public sealed partial class CRecruitmentBuilding
 
     private void RepairWithGuards()
     {
-        if (AssignedGuards == 0 || Durability >= MaxDurability || Time.time < _repairAfter)
+        float maximum = MaxDurability;
+
+        if (Durability >= maximum || Time.deltaTime <= 0)
         {
             return;
         }
 
-        int repairing = 0;
+        bool hit = Time.time < _hitRepairUntil;
+        bool combat = hit || InCombat;
+        float rate = PostRules.RepairRate(AssignedGuards, GuardCapacity, combat, hit);
+        float before = Durability;
+        Durability = Mathf.Min(maximum, before + maximum * rate * Time.deltaTime);
 
-        foreach (CUnitManager guard in _guards)
+        if (PostStats != null)
         {
-            if (guard != null && guard.AssignedOutpost == this && guard.IsAlive && guard.isActiveAndEnabled &&
-                guard.Combat.State == EUnitCombatState.Hold && guard.Combat.Target == null &&
-                !guard.Movement.IsMoving && guard.Stats.Get(EStatType.Stun) <= 0 &&
-                CNavigationScheduler.PlanarDistanceSquared(transform.position, guard.transform.position) <= _defenseRadius * _defenseRadius)
+            if (combat)
             {
-                repairing++;
+                PostStats.CombatRepair += Durability - before;
+
+                if (hit)
+                {
+                    PostStats.HitRepair += Durability - before;
+                }
+            }
+            else
+            {
+                PostStats.PeaceRepair += Durability - before;
             }
         }
 
-        if (repairing > 0)
-        {
-            Durability = Mathf.Min(MaxDurability, Durability + repairing * PostRules.GuardRepairPerSecond * Time.deltaTime);
-            RefreshFire();
-        }
+        RefreshFire();
     }
 
     private void RefreshFire()

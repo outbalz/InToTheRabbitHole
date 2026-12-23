@@ -75,6 +75,13 @@ public sealed partial class CConstructionHud
         for (int i = 0; i < _researchButtons.Length; i++)
         {
             Button choice = _equipmentButtons[i];
+            Transform selected = choice.transform.Find("Selected");
+
+            if (selected != null)
+            {
+                selected.gameObject.SetActive(building.WeaponChoice == i);
+            }
+
             choice.GetComponentInChildren<TMP_Text>().color = building.WeaponChoice == i ? Gold : Color.white;
             choice.targetGraphic.color = building.WeaponChoice == i ?
                 new Color32(85, 112, 103, 255) : new Color32(43, 55, 69, 255);

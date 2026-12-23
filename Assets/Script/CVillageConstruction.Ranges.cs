@@ -9,12 +9,15 @@ internal sealed class CSettlement
     internal float Regen;
     internal int Services;
     internal SOUnitDefinition Hall;
-    internal bool Allows(int index) => !Disabled && (Services & (1 << index)) != 0;
+    internal bool Allows(int index) => (Services & (1 << index)) != 0;
     internal readonly string Name;
     internal readonly int Number;
     internal int Weapon;
     internal bool WeaponSelected;
     internal bool Disabled;
+    internal int ExpansionVersion;
+    internal Vector3? Rear;
+    internal float LostIncomeRate;
     internal CRecruitmentBuilding Outpost;
     internal readonly List<CRecruitmentBuilding> Posts = new();
 
@@ -30,6 +33,12 @@ internal sealed class CSettlement
             }
         }
 
+        if (Disabled && Outpost != null)
+        {
+            ExpansionVersion++;
+        }
+
+        Rear = null;
         Disabled = Posts.Count > 0 && Outpost == null;
         Outpost ??= Posts.Count > 0 ? Posts[0] : null;
     }
@@ -257,7 +266,7 @@ public sealed partial class CVillageConstruction
             {
                 _zones.Add(new SZone(building, _outpostBuildRadius, offset));
             }
-            else if (building.Settlement != _central && Expansion(building.TypeIndex) > 0)
+            else if (building.ExpansionEnabled && building.Settlement != _central && Expansion(building.TypeIndex) > 0)
             {
                 _zones.Add(new SZone(building, Expansion(building.TypeIndex), offset));
             }
@@ -347,7 +356,7 @@ public sealed partial class CVillageConstruction
             return false;
         }
 
-        if (_placement?.Disabled == true)
+        if (_placement?.Disabled == true && _options[option] is COutpostOption)
         {
             _zoneMessage = $"{_placement.Name} · 전초기지를 먼저 수리하세요";
             return false;
@@ -420,7 +429,7 @@ public sealed partial class CVillageConstruction
         int top = Mathf.Min(grid.Height - 1, Mathf.CeilToInt(cell.y + reach / step));
         int owner = zone.Owner == null ? 1 : zone.Owner.Number + SettlementOffset;
 
-        if (exclude || zone.Owner?.Disabled == true || (hall && HallFull(zone.Owner)) ||
+        if (exclude || (zone.Owner?.Disabled == true && _options[_selected] is COutpostOption) || (hall && HallFull(zone.Owner)) ||
             (_options[_selected] is CArmoryOption && _armoryOwners.Contains(zone.Owner)))
         {
             owner = 0;
@@ -702,7 +711,7 @@ public sealed partial class CVillageConstruction
         line.widthMultiplier = _serviceBoundaryPrefab.GetComponent<LineRenderer>().widthMultiplier * (highlight ? 3 : 1);
     }
 
-    internal void DisplayRanges(CRecruitmentBuilding selected)
+    internal void DisplayRanges(CRecruitmentBuilding selected, CSunpatch focus = null)
     {
         bool showBatch = Tool == EBuildingTool.Upgrade && _upgradeTarget != null && _showUpgradeBatch;
         bool building = _selected >= 0;
@@ -724,6 +733,43 @@ public sealed partial class CVillageConstruction
         int level = target == null ? 1 : target.Level + (building && target.NextStep != null ? 1 : 0);
         float radius = service is CGreenhouseOption or CClinicOption ? CServiceOption.At(service.Radius, level) : 0;
         Ring(center, radius);
+
+        if (!building && focus != null && target != null && focus.Owner == target && !focus.Cultivated)
+        {
+            Ring(focus.transform.position, focus.Plot.Reach, true);
+        }
+
+        if (placing && _upgradeTarget == null && !_outside)
+        {
+            bool outpost = _options[_selected] is COutpostOption;
+            float reach = outpost ? _outpostBuildRadius : Expansion(_selected);
+
+            if (reach > 0 && (outpost || (_placement?.Outpost != null && !_placement.Disabled)))
+            {
+                foreach (CSunpatch patch in _sunpatches)
+                {
+                    if (patch == null || !patch.isActiveAndEnabled || patch.Owner != null)
+                    {
+                        continue;
+                    }
+
+                    SSettlementPlot field = patch.Plot;
+                    float gap = outpost ? (field.Center - new Vector2(center.x, center.z)).sqrMagnitude :
+                        _candidatePlot.GapSquared(field, field.Center - _candidatePlot.Center);
+
+                    if (gap <= reach * reach)
+                    {
+                        Ring(patch.transform.position, field.Reach, true);
+                    }
+                }
+            }
+        }
+
+        if (!building && target != null && target.RallyPoint is Vector3 rally)
+        {
+            Ring(rally, 0.85f, true);
+            Ring(rally, 0.42f, true);
+        }
 
         foreach (CRecruitmentBuilding b in _built)
         {

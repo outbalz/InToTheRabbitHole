@@ -79,7 +79,7 @@ public sealed partial class CUnitStats
                 if (heal && Time.time >= stats._sporeHealAt)
                 {
                     stats._sporeHealAt = Time.time + 1;
-                    HealPercent(unit, Settings.SymbiosisHeal);
+                    unit.Health.Heal(Settings.SymbiosisHeal);
                 }
 
                 continue;

@@ -1,9 +1,19 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+
+public enum ELeaderGroundStyle
+{
+    [InspectorName("표시 안 함")] None = 0,
+    [InspectorName("01 · 지휘 표식")] Command = 1,
+    [InspectorName("03 · 별빛 나침반")] Compass = 3,
+    [InspectorName("04 · 전술 조명")] TacticalLight = 4,
+    [InspectorName("05 · 좌우 표식")] SidePointers = 5,
+    [InspectorName("기존 선택 원")] Original = 6
+}
 
 public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 {
@@ -15,12 +25,79 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
     [SerializeField] private RectTransform _selectionBox;
     [SerializeField] private Material _selectionRingMaterial;
 
+    [Header("토끼 대장 선택 표시")]
+    [SerializeField] private CSelectionFlagTheme _flagPrefab;
+    [SerializeField, Range(0f, 1f)] private float _idleFlagAlpha = 0.27f;
+    [SerializeField, Range(0f, 1f)] private float _hoverFlagAlpha = 0.78f;
+    [SerializeField, Min(.1f)] private float _doubleClickSeconds = .35f;
+    private readonly List<CSelectionFlagTheme> _flags = new List<CSelectionFlagTheme>();
+    private CSelectionFlagTheme _hoverFlag;
+    private CUnitManager _lastClick;
+    private int _clickVersion;
+    private double _clickTime;
+
+    internal float HoverFlagAlpha => Mathf.Max(_hoverFlagAlpha, _idleFlagAlpha);
+
+    internal void RegisterFlag(CSelectionFlagTheme flag)
+    {
+        if (!_flags.Contains(flag))
+        {
+            _flags.Add(flag);
+        }
+    }
+
+    internal void UnregisterFlag(CSelectionFlagTheme flag)
+    {
+        _flags.Remove(flag);
+    }
+
+    private void UpdateFlagHover(Camera camera, Vector2 pointer)
+    {
+        float nearest = float.PositiveInfinity;
+
+        foreach (CSelectionFlagTheme flag in _flags)
+        {
+            if (flag.Owner != null && flag.Owner.CanBeSelected &&
+                flag.HitTest(camera, pointer, out float depth) && depth < nearest)
+            {
+                nearest = depth;
+                _hoverFlag = flag;
+            }
+        }
+
+        if (_hoverFlag != null && (PointerOverUI() ||
+            PickBuilding(camera.ScreenPointToRay(pointer), nearest) != null))
+        {
+            _hoverFlag = null;
+        }
+
+        if (_hoverFlag != null)
+        {
+            _hoverFlag.Hovered = true;
+        }
+    }
+
+    [SerializeField] private ELeaderGroundStyle _groundStyle = ELeaderGroundStyle.Compass;
+    [SerializeField] private GameObject _lightPrefab;
+    private ELeaderGroundStyle _lastGroundStyle;
+
+    internal float IdleFlagAlpha => _idleFlagAlpha;
+    internal ELeaderGroundStyle GroundStyle => _groundStyle;
+    internal GameObject LightPrefab => _lightPrefab;
+    internal CSelectionFlagTheme FlagPrefab => _flagPrefab;
+
     private readonly List<CUnitManager> _selection = new List<CUnitManager>();
     private readonly List<Collider> _selectionColliders = new List<Collider>();
     private Mesh _selectionRingMesh;
     private InputAction _mouseClick;
     private InputAction _mousePosition;
     private InputAction _mouseRightClick;
+    private InputAction _attackMove;
+    private InputAction _hold;
+    private InputAction _shift;
+    private bool _attackPending;
+    private bool _additive;
+    internal CRecruitmentBuilding VisibleBuilding { get; set; }
     private Vector2 _dragStart;
     private bool _trackingPointer;
     private bool _dragging;
@@ -41,9 +118,9 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             return;
         }
 
-        ClearSelection();
+        _attackPending = false;
         ClearBuildingSelection();
-        AddSelection(unit);
+        SelectSingle(unit, _shift?.IsPressed() == true);
         SelectionChanged?.Invoke();
     }
 
@@ -59,11 +136,34 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         input.TryGetAction("MouseClick", out _mouseClick);
         input.TryGetAction("MousePosition", out _mousePosition);
         input.TryGetAction("MouseRightClick", out _mouseRightClick);
+        input.TryGetAction("A", out _attackMove);
+        input.TryGetAction("S", out _hold);
+        input.TryGetAction("Shift", out _shift);
     }
 
     private void LateUpdate()
     {
         HoveredPost = null;
+
+        if (_hoverFlag != null)
+        {
+            _hoverFlag.Hovered = false;
+            _hoverFlag = null;
+        }
+
+
+        if (_lastGroundStyle != _groundStyle)
+        {
+            _lastGroundStyle = _groundStyle;
+
+            foreach (CUnitManager unit in _selection)
+            {
+                if (unit != null)
+                {
+                    UpdateGround(unit);
+                }
+            }
+        }
 
         bool selectionChanged = false;
 
@@ -84,21 +184,90 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             SelectionChanged?.Invoke();
         }
 
+        if (_selection.Count == 0 || Keyboard.current?.escapeKey.wasPressedThisFrame == true)
+        {
+            _attackPending = false;
+        }
+
         Camera camera = SelectionCamera;
 
         if (!Application.isFocused || camera == null || (_construction != null && _construction.BlocksWorldInput) ||
             _mouseClick == null || !_mouseClick.enabled || _mousePosition == null || !_mousePosition.enabled)
         {
+            _attackPending = false;
             CancelDrag();
             return;
         }
 
-        Vector2 pointer = _mousePosition.ReadValue<Vector2>();
+        ProcessWorldInput(camera, _mousePosition.ReadValue<Vector2>());
+    }
+
+    private void ProcessWorldInput(Camera camera, Vector2 pointer)
+    {
+
+        if (camera.pixelRect.Contains(pointer))
+        {
+            UpdateFlagHover(camera, pointer);
+        }
+
+        if (_selection.Count > 0 && _hold != null && _hold.WasPressedThisFrame())
+        {
+            _attackPending = false;
+            CancelDrag();
+
+            foreach (CUnitManager leader in _selection)
+            {
+                leader.Navigation.HoldGround();
+            }
+
+            return;
+        }
+
+        if (_selection.Count > 0 && _attackMove?.WasPressedThisFrame() == true)
+        {
+            CancelDrag();
+            _lastClick = null;
+            _attackPending = true;
+        }
+
+        bool rightClick = _mouseRightClick?.WasPressedThisFrame() == true;
+
+        if (rightClick)
+        {
+            _attackPending = false;
+        }
+        else if (_attackPending && _mouseClick.WasPressedThisFrame() &&
+            camera.pixelRect.Contains(pointer) && !PointerOverUI())
+        {
+            _attackPending = false;
+            CancelDrag();
+            Ray attackRay = camera.ScreenPointToRay(pointer);
+            MoveSelection(attackRay, _construction?.PickBuilding(attackRay, camera.farClipPlane), true);
+            return;
+        }
+
+        if (SelectedBuilding != null && SelectedBuilding == VisibleBuilding && SelectedBuilding.TypeIndex == 0 &&
+            !_trackingPointer && rightClick &&
+            camera.pixelRect.Contains(pointer) && !PointerOverUI() && CPathableGridHandler.HasInstance &&
+            CPathableGridHandler.Instance.TryGetGroundPoint(camera.ScreenPointToRay(pointer), out Vector3 point))
+        {
+            CNavigationScheduler map = CPathableGridHandler.Instance.Navigation;
+            int cell = map != null ? map.Cell(point) : -1;
+            CGrid<bool> grid = CPathableGridHandler.Grid;
+
+            if (cell >= 0 && grid[cell % grid.Width, cell / grid.Width])
+            {
+                SelectedBuilding.SetRallyPoint(map.Position(cell));
+            }
+
+            return;
+        }
 
         if (_mouseClick.WasPressedThisFrame())
         {
             CancelDrag();
             _trackingPointer = camera.pixelRect.Contains(pointer) && !PointerOverUI();
+            _additive = _shift?.IsPressed() == true;
             _dragStart = pointer;
         }
 
@@ -132,11 +301,14 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         {
             PointerPosition = pointer;
             Ray ray = camera.ScreenPointToRay(pointer);
-            HoveredPost = PickPost(ray, camera.farClipPlane);
+            CRecruitmentBuilding building = rightClick
+                ? _construction?.PickBuilding(ray, camera.farClipPlane)
+                : PickBuilding(ray, camera.farClipPlane);
+            HoveredPost = building != null && building.IsOutpost ? building : null;
 
-            if (_mouseRightClick.WasPressedThisFrame())
+            if (rightClick)
             {
-                MoveSelection(ray, HoveredPost);
+                MoveSelection(ray, building);
             }
 
         }
@@ -148,18 +320,23 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
     private void Select(Camera camera, Vector2 pointer, Rect box)
     {
-        ClearSelection();
         ClearBuildingSelection();
 
         if (_dragging)
         {
+            if (!_additive)
+            {
+                ClearSelection();
+            }
+
+            _lastClick = null;
 
             foreach (CUnitManager unit in FindObjectsByType<CUnitManager>(FindObjectsSortMode.None))
             {
                 Vector3 screen = camera.WorldToScreenPoint(unit.transform.position);
 
                 if (unit.CanBeSelected && screen.z >= camera.nearClipPlane && screen.z <= camera.farClipPlane &&
-                    camera.pixelRect.Contains(screen) && box.Contains(screen) && HasSelectableCollider(unit))
+                    camera.pixelRect.Contains(screen) && box.Contains(screen) && !_selection.Contains(unit) && HasSelectableCollider(unit))
                 {
                     AddSelection(unit);
                 }
@@ -170,13 +347,42 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
         else
         {
-            SelectClickedObject(camera.ScreenPointToRay(pointer), camera.farClipPlane);
+            CUnitManager target = _hoverFlag != null ? _hoverFlag.Owner :
+                SelectClickedObject(camera.ScreenPointToRay(pointer), camera.farClipPlane);
+
+            if (target != null && target.CanBeSelected)
+            {
+                SelectSingle(target, _additive);
+            }
+            else if (!_additive || SelectedBuilding != null)
+            {
+                ClearSelection();
+            }
+
+            HandleBossClick(camera, _additive ? null : target);
         }
 
         SelectionChanged?.Invoke();
     }
 
-    private void SelectClickedObject(Ray ray, float distance)
+    private void HandleBossClick(Camera camera, CUnitManager target)
+    {
+        double now = Time.unscaledTimeAsDouble;
+
+        if (target != null && target == _lastClick && target.SpawnVersion == _clickVersion &&
+            now - _clickTime <= _doubleClickSeconds && camera.TryGetComponent(out CRTSCameraController controller))
+        {
+            controller.FocusOn(target);
+            _lastClick = null;
+            return;
+        }
+
+        _lastClick = target;
+        _clickVersion = target != null ? target.SpawnVersion : 0;
+        _clickTime = now;
+    }
+
+    private CUnitManager SelectClickedObject(Ray ray, float distance)
     {
         bool hitUnit = Physics.Raycast(ray, out RaycastHit unitHit, distance, _selectionMask, QueryTriggerInteraction.Collide);
         float buildingRange = hitUnit ? unitHit.distance : distance;
@@ -186,10 +392,38 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         if (building != null)
         {
             SelectedBuilding = building;
-            return;
+            return null;
         }
 
         if (hitUnit && unitHit.collider.GetComponentInParent<CUnitManager>() is CUnitManager unit && unit.CanBeSelected)
+        {
+            return unit;
+        }
+
+        if (Physics.Raycast(ray, out RaycastHit hit, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide) &&
+            hit.collider.GetComponentInParent<CUnitManager>() is CUnitManager enemy &&
+            enemy.Role == EUnitNavigationRole.Enemy && enemy.Definition != null && enemy.Definition.BossAura != null)
+        {
+            return enemy;
+        }
+
+        return null;
+    }
+
+    private void SelectSingle(CUnitManager unit, bool additive)
+    {
+        if (!additive)
+        {
+            ClearSelection();
+        }
+
+        int index = _selection.IndexOf(unit);
+
+        if (index >= 0)
+        {
+            RemoveSelectionAt(index);
+        }
+        else
         {
             AddSelection(unit);
         }
@@ -199,6 +433,26 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
     {
         _selection.Add(unit);
         unit.Deactivated += OnUnitDeactivated;
+
+        if (unit.Flag != null)
+        {
+            unit.Flag.Selected = true;
+        }
+
+        UpdateGround(unit);
+    }
+
+    private void UpdateGround(CUnitManager unit)
+    {
+        if (unit.Flag != null && _groundStyle != ELeaderGroundStyle.Original)
+        {
+            if (unit.TryGetComponent(out CUnitSelectionRing existing))
+            {
+                existing.Hide();
+            }
+
+            return;
+        }
 
         if (_selectionRingMaterial == null)
         {
@@ -245,12 +499,22 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         CUnitManager unit = _selection[index];
         _selection.RemoveAt(index);
 
+        if (_selection.Count == 0)
+        {
+            _attackPending = false;
+        }
+
         if (unit == null)
         {
             return;
         }
 
         unit.Deactivated -= OnUnitDeactivated;
+
+        if (unit.Flag != null)
+        {
+            unit.Flag.Selected = false;
+        }
 
         if (unit.TryGetComponent(out CUnitSelectionRing ring))
         {
@@ -282,44 +546,33 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
     private CRecruitmentBuilding PickBuilding(Ray ray, float distance)
     {
-        // Plot boxes and decorative colliders only identify potential hits.
-        if (!Physics.Raycast(ray, out RaycastHit hit, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide) ||
-            hit.collider.GetComponentInParent<CRecruitmentBuilding>() == null)
-        {
-            return null;
-        }
+        // Only building surfaces compete within the distance allowed by unit selection.
 
         return _construction != null ? _construction.PickBuilding(ray, distance) : null;
     }
 
-    private CRecruitmentBuilding PickPost(Ray ray, float distance)
+    private void MoveSelection(Ray ray, CRecruitmentBuilding building, bool attackMove = false)
     {
-        CRecruitmentBuilding building = PickBuilding(ray, distance);
-        return building != null && building.IsOutpost ? building : null;
-    }
-
-    private void MoveSelection(Ray ray, CRecruitmentBuilding post)
-    {
-
         if (_selection.Count == 0 || !CPathableGridHandler.HasInstance)
         {
             return;
         }
 
         CGrid<bool> grid = CPathableGridHandler.Grid;
+        CNavigationScheduler navigation = CPathableGridHandler.Instance.Navigation;
 
-        if (grid == null)
+        if (grid == null || navigation == null)
         {
             return;
         }
 
-        Vector3 destination;
-
-        if (post != null)
+        if (building != null)
         {
-            destination = post.PostEdge(_selection[0].transform.position);
+            MoveToEdge(grid, navigation, building, default, attackMove);
+            return;
         }
-        else if (!CPathableGridHandler.Instance.TryGetGroundPoint(ray, out destination))
+
+        if (!CPathableGridHandler.Instance.TryGetGroundPoint(ray, out Vector3 destination))
         {
             return;
         }
@@ -331,25 +584,19 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             return;
         }
 
-        if (_selection.Count == 1 && post == null)
+        if (!grid[goalX, goalY])
         {
+            MoveToEdge(grid, navigation, null, destination, attackMove);
+            return;
+        }
 
-            if (grid[goalX, goalY])
-            {
-                _selection[0].RequestMove(destination);
-            }
-
+        if (_selection.Count == 1)
+        {
+            _selection[0].RequestMove(destination, attackMove);
             return;
         }
 
         List<Vector3> goals = FindMoveGoals(grid, destination, goalX, goalY, _selection.Count);
-        CNavigationScheduler navigation = CPathableGridHandler.Instance.Navigation;
-
-        if (post != null && navigation != null && goals.Count > 0)
-        {
-            post.TransferGuards(_selection, navigation, true);
-        }
-
         HashSet<CUnitManager> assigned = new HashSet<CUnitManager>();
 
         foreach (Vector3 goal in goals)
@@ -370,9 +617,63 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             }
 
             assigned.Add(nearest);
-            nearest.RequestMove(goal);
+            nearest.RequestMove(goal, attackMove);
         }
 
+    }
+
+    private void MoveToEdge(CGrid<bool> grid, CNavigationScheduler navigation,
+        CRecruitmentBuilding building, Vector3 point, bool attackMove)
+    {
+        SSettlementPlot plot = building != null ? building.Plot : default;
+        int radius = Mathf.CeilToInt((building != null ? 2f * plot.Reach + 2f : 2f) / grid.CellSize);
+        HashSet<int> assigned = new();
+        List<Vector3> ring = new();
+
+        foreach (CUnitManager leader in _selection)
+        {
+            Vector3 origin = leader.transform.position;
+            Vector3 edge = building != null ? plot.ClosestPoint(origin) : point;
+            grid.GetXY(edge, out int x, out int y);
+            int best = -1;
+            float distance = float.PositiveInfinity;
+
+            for (int r = 0; r <= radius; r++)
+            {
+                ring.Clear();
+                AddWalkableRing(grid, x, y, r, ring);
+
+                foreach (Vector3 candidate in ring)
+                {
+                    float offset = CNavigationScheduler.PlanarDistanceSquared(edge, candidate);
+                    int cell = navigation.Cell(candidate);
+
+                    if (offset < distance && !assigned.Contains(cell) &&
+                        navigation.CanReach(leader.Navigation.PathStart, cell) &&
+                        navigation.CanStop(leader, cell, allowAlliedSupport: true))
+                    {
+                        best = cell;
+                        distance = offset;
+                    }
+                }
+
+                if (distance <= r * r * grid.CellSize * grid.CellSize)
+                {
+                    break;
+                }
+            }
+
+            if (best >= 0)
+            {
+                assigned.Add(best);
+                leader.RequestMove(navigation.Position(best), attackMove);
+            }
+        }
+
+        if (!attackMove && building != null && building.IsOutpost && assigned.Count > 0)
+        {
+            building.TransferGuards(_selection, navigation, true);
+        }
     }
 
     private static List<Vector3> FindMoveGoals(CGrid<bool> grid, Vector3 destination, int goalX, int goalY, int count)
@@ -496,6 +797,13 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
     private void OnDisable()
     {
         HoveredPost = null;
+
+        if (_hoverFlag != null)
+        {
+            _hoverFlag.Hovered = false;
+            _hoverFlag = null;
+        }
+
         CancelDrag();
         ClearBuildingSelection();
 
@@ -528,6 +836,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
         if (!focused)
         {
+            _attackPending = false;
             CancelDrag();
         }
 

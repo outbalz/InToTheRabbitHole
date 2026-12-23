@@ -13,8 +13,10 @@ public sealed partial class CUnitStats
         if (excess > 0)
         {
             float existing = stats._barrierEnd > Time.time ? stats._barrier : 0;
-            float available = Mathf.Max(0, maximum * Settings.BarrierCap * 0.01f - existing);
-            stats._prevent = Mathf.Min(available, Mathf.Min(maximum * Settings.PreventCap, excess * Settings.PreventRatio) * 0.01f);
+            float available = Mathf.Max(0, Settings.BarrierCap - existing);
+            stats._prevent = Mathf.Min(available, Mathf.Min(Settings.PreventCap, excess * Settings.PreventRatio * 0.01f));
+            stats._preventSource = _owner.Definition.DisplayName;
+            CGameplayStats.Active?.Add("보호막 생성량", stats._preventSource, stats._prevent);
             stats._preventEnd = Time.time + Settings.PreventSeconds;
         }
     }
@@ -29,10 +31,12 @@ public sealed partial class CUnitStats
 
         if (Has(R.Barrier))
         {
-            float maximum = unit.Health.MaximumHealth;
+
             float existing = stats._preventEnd > Time.time ? stats._prevent : 0;
-            stats._barrier = Mathf.Max(0, Mathf.Min(maximum * Settings.BarrierShield * 0.01f,
-                maximum * Settings.BarrierCap * 0.01f - existing));
+            stats._barrier = Mathf.Max(0, Mathf.Min(Settings.BarrierShield,
+                Settings.BarrierCap - existing));
+            stats._barrierSource = _owner.Definition.DisplayName;
+            CGameplayStats.Active?.Add("보호막 생성량", stats._barrierSource, stats._barrier);
             stats._barrierEnd = stats._rallyEnd;
         }
     }
@@ -88,7 +92,7 @@ public sealed partial class CUnitStats
         {
             if (Valid(ally) && ally.TeamId == _owner.TeamId && Distance(center, ally) <= radius * radius)
             {
-                HealPercent(ally, heal);
+                ally.Health.Heal(heal);
             }
         }
     }
@@ -137,7 +141,7 @@ public sealed partial class CUnitStats
 
             if (Has(R.Comrade) && ally.Leader == _owner && distance <= Settings.ComradeRadius * Settings.ComradeRadius)
             {
-                HealPercent(ally, skill.HealPercent * SkillPower * Settings.ComradeRatio * 0.01f);
+                ally.Health.Heal(skill.HealAmount * SkillPower * Settings.ComradeRatio * 0.01f);
                 ally.Stats.Bonus(R.Comrade, EStatType.DamageReduction, reduction * Settings.ComradeRatio * 0.01f, skill.Effect.Duration);
             }
         }

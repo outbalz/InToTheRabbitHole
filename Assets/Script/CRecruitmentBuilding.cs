@@ -18,8 +18,13 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         internal float ReadyAt = -1;
         internal float DelayScale = 1;
         internal float NextAttempt;
+        internal CTransfer Transfer;
+        internal CRecruitmentBuilding House;
+        internal float RetrySupportAt;
+        internal int ReviewedVersion = -1;
+        internal bool Idle => Alive && !Assigned && Unit.AssignedOutpost == null;
         internal bool Alive => Unit != null && Unit.SpawnVersion == Version && Unit.isActiveAndEnabled && Unit.IsAlive;
-        internal bool Assigned => Alive && Unit.Leader != null && Unit.Leader.CanBeSelected;
+        internal bool Assigned => Alive && (Unit.WaitingHall != null || Unit.Leader != null && Unit.Leader.CanBeSelected);
     }
 
     private readonly List<CRecruit> _recruits = new();
@@ -123,8 +128,11 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     {
         foreach (CRecruit slot in _recruits)
         {
+            slot.Transfer?.Cancel("주택 철거");
+
             if (slot.Alive)
             {
+                slot.Unit.Navigation.EndReserveMove();
                 slot.Unit.Stats.Home = null;
                 slot.Unit.Stats.SetProduction(default);
                 _village.Unhoused.Enqueue((slot.Unit, slot.Version));
@@ -141,7 +149,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
         foreach (CRecruit slot in _recruits)
         {
-            if (!slot.Alive && !TryRehouse(slot))
+            if (slot.Transfer == null && !slot.Alive && !TryRehouse(slot))
             {
                 break;
             }
@@ -204,33 +212,6 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
     internal SSettlementPlot Plot => new(_clickVolume.transform, _plotCenter, _plotSize);
 
-    internal bool OverlapsPlot(BoxCollider plot)
-    {
-        // Test the four planar axes. The preview collider is disabled and the click volume extends to the roof.
-        Transform marker = _clickVolume.transform;
-        Vector3 delta = plot.transform.TransformPoint(plot.center) - marker.TransformPoint(_plotCenter);
-        Vector3 right = marker.TransformVector(Vector3.right * (_plotSize.x * 0.5f));
-        Vector3 forward = marker.TransformVector(Vector3.forward * (_plotSize.z * 0.5f));
-        Vector3 previewRight = plot.transform.TransformVector(Vector3.right * (plot.size.x * 0.5f));
-        Vector3 previewForward = plot.transform.TransformVector(Vector3.forward * (plot.size.z * 0.5f));
-
-        bool OverlapsAxis(Vector3 axis)
-        {
-            float reach = Mathf.Abs(Vector3.Dot(axis, right)) + Mathf.Abs(Vector3.Dot(axis, forward)) +
-                Mathf.Abs(Vector3.Dot(axis, previewRight)) + Mathf.Abs(Vector3.Dot(axis, previewForward));
-            return Mathf.Abs(Vector3.Dot(axis, delta)) < reach - 0.001f;
-        }
-
-        return OverlapsAxis(marker.right) && OverlapsAxis(marker.forward) &&
-            OverlapsAxis(plot.transform.right) && OverlapsAxis(plot.transform.forward);
-    }
-
-    internal bool ContainsPlot(Vector3 position)
-    {
-        Vector3 local = _clickVolume.transform.InverseTransformPoint(position) - _plotCenter;
-        return Mathf.Abs(local.x) <= _plotSize.x / 2 && Mathf.Abs(local.z) <= _plotSize.z / 2;
-    }
-
     private bool _underDust;
     private bool _previewHidden;
 
@@ -270,7 +251,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     {
         int paid = UpgradeCost;
 
-        if (!isActiveAndEnabled || !CanUpgrade || !_wallet.TrySpend(paid))
+        if (!isActiveAndEnabled || !CanUpgrade || !_wallet.TrySpend(paid, "강화"))
         {
             return;
         }
@@ -321,6 +302,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         Refund += paid;
         float previousMaximum = IsOutpost ? MaxDurability : 0;
         Level++;
+        CGameplayStats.Active?.Record("강화", ((SOShrineRewards.EBuilding)TypeIndex).ToString(), Level);
         RefreshRoof();
         _village.InvalidateDecorations();
 
@@ -375,6 +357,46 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     }
 
     public string BossName { get; private set; }
+    internal Vector3? RallyPoint { get; private set; }
+    private bool _manualRally;
+    private readonly List<(CUnitManager Unit, int Version)> _waitingSquad = new();
+
+    internal SOSettlementRules.CFrontLine FrontLine => _village != null ? _village.Ruleset?.FrontLine : null;
+    internal CRecruitmentBuilding DefensePost => FrontLine?.Defend == true &&
+        Settlement?.Outpost is CRecruitmentBuilding post && post.isActiveAndEnabled && !post.ConstructionLocked ? post : null;
+
+    internal Vector3 AssemblyPoint => Settlement?.Disabled == true ? Settlement.Rear ?? SpawnFront(true) : SpawnFront(false);
+
+    internal void RememberDeath(CUnitManager leader)
+    {
+        if (TypeIndex == 0 && _recruits.Count > 0 && _recruits[0].Unit == leader &&
+            _recruits[0].Version == leader.SpawnVersion)
+        {
+            if (!_manualRally)
+            {
+                RallyPoint = leader.Navigation.CommandPoint;
+            }
+
+            _crisisEnd = 0;
+            _waitingSquad.Clear();
+            leader.CollectSquad(_waitingSquad);
+
+            foreach ((CUnitManager unit, int version) in _waitingSquad)
+            {
+                unit.WaitForLeader(this);
+            }
+
+        }
+    }
+
+    internal void SetRallyPoint(Vector3 point)
+    {
+        if (TypeIndex == 0 && isActiveAndEnabled)
+        {
+            RallyPoint = point;
+            _manualRally = true;
+        }
+    }
     public bool AwaitsBoss => TypeIndex == 0 && _definition == null;
     internal Vector3 InformationAnchor => _clickVolume.transform.TransformPoint(
         _clickVolume.center + Vector3.up * (_clickVolume.size.y * 0.5f));
@@ -394,7 +416,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     public int Capacity => _recruits.Count;
     public int RefillCost => _refillCost;
     internal SOBuildingProgression.SHouseStats HouseStats(int level) => _progression.HouseAt(level);
-    public bool NeedsCarrots => _wallet.Balance < _refillCost && _recruits.Exists(slot => slot.Spawned && !slot.Alive);
+    public bool NeedsCarrots => _wallet.Balance < _refillCost && _recruits.Exists(slot => slot.Transfer == null && slot.Spawned && !slot.Alive);
     public float ReplacementSeconds
     {
         get
@@ -403,7 +425,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
             foreach (CRecruit slot in _recruits)
             {
-                if (!slot.Alive)
+                if (!slot.Alive && slot.Transfer == null)
                 {
                     float seconds = !slot.Spawned ? 0 : slot.ReadyAt < 0 ? _replacementDelay : Mathf.Max(0, slot.ReadyAt - Time.time);
                     soonest = Mathf.Min(soonest, seconds);
@@ -668,18 +690,25 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     internal int GuardCell(CNavigationScheduler navigation, CUnitManager unit, int from)
     {
         int slot = System.Array.IndexOf(_guards, unit);
+        if (slot < 0 && unit.WaitingHall is CRecruitmentBuilding hall && hall.DefensePost == this)
+        {
+            return FindGuardCell(navigation, from, unit.GetInstanceID(), unit, hall.FrontLine.Radius);
+        }
+
         return slot >= 0 ? FindGuardCell(navigation, from, slot, unit) : -1;
     }
 
-    private int FindGuardCell(CNavigationScheduler navigation, int from, int slot, CUnitManager unit)
+    private int FindGuardCell(CNavigationScheduler navigation, int from, int slot, CUnitManager unit, float temporaryRadius = 0)
     {
         CGrid<bool> grid = CPathableGridHandler.Grid;
         Vector3 center = transform.position;
-        Vector3 direction = Quaternion.AngleAxis(360f * slot / GuardCapacity, Vector3.up) * transform.forward;
-        Vector3 preferred = center + direction * (_defenseRadius * 0.72f);
+        float range = temporaryRadius > 0 ? temporaryRadius : _defenseRadius;
+        float angle = temporaryRadius > 0 ? (slot % 360) * 137.508f : 360f * slot / GuardCapacity;
+        Vector3 direction = Quaternion.AngleAxis(angle, Vector3.up) * transform.forward;
+        Vector3 preferred = center + direction * (range * 0.72f);
         grid.GetXY(center, out int x, out int z);
-        int radius = Mathf.CeilToInt(_defenseRadius / grid.CellSize);
-        float radiusSquared = _defenseRadius * _defenseRadius;
+        int radius = Mathf.CeilToInt(range / grid.CellSize);
+        float radiusSquared = range * range;
         float bestDistance = float.PositiveInfinity;
         int best = -1;
 
@@ -739,6 +768,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         {
             if (!slot.Alive && slot.Spawned && slot.ReadyAt < 0)
             {
+                slot.ReviewedVersion = -1;
                 slot.DelayScale = 1;
                 slot.ReadyAt = Time.time + ReplacementDelay();
                 slot.NextAttempt = slot.ReadyAt;
@@ -761,7 +791,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
                 }
             }
 
-            if (Time.time < slot.NextAttempt)
+            if (slot.Transfer != null || Time.time < slot.NextAttempt)
             {
                 continue;
             }
@@ -771,10 +801,6 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
             if (!slot.Alive)
             {
                 TryRecruit(navigation, slot);
-            }
-            else if (IsHouse && !slot.Assigned && slot.Unit.AssignedOutpost == null)
-            {
-                AssignSupport(navigation, slot.Unit);
             }
         }
     }
@@ -814,14 +840,35 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
             return;
         }
 
+        bool rear = IsHouse && Settlement.Disabled;
+
+        // Give the dispatch pass first refusal. Failed transfers may refill locally during their retry cooldown.
+        if (rear && (!Settlement.Rear.HasValue || slot.ReviewedVersion != Settlement.ExpansionVersion))
+        {
+            return;
+        }
+
         int cost = slot.Spawned ? _refillCost : 0;
 
-        if (_wallet.Balance < cost || !TryFindExit(navigation, out Vector3 exit))
+        if (_wallet.Balance < cost && IsHouse)
+        {
+            CGameplayStats.Active?.Add("충원 잔액부족 검사", "주택", 1);
+        }
+
+        bool atShrine = slot.Spawned && TypeIndex == 0 && Settlement?.Disabled == true;
+
+        if (_wallet.Balance < cost)
         {
             return;
         }
 
         SOUnitDefinition recruit = NextRecruit();
+
+        if (!TryFindExit(navigation, atShrine, recruit, out Vector3 exit))
+        {
+            return;
+        }
+
         CUnitManager spawned = _factory.SpawnFromBuilding(recruit, exit, transform.rotation, null);
 
         if (spawned == null)
@@ -832,25 +879,63 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         float maxDisplacement = navigation.CellSize * 2f;
 
         if (CNavigationScheduler.PlanarDistanceSquared(spawned.transform.position, exit) > maxDisplacement * maxDisplacement ||
-            !_wallet.TrySpend(cost))
+            !_wallet.TrySpend(cost, "재충원"))
         {
             _factory.Despawn(spawned);
             return;
         }
 
+        CGameplayStats.Active?.Record(IsHouse ? (slot.Spawned ? "재충원" : "첫 입주") :
+            (slot.Spawned ? "대장 부활" : "대장 영입"), recruit.DisplayName, cost);
+        if (atShrine)
+        {
+            CGameplayStats.Active?.Record("신단 부활", recruit.DisplayName);
+        }
+
+        bool returningLeader = TypeIndex == 0 && slot.Spawned;
         slot.Unit = spawned;
+        if (IsHouse)
+        {
+            CGameplayStats.Active?.Recruit(spawned, Settlement, slot.Spawned, cost);
+        }
+
         slot.Version = spawned.SpawnVersion;
         slot.Spawned = true;
         slot.ReadyAt = -1;
         ApplyProduction(spawned);
 
-        if (IsHouse)
+        if (!IsHouse)
         {
-            AssignSupport(navigation, spawned);
-        }
-        else
-        {
+            if (returningLeader)
+            {
+                spawned.Health.ProtectOnRespawn();
+            }
+
             spawned.SupportCapacity = _leaderCapacity;
+
+            foreach ((CUnitManager unit, int version) in _waitingSquad)
+            {
+
+                if (unit != null && unit.SpawnVersion == version && unit.WaitingHall == this &&
+                    unit.isActiveAndEnabled && unit.IsAlive)
+                {
+                    unit.Follow(spawned);
+                }
+
+            }
+
+            if (returningLeader)
+            {
+                CGameplayStats.Active?.LeaderReturned(spawned);
+            }
+
+            _waitingSquad.Clear();
+            _manualRally = false;
+
+            if (returningLeader && RallyPoint is Vector3 rally)
+            {
+                spawned.RequestMove(rally, true);
+            }
         }
     }
 
@@ -896,71 +981,9 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     }
 
     private bool IsDefenseTargetValid(CUnitManager target, int spawnVersion) =>
-        target != null && target.isActiveAndEnabled && target.IsAlive && !target.Retreating && target.IsRegistered &&
+        target != null && target.isActiveAndEnabled && target.IsAlive && target.IsRegistered &&
         target.SpawnVersion == spawnVersion && target.TeamId != DefenseTeam &&
         CNavigationScheduler.PlanarDistanceSquared(transform.position, target.transform.position) <= _detectionRadius * _detectionRadius;
-
-    private void AssignSupport(CNavigationScheduler navigation, CUnitManager unit)
-    {
-        Dictionary<CUnitManager, int>.KeyCollection units = navigation.RegisteredUnits;
-        CUnitManager nearest = null;
-        float nearestDistance = float.PositiveInfinity;
-        CUnitManager fallback = null;
-        Vector3 exit = unit.transform.position;
-
-        foreach (CUnitManager candidate in units)
-        {
-            float distance = CNavigationScheduler.PlanarDistanceSquared(transform.position, candidate.transform.position);
-
-            if (!candidate.CanBeSelected || !candidate.IsRegistered || candidate.TeamId != _teamId ||
-                distance >= nearestDistance || !navigation.CanReach(exit, candidate.transform.position))
-            {
-                continue;
-            }
-
-            if (FreeSupportSlots(navigation, candidate) > 0)
-            {
-                if (candidate.Definition.BossSkill != null && candidate.Definition.BossSkill.Kind == EBossSkill.Survival)
-                {
-                    fallback = candidate;
-                    continue;
-                }
-
-                nearest = candidate;
-                nearestDistance = distance;
-            }
-        }
-
-        CRecruitmentBuilding nearestOutpost = null;
-        int from = navigation.Cell(exit);
-
-        foreach (CRecruitmentBuilding outpost in ActiveOutposts)
-        {
-            float distance = CNavigationScheduler.PlanarDistanceSquared(transform.position, outpost.transform.position);
-
-            if (outpost.ConstructionLocked || outpost.DefenseTeam != _teamId || outpost.AssignedGuards >= outpost.GuardCapacity ||
-                distance >= nearestDistance || outpost.FindGuardCell(navigation, from, 0, unit) < 0)
-            {
-                continue;
-            }
-
-            nearestOutpost = outpost;
-            nearestDistance = distance;
-        }
-
-        if (nearestOutpost != null)
-        {
-            unit.Guard(nearestOutpost);
-        }
-        else if (nearest != null)
-        {
-            unit.Follow(nearest);
-        }
-        else if (fallback != null)
-        {
-            unit.Follow(fallback);
-        }
-    }
 
     internal static bool HasOutpost(CUnitManager leader, float radius)
     {
@@ -976,16 +999,46 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         return false;
     }
 
-    private bool TryFindExit(CNavigationScheduler navigation, out Vector3 position)
+    private Vector3 SpawnFront(bool atShrine)
     {
+        if (atShrine)
+        {
+            Vector3 center = _village.ShrineCenter;
+            Vector3 direction = transform.position - center;
+            direction.y = 0;
+            return center + direction.normalized * 8f;
+        }
+
         Bounds plot = _footprint.LocalBounds();
         Transform marker = _footprint.transform;
-        Vector3 front = marker.TransformPoint(new Vector3(plot.center.x, 0f, plot.max.z)) + marker.forward;
-        CGrid<bool> grid = CPathableGridHandler.Grid;
-        grid.GetXY(front, out int x, out int z);
-        float best = float.PositiveInfinity;
+        return marker.TransformPoint(new Vector3(plot.center.x, 0f, plot.max.z)) + marker.forward;
+    }
+
+    private bool TryFindExit(CNavigationScheduler navigation, bool atShrine, SOUnitDefinition recruit, out Vector3 position)
+    {
         position = default;
-        int radius = Mathf.CeilToInt(8f / grid.CellSize);
+
+        if (recruit == null || recruit.Prefab == null)
+        {
+            return false;
+        }
+
+        CapsuleCollider capsule = recruit.Prefab.GetComponent<CapsuleCollider>();
+        float clearance = navigation.CellSize * 0.25f;
+
+        if (capsule != null && capsule.enabled)
+        {
+            Vector3 scale = capsule.transform.lossyScale;
+            clearance = capsule.radius * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z));
+        }
+
+        bool rear = !atShrine && IsHouse && Settlement.Disabled && Settlement.Rear.HasValue;
+        Vector3 front = rear ? Settlement.Rear.Value : SpawnFront(atShrine);
+        CGrid<bool> grid = CPathableGridHandler.Grid;
+        Vector3 center = _village.ShrineCenter;
+        grid.GetXY(atShrine ? center : front, out int x, out int z);
+        float best = float.PositiveInfinity;
+        int radius = Mathf.CeilToInt((atShrine ? 11f : 8f) / grid.CellSize);
 
         for (int row = Mathf.Max(0, z - radius); row <= Mathf.Min(grid.Height - 1, z + radius); row++)
         {
@@ -999,14 +1052,34 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
                 }
 
                 Vector3 candidate = navigation.Position(cell);
+                if (atShrine)
+                {
+                    float radiusSquared = CNavigationScheduler.PlanarDistanceSquared(center, candidate);
+
+                    if (radiusSquared < 6f * 6f || radiusSquared > 11f * 11f)
+                    {
+                        continue;
+                    }
+                }
+
                 float distance = CNavigationScheduler.PlanarDistanceSquared(front, candidate);
 
-                if (distance < best)
+                if (rear && (distance > 16f || !navigation.CanReach(front, candidate)))
+                {
+                    continue;
+                }
+
+                if (distance < best && navigation.CanSpawnRecruit(cell, clearance, IsHouse))
                 {
                     best = distance;
                     position = candidate;
                 }
             }
+        }
+
+        if (rear && float.IsPositiveInfinity(best))
+        {
+            return TryFindExit(navigation, true, recruit, out position);
         }
 
         return !float.IsPositiveInfinity(best);

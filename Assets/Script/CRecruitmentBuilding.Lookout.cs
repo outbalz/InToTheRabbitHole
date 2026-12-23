@@ -8,6 +8,9 @@ public sealed partial class CRecruitmentBuilding
     private Animator _lookoutAnimator;
     private int _lookoutLayer;
     private CUnitManager _lookoutTarget;
+    internal bool InCombat => IsOutpost && isActiveAndEnabled && !IsRuined &&
+        (DefenseTarget != null || CanEngage(_lookoutTarget, _lookoutVersion) || Time.time < _underFireUntil);
+    private float _underFireUntil;
     private int _lookoutVersion;
     private double _nextShot;
     private float _returnToAim;
@@ -36,7 +39,7 @@ public sealed partial class CRecruitmentBuilding
         (_lookout != null && LookoutRange > 0 && LookoutPower > 0 && !CanEngage(_lookoutTarget, _lookoutVersion)));
 
     private bool CanEngage(CUnitManager target, int version) =>
-        target != null && target.isActiveAndEnabled && target.IsAlive && target.IsRegistered && !target.Retreating &&
+        target != null && target.isActiveAndEnabled && target.IsAlive && target.IsRegistered &&
         target.TeamId != DefenseTeam && target.SpawnVersion == version &&
         CNavigationScheduler.PlanarDistanceSquared(transform.position, target.transform.position) <= LookoutRange * LookoutRange;
 

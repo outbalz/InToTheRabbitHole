@@ -8,6 +8,8 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
     [SerializeField] private LayerMask _pathBlockLayerMask;
     [SerializeField, Tooltip("Optional mesh-map ground colliders. Terrain and common ground colliders are detected automatically.")]
     private Collider[] _groundColliders;
+    [SerializeField, Tooltip("그리드 생성 후 충돌을 끌 배경 전용 그룹")]
+    private Transform[] _sceneryRoots = System.Array.Empty<Transform>();
     [Header("Fallback for scenes without a ground surface")]
     [SerializeField] private int _gridWidth = 10;
     [SerializeField] private int _gridHeight = 10;
@@ -73,6 +75,31 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
 
         UpdateFootprintCells();
         Navigation = CreateNavigation();
+        DisableSceneryColliders();
+    }
+
+    private void DisableSceneryColliders()
+    {
+        foreach (Transform root in _sceneryRoots)
+        {
+            if (root == null)
+            {
+                continue;
+            }
+
+            foreach (Collider obstacle in root.GetComponentsInChildren<Collider>(true))
+            {
+                if (obstacle.isTrigger || obstacle is TerrainCollider || obstacle.attachedRigidbody != null ||
+                    obstacle.GetComponentInParent<CBuildingGridFootprint>() != null ||
+                    obstacle.GetComponentInParent<CUnitManager>() != null ||
+                    _groundSurfaces.Exists(surface => surface.UsesCollider(obstacle)))
+                {
+                    continue;
+                }
+
+                obstacle.enabled = false;
+            }
+        }
     }
 
     private void ResolveEnemyObjective()

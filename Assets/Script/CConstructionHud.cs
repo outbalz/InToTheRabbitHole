@@ -105,8 +105,10 @@ public sealed partial class CConstructionHud : MonoBehaviour
         }
 
         RefreshBuildingInformation();
+        _selection.VisibleBuilding = _shownBuilding;
         CRecruitmentBuilding.RefreshOutpostBars(_canvas, _selection.SelectionCamera, _shownBuilding);
-        _construction.DisplayRanges(_shownBuilding);
+        _construction.DisplayRanges(_shownBuilding,
+            _cultivate != null && _hoverTarget == _cultivate.transform ? _pendingPatch : null);
     }
 
     private void RefreshBuildingInformation()
@@ -122,7 +124,6 @@ public sealed partial class CConstructionHud : MonoBehaviour
             !building.isActiveAndEnabled || !PositionBuildingPanel(building))
         {
             _shownBuilding = null;
-            _pendingDemolition = null;
 
             if (_buildingPanel.activeSelf)
             {
@@ -137,23 +138,14 @@ public sealed partial class CConstructionHud : MonoBehaviour
             return;
         }
 
-        if (_shownBuilding != building)
-        {
-            _pendingDemolition = null;
-        }
-
         _shownBuilding = building;
         _showingRestore = building.IsRuined;
         RefreshUpgradeButton();
 
-        if (_demolish != null)
-        {
-            _demolish.gameObject.SetActive(building.CanDemolish);
-            _demolishLabel.text = Confirming(building) ? $"철거 확정 +{building.Refund}" : $"철거 +{building.Refund}";
-        }
         _nextBuildingRefresh = Time.unscaledTime + 0.1f;
         _buildingName.text = $"{building.DisplayName} · {building.Settlement.Name}";
         _buildingLevel.text = $"{_levelLabel} {building.Level}";
+        RefreshCultivation(building);
         string status = DescribeRecruitment(building);
         _buildingStatus.text = building.BossName == null ? status : $"{building.BossName}\n{status}";
         RefreshArmory(building);
@@ -279,7 +271,7 @@ public sealed partial class CConstructionHud : MonoBehaviour
 
         if (building.IsOutpost)
         {
-            string status = building.IsRuined ? "비활성 · 정착지 건설 및 강화 중단" : DescribeLookout(building, building.Level);
+            string status = building.IsRuined ? "파손 · 기존 구역 내 건설·강화 가능" : DescribeLookout(building, building.Level);
             return $"체력 {Mathf.CeilToInt(building.Durability)}/{building.MaxDurability:0} · {_outpostGarrison} {building.AssignedGuards}/{building.GuardCapacity}\n{status}";
         }
 
@@ -289,7 +281,15 @@ public sealed partial class CConstructionHud : MonoBehaviour
             int total = followers + guards + reserves;
             string status = $"부하 {total}/{building.Capacity}  ·  재충원 {CResourceText.Carrot} {building.RefillCost}";
 
-            if (total < building.Capacity)
+            int incoming = building.Transfers(true);
+            int outgoing = building.Transfers(false);
+
+            if (incoming > 0)
+            {
+                status += $" · 지원 도착 예정 {incoming}";
+            }
+
+            if (total + incoming < building.Capacity)
             {
                 int next = Mathf.CeilToInt(building.ReplacementSeconds);
                 string reason = next > 0 ? $"재충원 {next}초" : building.NeedsCarrots ?
@@ -297,7 +297,8 @@ public sealed partial class CConstructionHud : MonoBehaviour
                 status += $" · {reason}";
             }
 
-            return $"{status}\n대장 {followers}  ·  전초기지 {guards}  ·  예비대 {reserves}";
+            string dispatched = outgoing > 0 ? $"  ·  파견 {outgoing}" : "";
+            return $"{status}\n대장 {followers}  ·  전초기지 {guards}  ·  예비대 {reserves - outgoing}{dispatched}";
         }
 
         if (building.HasLiveUnit)

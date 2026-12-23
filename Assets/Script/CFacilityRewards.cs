@@ -73,13 +73,13 @@ public sealed class CFacilityRewards
     [InspectorName("집중 치료 · 추가치료%"), Min(0)] public float FocusExtra = 150f;
     [InspectorName("회복의 물결 · 치료배수"), Min(0.01f)] public float WaveCharge = 20f;
     [InspectorName("회복의 물결 · 반경배수"), Min(0)] public float WaveRadius = 1.5f;
-    [InspectorName("회복의 물결 · 회복%"), Min(0)] public float WaveHeal = 8f;
+    [InspectorName("회복의 물결 · 회복 (HP)"), Min(0)] public float WaveHeal = 16f;
     [InspectorName("회복의 물결 · 대기초"), Min(0)] public float WaveCooldown = 8f;
     [InspectorName("응급 의료진 · 단축%"), Min(0)] public float MedicReduction = 20f;
     [InspectorName("응급 의료진 · 최소초"), Min(0)] public float MedicMinimum = 1f;
     [InspectorName("긴급 처치 · 잔여체력"), Min(0.01f)] public float RescueLife = 1f;
     [InspectorName("긴급 처치 · 회복횟수"), Min(1)] public int RescueTicks = 2;
-    [InspectorName("긴급 처치 · 초당회복%"), Min(0)] public float RescueHeal = 15f;
+    [InspectorName("긴급 처치 · 초당회복 (HP)"), Min(0)] public float RescueHeal = 30f;
     [InspectorName("긴급 처치 · 의료소대기초"), Min(0)] public float RescueCooldown = 60f;
     [InspectorName("긴급 처치 · 대상대기초"), Min(0)] public float RescueLock = 90f;
     [InspectorName("정밀 진료 · 추가치료%"), Min(0)] public float PrecisionExtra = 50f;
@@ -141,9 +141,9 @@ public sealed class CFacilityRewards
             case B.Clinic:
                 Add(F.Box, "구급 상자", $"유휴 치료 {BoxStorage:0.##}초분 저장\n체력 {BoxThreshold:0.##}% 이하에 {BoxUse:0.##}초분 사용");
                 Add(F.Focus, "집중 치료", $"체력 {FocusThreshold:0.##}% 이하 최저 체력\n한 명에게 치료량 +{FocusExtra:0.##}%");
-                Add(F.Wave, "회복의 물결", $"기본 치료 {WaveCharge:0.##}초분 누적마다\n{WaveRadius:0.##}배 범위 체력 {WaveHeal:0.##}% 회복");
+                Add(F.Wave, "회복의 물결", $"기본 치료 {WaveCharge:0.##}초분 누적마다\n{WaveRadius:0.##}배 범위 체력 {WaveHeal:0.##} 회복");
                 Add(F.Medic, "응급 의료진", $"같은 정착지 대장 부활\n대기시간 {MedicReduction:0.##}% 단축");
-                Add(F.Rescue, "긴급 처치", $"치명상에 체력 {RescueLife:0.##}로 생존\n{RescueTicks:0.##}초간 매초 {RescueHeal:0.##}% 회복");
+                Add(F.Rescue, "긴급 처치", $"치명상에 체력 {RescueLife:0.##}로 생존\n{RescueTicks:0.##}초간 매초 {RescueHeal:0.##} 회복");
                 Add(F.Precision, "정밀 진료", $"대장 치료량 +{PrecisionExtra:0.##}%\n체력 {PrecisionThreshold:0.##}% 이하면 +{PrecisionCritical:0.##}%");
                 Add(F.Stim, "자극제 투여", $"의료소 기본 치료를 받는 동안\n공격 속도 +{StimSpeed:0.##}%");
                 break;

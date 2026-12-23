@@ -8,6 +8,12 @@ public sealed partial class CVillageConstruction
     {
         float income = 0;
 
+        foreach (CSettlement town in Towns)
+        {
+            town.LostIncomeRate = 0;
+        }
+
+
         foreach (CSunpatch patch in _sunpatches)
         {
             if (patch == null || !patch.isActiveAndEnabled)
@@ -21,7 +27,7 @@ public sealed partial class CVillageConstruction
 
             foreach (CRecruitmentBuilding building in _built)
             {
-                if (building == null || !building.isActiveAndEnabled || building.Settlement?.Outpost == null)
+                if (building == null || !building.isActiveAndEnabled || building.Settlement?.Outpost == null || !building.ExpansionEnabled)
                 {
                     continue;
                 }
@@ -57,9 +63,62 @@ public sealed partial class CVillageConstruction
             }
 
             income += patch.Assign(owner);
+
+            if (owner != null && owner.IsRuined && patch.Cultivated)
+            {
+                owner.Settlement.LostIncomeRate += owner.PotentialIncome;
+            }
         }
 
         _wallet.SetSunpatchIncome(income);
+    }
+
+    internal CSunpatch NextPatch(CRecruitmentBuilding post, out float income)
+    {
+        income = 0;
+        CSunpatch next = null;
+        float nearest = float.PositiveInfinity;
+
+        if (post == null || !post.IsOutpost || !post.isActiveAndEnabled || post.ConstructionLocked)
+        {
+            return null;
+        }
+
+        foreach (CSunpatch patch in _sunpatches)
+        {
+            if (patch == null || !patch.isActiveAndEnabled || patch.Owner != post)
+            {
+                continue;
+            }
+
+            if (patch.Cultivated)
+            {
+                income += post.SunpatchIncome;
+                continue;
+            }
+
+            float distance = CNavigationScheduler.PlanarDistanceSquared(post.transform.position, patch.transform.position);
+
+            if (distance < nearest)
+            {
+                nearest = distance;
+                next = patch;
+            }
+        }
+
+        return next;
+    }
+
+    internal bool TryCultivate(CRecruitmentBuilding post, CSunpatch patch)
+    {
+        if (patch == null || patch != NextPatch(post, out _) || !_wallet.TrySpend(post.CultivationCost, "자생지 개척"))
+        {
+            return false;
+        }
+
+        patch.Cultivate();
+        RefreshSunpatches();
+        return true;
     }
 
     private bool OverlapsSunpatch(SSettlementPlot candidate)

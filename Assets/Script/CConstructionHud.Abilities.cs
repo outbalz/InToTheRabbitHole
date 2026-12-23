@@ -94,9 +94,9 @@ public sealed partial class CConstructionHud
             }
         }
 
-        if (skill.HealPercent > 0)
+        if (skill.HealAmount > 0)
         {
-            text.Append($"\n최대 체력의 {skill.HealPercent * power:0.##}% 회복");
+            text.Append($"\n체력 {skill.HealAmount * power:0.##} 회복");
         }
 
         SOUnitEffect effect = skill.Effect;

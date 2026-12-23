@@ -83,7 +83,7 @@ public sealed partial class CUnitStats
         CNavigationScheduler.PlanarDistanceSquared(center, target.transform.position);
 
     private bool Valid(CUnitManager unit) => unit != null && unit.isActiveAndEnabled &&
-        unit.IsAlive && !unit.Retreating && unit.IsRegistered;
+        unit.IsAlive && unit.IsRegistered;
 
     private CUnitManager NearestEnemy(CNavigationScheduler map, float range)
     {
@@ -197,7 +197,7 @@ public sealed partial class CUnitStats
                 continue;
             }
 
-            if (!wallet.TrySpend(skill.CarrotCost))
+            if (!wallet.TrySpend(skill.CarrotCost, "스킬"))
             {
                 return false;
             }
@@ -339,20 +339,22 @@ public sealed partial class CUnitStats
                 continue;
             }
 
-            if (skill.HealPercent > 0)
+            if (skill.HealAmount > 0)
             {
-                float amount = unit.Health.MaximumHealth * skill.HealPercent * SkillPower * 0.01f;
+                float amount = skill.HealAmount * SkillPower;
 
                 if (Has(ELeaderReward.Prevent))
                 {
                     Prevention(unit, amount);
                 }
 
+                float previousHealth = unit.Health.CurrentHealth;
                 unit.Health.Heal(amount);
+                CGameplayStats.Active?.Add("스킬로 준 회복", _owner.Definition.DisplayName, unit.Health.CurrentHealth - previousHealth);
 
                 if (unit == patient)
                 {
-                    HealPercent(unit, Settings.FirstAidHeal);
+                    unit.Health.Heal(Settings.FirstAidHeal);
                 }
             }
 

@@ -78,6 +78,7 @@ public sealed partial class CUnitStats
         _contact = float.NegativeInfinity;
         PassivePower = SkillPower = 1;
         Production = default;
+        _squadResearch = 0f;
         _localAttack = _localHealth = _localCooldown = 0;
         SUnitWeaponSettings weapon = definition.Weapon;
         _base[(int)EStatType.MagazineSize] = weapon.MagazineSize;
@@ -95,6 +96,33 @@ public sealed partial class CUnitStats
         _base[(int)EStatType.GuardRadius] = definition.Role == EUnitNavigationRole.Leader ?
             definition.LeaderDefense.GuardRadius : 0;
         _dirty = uint.MaxValue;
+    }
+
+    private float _squadResearch;
+
+    internal void SetSquadSpeed(float speed, float research = 0f)
+    {
+        int index = (int)EStatType.MoveSpeed;
+
+        if (_base[index] == speed && _squadResearch == research)
+        {
+            return;
+        }
+
+        _base[index] = speed;
+        _squadResearch = research;
+        _dirty |= 1u << index;
+        _owner.RefreshStats(1u << index);
+    }
+
+    // Spawn only. Initialize restores the definition on every pool reuse.
+    internal void ApplyWave(float health, float power)
+    {
+        _base[(int)EStatType.MaximumHealth] = _owner.Definition.MaximumHealth * Mathf.Max(.1f, health);
+        _base[(int)EStatType.AttackPower] = _owner.Definition.Weapon.AttackPower * Mathf.Max(.1f, power);
+        const uint changed = (1u << (int)EStatType.MaximumHealth) | (1u << (int)EStatType.AttackPower);
+        _dirty |= changed;
+        _owner.RefreshStats(changed);
     }
 
     public float Base(EStatType stat) => _base[(int)stat];
@@ -133,7 +161,7 @@ public sealed partial class CUnitStats
         {
             case EStatType.MaximumHealth: percent = Production.Health + _localHealth; break;
             case EStatType.SkillCooldownReduction: flat = _localCooldown; break;
-            case EStatType.MoveSpeed: percent = Production.MovePercent; break;
+            case EStatType.MoveSpeed: percent = Production.MovePercent + _squadResearch; break;
             case EStatType.Armor:
                 flat = Production.FlatArmor;
                 percent = Production.ArmorPercent;
@@ -431,6 +459,8 @@ public sealed partial class CUnitStats
     }
 
     private LODGroup _appearance;
+    private LOD[] _originalLevels;
+    private Dictionary<LODGroup, LOD[]> _appearanceLevels;
 
     private void SetAppearance(LODGroup appearance)
     {
@@ -439,47 +469,91 @@ public sealed partial class CUnitStats
             return;
         }
 
-        // 장비와 애니메이션 상태는 유지하고, 해제 시 원래 유닛 프리팹의 외형으로 복귀한다.
-        LODGroup source = appearance != null ? appearance : _owner.Definition.Prefab.GetComponent<LODGroup>();
+        // 스키닝 버퍼가 이전 메시를 참조할 수 있으므로 렌더러마다 메시를 고정한다.
+        // 첫 진급 때만 외형을 만들고 풀에서 다시 사용해도 같은 뼈대와 렌더러를 재사용한다.
+        _originalLevels ??= target.GetLODs();
+        _appearanceLevels ??= new Dictionary<LODGroup, LOD[]>();
+        LOD[] next = _originalLevels;
 
-        if (source == null || source.lodCount != target.lodCount)
+        if (appearance != null && !_appearanceLevels.TryGetValue(appearance, out next))
         {
-            return;
-        }
+            next = CreateAppearanceLevels(appearance);
 
-        LOD[] levels = target.GetLODs();
-        LOD[] skins = source.GetLODs();
-
-        for (int i = 0; i < levels.Length; i++)
-        {
-            if (levels[i].renderers.Length != skins[i].renderers.Length)
+            if (next == null)
             {
                 return;
             }
 
-            for (int j = 0; j < levels[i].renderers.Length; j++)
+            _appearanceLevels.Add(appearance, next);
+        }
+
+        SetPartsActive(_appearance == null ? _originalLevels : _appearanceLevels[_appearance], false);
+        target.SetLODs(next);
+        SetPartsActive(next, true);
+        _appearance = appearance;
+    }
+
+    private static void SetPartsActive(LOD[] levels, bool active)
+    {
+        foreach (LOD level in levels)
+        {
+            foreach (Renderer part in level.renderers)
             {
-                if (levels[i].renderers[j] is not SkinnedMeshRenderer part ||
+                part.enabled = active;
+            }
+        }
+    }
+
+    private LOD[] CreateAppearanceLevels(LODGroup appearance)
+    {
+        LOD[] skins = appearance.GetLODs();
+
+        if (skins.Length != _originalLevels.Length)
+        {
+            return null;
+        }
+
+        for (int i = 0; i < skins.Length; i++)
+        {
+            Renderer[] parts = _originalLevels[i].renderers;
+
+            if (parts.Length != skins[i].renderers.Length)
+            {
+                return null;
+            }
+
+            for (int j = 0; j < parts.Length; j++)
+            {
+                if (parts[j] is not SkinnedMeshRenderer part ||
                     skins[i].renderers[j] is not SkinnedMeshRenderer skin || part.name != skin.name ||
                     part.sharedMesh.bindposeCount != skin.sharedMesh.bindposeCount)
                 {
-                    return;
+                    return null;
                 }
             }
         }
 
+        LOD[] levels = (LOD[])_originalLevels.Clone();
+
         for (int i = 0; i < levels.Length; i++)
         {
-            for (int j = 0; j < levels[i].renderers.Length; j++)
+            Renderer[] parts = _originalLevels[i].renderers;
+            levels[i].renderers = new Renderer[parts.Length];
+
+            for (int j = 0; j < parts.Length; j++)
             {
-                SkinnedMeshRenderer part = (SkinnedMeshRenderer)levels[i].renderers[j];
+                SkinnedMeshRenderer part = (SkinnedMeshRenderer)parts[j];
                 SkinnedMeshRenderer skin = (SkinnedMeshRenderer)skins[i].renderers[j];
-                part.sharedMesh = skin.sharedMesh;
-                part.sharedMaterial = skin.sharedMaterial;
-                part.localBounds = skin.localBounds;
+                SkinnedMeshRenderer instance = Object.Instantiate(skin, part.transform.parent, false);
+                instance.enabled = false;
+                instance.gameObject.layer = part.gameObject.layer;
+                instance.rootBone = part.rootBone;
+                instance.bones = part.bones;
+                instance.localBounds = skin.localBounds;
+                levels[i].renderers[j] = instance;
             }
         }
 
-        _appearance = appearance;
+        return levels;
     }
 }

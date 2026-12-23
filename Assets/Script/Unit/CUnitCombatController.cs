@@ -23,21 +23,78 @@ public class CUnitCombatController : MonoBehaviour
     private int _searchTicket;
     private CRecruitmentBuilding _postTarget;
     private float _retryPostAt;
+    private const float PursuitRangeMultiplier = 1.5f;
+    private const float LostSightGrace = 1.5f;
+    private const float StallInterval = 1f;
+    private const float QueueDelay = 1.5f;
+    private float _queueCheckAt;
+    private const float RetryDelay = 2f;
+    private float _outsideUntil;
+    private float _progressDeadline;
+    private Vector3 _progressPosition;
+    private bool _retriedApproach;
+    private CUnitManager _ignoredTarget;
+    private int _ignoredVersion;
+    private float _ignoredUntil;
+
+    internal int IgnoredTargetId => _ignoredTarget != null && _ignoredTarget.SpawnVersion == _ignoredVersion &&
+        Time.time < _ignoredUntil ? _ignoredTarget.GetInstanceID() : 0;
+    private bool EnemyChase => _unit.Role == EUnitNavigationRole.Enemy && ChaseRange > _weapon.MaximumRange;
+    private float RetentionRange => EnemyChase ? DetectionRange * PursuitRangeMultiplier : DetectionRange;
     private bool HasPost => _postTarget != null && _postTarget.CanBeAttacked;
-    private Vector3 TargetPoint => HasPost ? _postTarget.PostEdge(transform.position) : Target.transform.position;
+    private CCarrotShrine _shrineTarget;
+    private Vector3 _shrinePoint;
+    private Vector3 TargetPoint => _shrineTarget != null ? _shrinePoint : HasPost ? _postTarget.PostEdge(transform.position) : Target.transform.position;
     private bool PostInRange(float range) => HasPost && (TargetPoint - transform.position).sqrMagnitude <= range * range;
 
     public CUnitManager Target { get; private set; }
     public EUnitCombatState State { get; private set; }
     public int RoundsRemaining { get; private set; }
     internal bool CanAdvanceObjective => !isActiveAndEnabled || (State == EUnitCombatState.Hold && Target == null && !HasPost);
-    private float ChaseRange => _unit.Role == EUnitNavigationRole.Support || _unit.Stats.HoldsPosition
-        ? 0f : _unit.Definition.ChaseRange;
+    private bool SuspendCombat => (_unit.Navigation.Regrouping && !_unit.Navigation.DefendingWhileBlocked) ||
+        (_unit.Navigation.HasPriorityMove && !_unit.Navigation.AttackMoving && !_unit.Navigation.FightingThroughOrder);
+    private bool MovingForCombat => _unit.Movement.IsMoving || (!_unit.Navigation.IsSettled &&
+        !_unit.Navigation.FightingThroughOrder && !_unit.Navigation.DefendingWhileBlocked);
+    private CRecruitmentBuilding _alertPost;
+    private float _alertRange;
+
+    internal void Alert(CRecruitmentBuilding post, float range)
+    {
+        if (Target == null)
+        {
+            _alertPost = post;
+            _alertRange = range;
+        }
+    }
+
+    private float ChaseRange
+    {
+        get
+        {
+            if (_unit.Role == EUnitNavigationRole.Support ||
+                _unit.Navigation.HoldingGround || _unit.Navigation.FightingThroughOrder)
+            {
+                return 0;
+            }
+
+            float normal = _unit.Definition.ChaseRange;
+            return _alertPost != null && !_unit.Navigation.HasPriorityMove && !_unit.Navigation.AttackMoving &&
+                _alertPost.InCombat ? Mathf.Max(normal, _alertRange) : normal;
+        }
+    }
+    internal float AttackRadius => _weapon.MaximumRange;
+
+    internal bool InPursuitArea(Vector3 point)
+    {
+        float radius = ChaseRange;
+        return CNavigationScheduler.PlanarDistanceSquared(_unit.Navigation.PursuitOrigin, point) <= radius * radius;
+    }
+
     private float DetectionRange => Mathf.Max(_weapon.MaximumRange, ChaseRange);
-    private bool TargetInAttackRange => PostInRange(_weapon.MaximumRange) || IsTargetValid(Target, _targetVersion, _weapon.MaximumRange);
-    private bool CanPursueTarget => PostInRange(DetectionRange) || Target != null && (_unit.AssignedOutpost is CRecruitmentBuilding outpost
+    private bool TargetInAttackRange => _shrineTarget != null || PostInRange(_weapon.MaximumRange) || IsTargetValid(Target, _targetVersion, _weapon.MaximumRange);
+    private bool CanPursueTarget => (HasPost && (PostInRange(RetentionRange) || _outsideUntil > Time.time)) || Target != null && (_unit.AssignedOutpost is CRecruitmentBuilding outpost
         ? outpost.DefenseTarget == Target
-        : ChaseRange > _weapon.MaximumRange && IsTargetValid(Target, _targetVersion, DetectionRange));
+        : ChaseRange > _weapon.MaximumRange && IsTargetValid(Target, _targetVersion, _outsideUntil > Time.time ? float.MaxValue : RetentionRange));
     internal bool ShouldContinuePursuit => State == EUnitCombatState.Pursue && CanPursueTarget && !TargetInAttackRange;
 
     internal void Initialize(CUnitManager unit, SUnitWeaponSettings weapon)
@@ -61,10 +118,15 @@ public class CUnitCombatController : MonoBehaviour
 
     private void ResetCombat()
     {
+        _shrineTarget = null;
+        _alertPost = null;
         _unit?.Navigation.SetEngaged(false);
         Target = null;
         _postTarget = null;
         _retryPostAt = 0;
+        _queueCheckAt = 0f;
+        _ignoredTarget = null;
+        _outsideUntil = 0f;
         State = EUnitCombatState.Hold;
         _readyToAttackAt = 0f;
         _aimReadyAt = 0f;
@@ -90,7 +152,16 @@ public class CUnitCombatController : MonoBehaviour
             _unit.Stats.TickFacilities(now);
         }
 
-        if (_unit.Navigation.HasPriorityMove)
+        // Switching targets can briefly enter Hold. Keep the queue timer across these scans.
+        if (State != EUnitCombatState.Pursue && State != EUnitCombatState.Hold ||
+            _unit.Movement.IsMoving || SuspendCombat)
+        {
+            _queueCheckAt = 0f;
+        }
+
+        _shrineTarget = null;
+
+        if (SuspendCombat)
         {
             Target = null;
             _postTarget = null;
@@ -105,15 +176,34 @@ public class CUnitCombatController : MonoBehaviour
             outpost = null;
         }
 
-        bool moving = _unit.Movement.IsMoving || !_unit.Navigation.IsSettled;
-        RefreshTarget(now, outpost, _unit.Role != EUnitNavigationRole.Support || !moving || State != EUnitCombatState.Hold);
+        bool moving = MovingForCombat;
+
+        if (_unit.Navigation.FallingBehind && moving)
+        {
+            Target = null;
+            EnterState(EUnitCombatState.Hold, now);
+            return;
+        }
+
+        if (_unit.ShrineTarget != null && _unit.ShrineTarget.InAttackRange(_unit, _weapon.MaximumRange, out _shrinePoint))
+        {
+            _shrineTarget = _unit.ShrineTarget;
+            _postTarget = null;
+            Target = null;
+            _searchPendingUntil = 0f;
+        }
+        else
+        {
+            RefreshTarget(now, outpost, _unit.Role != EUnitNavigationRole.Support || !moving || State != EUnitCombatState.Hold);
+        }
+
         if (outpost == null || !outpost.IsRecheckingDefenseTarget)
         {
             bool interruptsRoute = outpost != null || _unit.Role != EUnitNavigationRole.Support;
             _unit.Navigation.SetEngaged(interruptsRoute && (TargetInAttackRange || CanPursueTarget));
         }
 
-        moving = _unit.Movement.IsMoving || !_unit.Navigation.IsSettled;
+        moving = MovingForCombat;
 
         switch (State)
         {
@@ -178,7 +268,7 @@ public class CUnitCombatController : MonoBehaviour
 
         if (facingTarget && now >= _aimReadyAt && now >= _readyToAttackAt &&
             (!_weapon.UsesMagazine || RoundsRemaining > 0) &&
-            _unit.Animation?.IsAimTransitionFinished() != false)
+            (_shrineTarget != null || _unit.Animation?.IsAimTransitionFinished() != false))
         {
             EnterState(EUnitCombatState.Attack, now);
         }
@@ -212,7 +302,7 @@ public class CUnitCombatController : MonoBehaviour
 
         }
 
-        else if (_unit.Animation?.IsAttackAnimationPlaying() == true)
+        else if (_shrineTarget != null ? now < _readyToAttackAt : _unit.Animation?.IsAttackAnimationPlaying() == true)
         {
             return;
         }
@@ -224,15 +314,33 @@ public class CUnitCombatController : MonoBehaviour
     private void Fire(float now)
     {
         CUnitManager target = Target;
+        if (_unit.Role == EUnitNavigationRole.Enemy && !_unit.AttackLogged && (_shrineTarget != null || HasPost || target != null && target.IsAlive))
+        {
+            _unit.AttackLogged = true;
+            CGameplayStats.Active?.FirstAttack(_unit, _shrineTarget != null ? "신단" : HasPost ? "전초기지" : "유닛");
+        }
+
+        if (_unit.Role == EUnitNavigationRole.Leader)
+        {
+            CGameplayStats.Active?.LeaderContact(_unit);
+        }
+
+        _unit.Health.OnFirstShot(now);
         _unit.Stats.StartAttack(now);
         RoundsRemaining -= _weapon.UsesMagazine ? 1 : 0;
         _readyToAttackAt = now + _weapon.Cooldown;
 
         _unit.Animation?.PlayWeaponState(EUnitCombatState.Attack, immediate: _weapon.AutomaticFire);
 
+        if (_shrineTarget != null)
+        {
+            _shrineTarget.TakeHit(_weapon.AttackPower);
+            return;
+        }
+
         if (HasPost)
         {
-            _postTarget.DamagePost(_weapon.AttackPower);
+            _postTarget.DamagePost(_weapon.AttackPower, _unit);
             return;
         }
 
@@ -290,18 +398,90 @@ public class CUnitCombatController : MonoBehaviour
             return;
         }
 
-        if (TryReload(now) || now < _nextRepath)
+        if (TryReload(now))
+        {
+            return;
+        }
+
+        int excluded = -1;
+
+        if (EnemyChase)
+        {
+            if (_queueCheckAt == 0f)
+            {
+                _queueCheckAt = now + QueueDelay;
+            }
+            else if (now >= _queueCheckAt)
+            {
+                _queueCheckAt = now + StallInterval;
+
+                if (_unit.Navigation.TryLeaveQueue(TargetPoint, _weapon.MaximumRange))
+                {
+                    ResetProgress(now);
+                    return;
+                }
+            }
+
+            if (CNavigationScheduler.PlanarDistanceSquared(transform.position, _progressPosition) >= 0.0625f)
+            {
+                ResetProgress(now);
+            }
+            else if (now >= _progressDeadline)
+            {
+                if (_retriedApproach)
+                {
+                    AbandonTarget(now);
+                    return;
+                }
+
+                excluded = _unit.Navigation.PursuitGoal;
+                _unit.Navigation.CancelPursuit();
+                _retriedApproach = true;
+                _progressDeadline = now + StallInterval;
+                _nextRepath = now;
+            }
+        }
+
+        if (now < _nextRepath)
         {
             return;
         }
 
         _nextRepath = now + RepathInterval;
-        if (!_unit.Navigation.RequestPursuit(TargetPoint, _weapon.MaximumRange) && HasPost)
+
+        if (!_unit.Navigation.RequestPursuit(TargetPoint, _weapon.MaximumRange, excluded) &&
+            (_retriedApproach || (HasPost && !EnemyChase)))
         {
-            _postTarget = null;
-            _retryPostAt = now + 2f;
-            EnterState(EUnitCombatState.Hold, now);
+            AbandonTarget(now);
         }
+    }
+
+    private void ResetProgress(float now)
+    {
+        _progressPosition = transform.position;
+        _progressDeadline = now + StallInterval;
+        _retriedApproach = false;
+    }
+
+    private void AbandonTarget(float now)
+    {
+        if (HasPost)
+        {
+            _retryPostAt = now + RetryDelay;
+        }
+        else
+        {
+            _ignoredTarget = Target;
+            _ignoredVersion = _targetVersion;
+            _ignoredUntil = now + RetryDelay;
+        }
+
+        _postTarget = null;
+        Target = null;
+        _outsideUntil = 0f;
+        _nextScan = now;
+        _unit.Navigation.ResumeMarch();
+        EnterState(EUnitCombatState.Hold, now);
     }
 
     internal void RefreshPursuitPath() => _nextRepath = 0f;
@@ -316,6 +496,8 @@ public class CUnitCombatController : MonoBehaviour
         }
 
         _unit.Navigation.CancelPursuit();
+        _outsideUntil = 0f;
+        ResetProgress(Time.time);
         Target = blocker;
         _postTarget = null;
         _targetVersion = blocker.SpawnVersion;
@@ -361,8 +543,50 @@ public class CUnitCombatController : MonoBehaviour
         return true;
     }
 
+    private CUnitManager PreferDefender(CRecruitmentBuilding post, CUnitManager candidate)
+    {
+
+        if (candidate != null && IsTargetValid(candidate, candidate.SpawnVersion, AttackRadius))
+        {
+            return candidate;
+        }
+
+        return post.LocalDefender(transform.position, DetectionRange, IgnoredTargetId) ?? candidate;
+    }
+
     private void RefreshTarget(float now, CRecruitmentBuilding outpost, bool canSearch)
     {
+        // A post remains the fallback while the next batched unit scan is pending.
+        if (HasPost && canSearch && now >= _nextScan && now >= _searchPendingUntil)
+        {
+            _nextScan = _searchPendingUntil = now + ScanInterval;
+            _unit.Navigation.RequestEnemySearch(DetectionRange, ++_searchTicket);
+        }
+
+        // Only an existing live target gets extra distance and time to round obstacles.
+        if (EnemyChase && (HasPost || IsTargetValid(Target, _targetVersion, float.MaxValue)))
+        {
+            if (PostInRange(RetentionRange) || IsTargetValid(Target, _targetVersion, RetentionRange))
+            {
+                _outsideUntil = 0f;
+                return;
+            }
+
+            if (_outsideUntil == 0f)
+            {
+                _outsideUntil = now + LostSightGrace;
+            }
+
+            if (now < _outsideUntil)
+            {
+                return;
+            }
+
+            AbandonTarget(now);
+        }
+
+        _outsideUntil = 0f;
+
         if (!ReferenceEquals(_postTarget, null))
         {
             if (PostInRange(DetectionRange))
@@ -413,37 +637,59 @@ public class CUnitCombatController : MonoBehaviour
     {
 
         if (ticket != _searchTicket || !isActiveAndEnabled || _unit.AssignedOutpost is { IsRuined: false } ||
-            _unit.Navigation.HasPriorityMove || _unit.Retreating)
+            SuspendCombat || _unit.Retreating)
         {
             return;
         }
 
         _searchPendingUntil = 0f;
 
-        if (Target != null || HasPost)
+        if (_shrineTarget != null || Target != null)
         {
             return;
         }
 
-        bool valid = IsTargetValid(target, spawnVersion, DetectionRange);
+        CUnitManager candidate = IsTargetValid(target, spawnVersion, DetectionRange) ? target : null;
 
         if (_unit.Role == EUnitNavigationRole.Enemy && Time.time >= _retryPostAt)
         {
-            float range = valid ? Mathf.Sqrt(CNavigationScheduler.PlanarDistanceSquared(transform.position,
-                target.transform.position)) : DetectionRange;
-            _postTarget = CRecruitmentBuilding.NearestEnemyPost(transform.position, _unit.TeamId, range);
+            bool retained = HasPost;
+            CRecruitmentBuilding post = retained ? _postTarget :
+                CRecruitmentBuilding.NearestEnemyPost(transform.position, _unit.TeamId, DetectionRange);
 
-            if (HasPost)
+            if (post != null)
             {
-                _aimReadyAt = Time.time + _weapon.AimDelay;
-                return;
+                candidate = PreferDefender(post, candidate);
+
+                if (candidate == null)
+                {
+
+                    if (!retained)
+                    {
+                        _postTarget = post;
+                        _aimReadyAt = Time.time + _weapon.AimDelay;
+                    }
+
+                    return;
+                }
+
+                if (retained)
+                {
+                    _unit.Navigation.CancelPursuit();
+                    _outsideUntil = 0f;
+                    ResetProgress(Time.time);
+                    _nextRepath = Time.time;
+                }
+
             }
+
         }
 
-        if (valid)
+        if (candidate != null)
         {
-            Target = target;
-            _targetVersion = spawnVersion;
+            _postTarget = null;
+            Target = candidate;
+            _targetVersion = candidate.SpawnVersion;
             _aimReadyAt = Time.time + _weapon.AimDelay;
         }
 
@@ -451,8 +697,11 @@ public class CUnitCombatController : MonoBehaviour
 
     private bool IsTargetValid(CUnitManager target, int spawnVersion, float range)
     {
-        return target != null && target.IsAlive && !target.Retreating && target.isActiveAndEnabled && target.IsRegistered &&
+        return target != null && target.IsAlive && target.isActiveAndEnabled && target.IsRegistered &&
             target.SpawnVersion == spawnVersion && target.TeamId != _unit.TeamId &&
+            (_unit.Role != EUnitNavigationRole.Leader || range <= _weapon.MaximumRange ||
+                CNavigationScheduler.PlanarDistanceSquared(transform.position, target.transform.position) <= _weapon.MaximumRange * _weapon.MaximumRange ||
+                InPursuitArea(target.transform.position)) &&
             CNavigationScheduler.PlanarDistanceSquared(transform.position, target.transform.position) <= range * range;
     }
 
@@ -485,6 +734,7 @@ public class CUnitCombatController : MonoBehaviour
                 _unit.Animation?.SetReloadProgress(0f);
                 break;
             case EUnitCombatState.Pursue:
+                ResetProgress(now);
                 _nextRepath = now;
                 break;
         }

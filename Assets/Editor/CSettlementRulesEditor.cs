@@ -12,6 +12,10 @@ public sealed class CSettlementRulesEditor : Editor
     public override void OnInspectorGUI()
     {
         serializedObject.Update();
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("ReinforcementVacancy"));
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("ReserveMinimum"));
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("FrontLine"), new GUIContent("전선 유지와 수복"), true);
+        EditorGUILayout.Space();
         EditorGUILayout.LabelField("정착지 운영 정책", EditorStyles.boldLabel);
         EditorGUILayout.HelpBox("배급량별 최종 효과를 입력합니다. 배급량이 0이면 효과와 지출이 모두 중단됩니다.", MessageType.Info);
 
@@ -88,7 +92,7 @@ public sealed class CSettlementRulesEditor : Editor
                     using (new EditorGUI.IndentLevelScope())
                     {
                         EditorGUILayout.PropertyField(tier.FindPropertyRelative("Cost"), new GUIContent("봉헌 비용"));
-                        EditorGUILayout.PropertyField(tier.FindPropertyRelative("Power"), new GUIContent("효과 (%)"));
+                        EditorGUILayout.PropertyField(tier.FindPropertyRelative("Power"), new GUIContent(key == "HealGift" ? "초당 회복량 (HP)" : "효과 (%)"));
                         SerializedProperty trigger = tier.FindPropertyRelative("Trigger");
                         EditorGUILayout.PropertyField(trigger, new GUIContent("자동 발동 조건"));
 

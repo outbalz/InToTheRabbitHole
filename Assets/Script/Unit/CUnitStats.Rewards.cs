@@ -10,7 +10,6 @@ public sealed partial class CUnitStats
     private CVillageConstruction _village;
     private CLeaderRewards Settings => _shrine.Values;
     internal bool Milestone;
-    internal bool HoldsPosition => Has(R.Rest) && Settings.RestHoldPosition;
     private bool Has(R id) => _shrine != null && _shrine.Has(id) && CLeaderRewards.OwnerOf(id) == _owner.Definition.BossSkill?.Kind;
 
     internal void BindHall(CRecruitmentBuilding hall, CCarrotShrine shrine, CVillageConstruction village)
@@ -29,6 +28,7 @@ public sealed partial class CUnitStats
     }
 
     private List<CBonus> _bonuses;
+    private string _preventSource, _barrierSource;
     private float _prevent, _preventEnd, _barrier, _barrierEnd, _last, _lastEnd;
     private float _markEnd, _markPercent, _rallyEnd, _nextRage, _nextProtect, _nextStudy;
     private CUnitManager _marker, _protector;
@@ -54,6 +54,7 @@ public sealed partial class CUnitStats
         _bonuses?.Clear();
         _travel?.Clear();
         _travelled = _observedAt = _nextRage = _nextProtect = _nextStudy = 0;
+        _preventSource = _barrierSource = null;
         _preventEnd = _barrierEnd = _lastEnd = _markEnd = _rallyEnd = _sporeHealAt = 0;
         _contact = float.NegativeInfinity;
         _exposure = 0;
@@ -104,6 +105,11 @@ public sealed partial class CUnitStats
         {
             bonus = new CBonus { Id = id, Facility = facility, Stat = stat };
             _bonuses.Add(bonus);
+        }
+
+        if (CGameplayStats.Active != null && bonus.End <= Time.time)
+        {
+            CGameplayStats.Active.Add("시간제 보상 적용", $"{id}{facility} / {stat}", 1);
         }
 
         bool changed = bonus.Value != value;
@@ -170,28 +176,33 @@ public sealed partial class CUnitStats
 
     internal float Absorb(float damage)
     {
-        void Use(ref float shield, float until)
+        void Use(ref float shield, float until, string source)
         {
             if (until > Time.time)
             {
                 float absorbed = Mathf.Min(shield, damage);
                 shield -= absorbed;
                 damage -= absorbed;
+
+                if (absorbed > 0 && source != null)
+                {
+                    CGameplayStats.Active?.Add("보호막 흡수량", source, absorbed);
+                }
             }
         }
 
         if (_barrierEnd < _preventEnd)
         {
-            Use(ref _barrier, _barrierEnd);
-            Use(ref _prevent, _preventEnd);
+            Use(ref _barrier, _barrierEnd, _barrierSource);
+            Use(ref _prevent, _preventEnd, _preventSource);
         }
         else
         {
-            Use(ref _prevent, _preventEnd);
-            Use(ref _barrier, _barrierEnd);
+            Use(ref _prevent, _preventEnd, _preventSource);
+            Use(ref _barrier, _barrierEnd, _barrierSource);
         }
 
-        Use(ref _last, _lastEnd);
+        Use(ref _last, _lastEnd, _owner.Definition?.DisplayName);
         return damage;
     }
 
@@ -237,12 +248,12 @@ public sealed partial class CUnitStats
                 yield break;
             }
 
-            HealPercent(_owner, rules.SnackHeal);
+            _owner.Health.Heal(rules.SnackHeal);
         }
     }
 
     private static float HealthPercent(CUnitManager unit) => unit.Health.CurrentHealth * 100 / unit.Health.MaximumHealth;
-    private static void HealPercent(CUnitManager unit, float percent) => unit.Health.Heal(unit.Health.MaximumHealth * percent * 0.01f);
+
 
     private bool Guard(CUnitManager unit) => Valid(unit) && unit.Leader == _owner &&
         unit.Stats.Find(_owner.Definition.BossSkill.Effect, unit) != null;
@@ -302,6 +313,7 @@ public sealed partial class CUnitStats
 
             if (active != null && active.Until > Time.time)
             {
+                CGameplayStats.Active?.Add("보상 발동", nameof(R.Fight), 1);
                 active.Until += Settings.FightExtra;
             }
         }
@@ -312,7 +324,9 @@ public sealed partial class CUnitStats
         if (effect.Source == _owner && Has(R.Last) && _owner.Definition.BossSkill.Kind == EBossSkill.Survival &&
             effect.Data == _owner.Definition.BossSkill.Effect && HealthPercent(_owner) <= Settings.LastThreshold)
         {
-            _last = _owner.Health.MaximumHealth * Settings.LastShield * 0.01f;
+            _last = Settings.LastShield;
+            CGameplayStats.Active?.Add("보상 발동", nameof(R.Last), 1);
+            CGameplayStats.Active?.Add("보호막 생성량", _owner.Definition.DisplayName, _last);
             _lastEnd = Time.time + Settings.LastSeconds;
         }
     }

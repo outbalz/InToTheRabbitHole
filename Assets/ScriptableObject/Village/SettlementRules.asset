@@ -12,6 +12,30 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b1975c3724176ab47bf315ee377240c0, type: 3}
   m_Name: SettlementRules
   m_EditorClassIdentifier: Assembly-CSharp::SOSettlementRules
+  ReinforcementVacancy: 50
+  ReserveMinimum: 1
+  FrontLine:
+    Defend: 1
+    Radius: 5
+    Leader:
+      Threshold: 30
+      Reduction: 35
+      Duration: 4
+      Cooldown: 50
+      RequireReserve: 0
+    Post:
+      Threshold: 30
+      Reduction: 35
+      Duration: 5
+      Cooldown: 50
+      RequireReserve: 0
+    Speed: 25
+    Arrival: 5
+    Sprint: 15
+    Charge: 5
+    Kit: 50
+    Trigger: 60
+    HealTime: 5
   War:
     Name: "\uC804\uC2DC \uCCB4\uC81C"
     Values:
@@ -135,28 +159,28 @@ MonoBehaviour:
     Name: "\uAC74\uAC15"
     Small:
       Cost: 100
-      Power: 1
+      Power: 2
       Trigger: 1
       Threshold: 30
       Duration: 30
       Cooldown: 50
     Normal:
       Cost: 200
-      Power: 2
+      Power: 4
       Trigger: 1
       Threshold: 30
       Duration: 30
       Cooldown: 50
     Grand:
       Cost: 400
-      Power: 3
+      Power: 6
       Trigger: 1
       Threshold: 30
       Duration: 30
       Cooldown: 50
     Feast:
       Cost: 900
-      Power: 5
+      Power: 10
       Trigger: 1
       Threshold: 30
       Duration: 30

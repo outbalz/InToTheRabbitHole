@@ -16,6 +16,8 @@ public class CUnitHealth : MonoBehaviour
     private float _rescueReady;
     private float _restRegen;
     private SOUnitDefinition.CLeaderDefense _defense;
+    private float _protectionEnd;
+    private float _fadeStart;
     private CUnitCorpseRegistry _registry;
     private Vector2Int _corpseCell;
 
@@ -24,17 +26,99 @@ public class CUnitHealth : MonoBehaviour
     public float Armor { get; private set; }
     public bool IsAlive => CurrentHealth > 0f;
 
+    private double _born;
+    internal bool PaidSlotReplacement;
+    private float _charge, _kitTime, _kitRate;
+    private bool _packed;
+
+    internal void TickKit(SOSettlementRules.CFrontLine rules, bool covered, float elapsed)
+    {
+        if (rules == null || rules.Kit <= 0)
+        {
+            _charge = _kitTime = 0;
+            _packed = false;
+            return;
+        }
+
+        if (covered)
+        {
+            _charge += elapsed;
+
+            if (_charge >= rules.Charge)
+            {
+                _packed = true;
+            }
+        }
+        else
+        {
+            _charge = 0;
+
+            if (_packed && _kitTime <= 0 && CurrentHealth < MaximumHealth &&
+                CurrentHealth <= MaximumHealth * rules.Trigger * .01f)
+            {
+                _packed = false;
+                _kitTime = Mathf.Max(.1f, rules.HealTime);
+                _kitRate = rules.Kit / _kitTime;
+                CGameplayStats.Active?.Add("구급품 사용", _unit.Definition.DisplayName, 1);
+            }
+        }
+
+        if (_kitTime > 0)
+        {
+            float step = Mathf.Min(elapsed, _kitTime);
+            _kitTime -= step;
+            float before = CurrentHealth;
+            Heal(_kitRate * step);
+            CGameplayStats.Active?.Add("구급품 실회복", _unit.Definition.DisplayName, CurrentHealth - before);
+        }
+    }
+
+
     internal void Initialize(CUnitManager unit, SOUnitDefinition definition)
     {
         StopRegeneration();
         _defense = definition != null && definition.Role == EUnitNavigationRole.Leader ? definition.LeaderDefense : null;
         _unit = unit;
+        PaidSlotReplacement = false;
+        _packed = false;
+        _charge = _kitTime = _kitRate = 0;
+        _born = Time.timeAsDouble;
         MaximumHealth = definition != null ? definition.MaximumHealth : 100f;
         CurrentHealth = MaximumHealth;
         Armor = definition != null ? definition.Armor : 0f;
         _lastHitTime = float.NegativeInfinity;
         _rescueReady = 0;
+        _protectionEnd = 0f;
+        _fadeStart = float.PositiveInfinity;
         _restRegen = _defense?.RestRegenPercentPerSecond ?? 0;
+    }
+
+    internal void ProtectOnRespawn()
+    {
+        if (_defense != null)
+        {
+            _protectionEnd = Time.time + _defense.RespawnSeconds;
+        }
+    }
+
+    internal void OnFirstShot(float now)
+    {
+        if (now < _protectionEnd && float.IsPositiveInfinity(_fadeStart))
+        {
+            _fadeStart = now;
+            _protectionEnd = Mathf.Min(_protectionEnd, now + _defense.RespawnFade);
+        }
+    }
+
+    private float RespawnReduction(float now)
+    {
+        if (now >= _protectionEnd)
+        {
+            return 0f;
+        }
+
+        float strength = now < _fadeStart ? 1f : Mathf.InverseLerp(_protectionEnd, _fadeStart, now);
+        return strength * Mathf.Clamp01(_defense.RespawnReduction * 0.01f);
     }
 
     internal void RefreshStats(uint changed)
@@ -79,15 +163,27 @@ public class CUnitHealth : MonoBehaviour
     {
         if (IsAlive && amount > 0)
         {
+            float previous = CurrentHealth;
             CurrentHealth = Mathf.Min(MaximumHealth, CurrentHealth + amount);
+            TrackHealing(previous);
             _unit.Stats.CheckEscort();
         }
     }
 
-    private void ReceiveDamage(float damage, bool transferred, CUnitManager source = null)
+    private void TrackHealing(float previous)
+    {
+        if (CurrentHealth > previous && _unit.Definition != null)
+        {
+            CGameplayStats.Active?.Add("받은 회복", _unit.Definition.DisplayName, CurrentHealth - previous);
+        }
+    }
+
+    internal void ApplyPostDamage(float damage, CSettlement town) => ReceiveDamage(damage, false, null, true, town);
+
+    private void ReceiveDamage(float damage, bool transferred, CUnitManager source = null, bool post = false, CSettlement town = null, CUnitManager sharedSource = null)
     {
 
-        if (!IsAlive || _unit == null || _unit.Retreating || !_unit.isActiveAndEnabled || !(damage > 0f))
+        if (!IsAlive || _unit == null || !_unit.isActiveAndEnabled || !(damage > 0f))
         {
             return;
         }
@@ -104,12 +200,28 @@ public class CUnitHealth : MonoBehaviour
 
             if (_defense != null && _unit.Role == EUnitNavigationRole.Leader)
             {
-                damage = ShareDamage(damage);
+                string leader = _unit.Definition.DisplayName;
+                float incoming = Mathf.Max(0f, damage);
+                float prevented = incoming * RespawnReduction(Time.time);
+                float afterProtection = incoming - prevented;
+                damage = ShareDamage(afterProtection, source);
+                CGameplayStats stats = CGameplayStats.Active;
+                stats?.Add("대장 직접 피격 횟수", leader, 1);
+                stats?.Add("대장 직접 피격량", leader, incoming);
+                stats?.Add("부활 보호 경감량", leader, prevented);
+                stats?.Add("대장 피해 분담량", leader, afterProtection - damage);
+                stats?.Add("대장 분담 후 피해", leader, damage);
             }
         }
 
+        float beforeHit = CurrentHealth;
         _lastHitTime = Time.time;
         damage = _unit.Stats.Absorb(damage);
+
+        if (_unit.Role == EUnitNavigationRole.Leader && _unit.Stats.Home is CRecruitmentBuilding hall)
+        {
+            damage = hall.CrisisDamage(damage, CurrentHealth, MaximumHealth);
+        }
 
         if (!transferred && damage >= CurrentHealth && _unit.Role != EUnitNavigationRole.Enemy &&
             Time.time >= _rescueReady && CRecruitmentBuilding.Rescue(_unit) is CFacilityRewards rules)
@@ -122,12 +234,27 @@ public class CUnitHealth : MonoBehaviour
         {
             CurrentHealth = Mathf.Max(0f, CurrentHealth - damage);
         }
+        float loss = Mathf.Max(0, beforeHit - CurrentHealth);
+        CGameplayStats.Active?.Hit(_unit, source, loss, post, town, sharedSource);
+
+        if (_unit.Role == EUnitNavigationRole.Support && _unit.Definition != null)
+        {
+            CGameplayStats.Active?.Add(transferred ? "부하 분담 체력 손실" : "부하 직접 체력 손실",
+                _unit.Definition.DisplayName, loss);
+        }
+
         _unit.Stats.CheckEscort();
 
         if (IsAlive)
         {
             TryRegenerate();
             return;
+        }
+
+        if (_unit.Role == EUnitNavigationRole.Support && _unit.Definition != null)
+        {
+            CGameplayStats.Active?.SupportDeath(_unit, Time.timeAsDouble - _born, PaidSlotReplacement);
+            CGameplayStats.Active?.Add("전사 부하 생존초 합계", _unit.Definition.DisplayName, Time.timeAsDouble - _born);
         }
 
         StopRegeneration();
@@ -164,33 +291,46 @@ public class CUnitHealth : MonoBehaviour
                 yield break;
             }
 
-            Heal(MaximumHealth * rules.RescueHeal * 0.01f);
+            Heal(rules.RescueHeal);
         }
     }
 
-    private float ShareDamage(float damage)
+    private float ShareDamage(float damage, CUnitManager attacker)
     {
         // The incoming damage already includes the leader's armor. Use the pre-hit health tier.
         float health = CurrentHealth * 100f / MaximumHealth;
         int share = health <= _defense.CriticalHealthPercent ? _defense.CriticalSharePercent :
-            health <= _defense.GuardHealthPercent ? _defense.GuardSharePercent : 0;
+            health <= _defense.GuardHealthPercent ? _defense.GuardSharePercent :
+            health <= _defense.EarlyGuardHealthPercent ? _defense.EarlyGuardSharePercent : 0;
 
         if (share <= 0)
         {
             return damage;
         }
 
-        CUnitHealth guard = _unit.NearestGuard(_unit.Stats.Get(EStatType.GuardRadius));
+        float radius = _unit.Stats.Get(EStatType.GuardRadius);
+        float remaining = damage * Mathf.Clamp01(_unit.Stats.Calculate(EStatType.DamageTransfer, share) * 0.01f);
+        CUnitHealth first = null;
+        CUnitHealth second = null;
 
-        if (guard == null)
+        for (int i = 0; i < 3 && remaining > 0f; i++)
         {
-            return damage;
+            CUnitHealth guard = _unit.NearestGuard(radius, first, second);
+
+            if (guard == null)
+            {
+                break;
+            }
+
+            float absorbed = Mathf.Min(guard.CurrentHealth, remaining);
+            remaining -= absorbed;
+            damage -= absorbed;
+            second = first;
+            first = guard;
+            guard.ReceiveDamage(absorbed, true, sharedSource: attacker);
         }
 
-        float percent = _unit.Stats.Calculate(EStatType.DamageTransfer, share);
-        float absorbed = Mathf.Min(guard.CurrentHealth, damage * percent / 100f);
-        guard.ReceiveDamage(absorbed, true);
-        return damage - absorbed;
+        return Mathf.Max(0f, damage);
     }
 
     private void TryRegenerate()
@@ -210,7 +350,9 @@ public class CUnitHealth : MonoBehaviour
             yield return null;
             float rate = _defense != null && Time.time - _lastHitTime >= _defense.RestDelaySeconds
                 ? _restRegen : _unit.Stats.Get(EStatType.HealthRegen);
+            float previous = CurrentHealth;
             CurrentHealth = Mathf.Min(MaximumHealth, CurrentHealth + MaximumHealth * rate * 0.01f * Time.deltaTime);
+            TrackHealing(previous);
         }
 
         _regeneration = null;

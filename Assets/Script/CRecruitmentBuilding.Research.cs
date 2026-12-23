@@ -37,7 +37,7 @@ public sealed partial class CRecruitmentBuilding
     internal void ResearchHall(int index)
     {
         if (!isActiveAndEnabled || HallSettings == null || BossDefinition == null || index < 0 ||
-            index >= _hallLevels.Length || _hallLevels[index] >= HallCap || !_wallet.TrySpend(HallCost(index, Discount)))
+            index >= _hallLevels.Length || _hallLevels[index] >= HallCap || !_wallet.TrySpend(HallCost(index, Discount), "대장 연구"))
         {
             return;
         }

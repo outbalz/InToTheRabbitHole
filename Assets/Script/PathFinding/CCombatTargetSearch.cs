@@ -23,15 +23,17 @@ internal sealed class CCombatTargetSearch : IDisposable
 
     private struct SQuery
     {
-        public float2 Position;
-        public int Team;
+        public float2 Position, Origin;
+        public float AttackSquared;
+        public bool LimitPursuit;
+        public int Team, IgnoredId;
         public float Range;
     }
 
     private struct STarget
     {
         public float2 Position;
-        public int Team, Index;
+        public int Team, Index, Id;
     }
 
     [BurstCompile]
@@ -70,7 +72,9 @@ internal sealed class CCombatTargetSearch : IDisposable
                     {
                         float distance = math.distancesq(query.Position, target.Position);
 
-                        if (query.Team != target.Team && distance <= best &&
+                        if (query.Team != target.Team && query.IgnoredId != target.Id && distance <= best &&
+                        (!query.LimitPursuit || distance <= query.AttackSquared ||
+                            math.distancesq(query.Origin, target.Position) <= query.Range * query.Range) &&
                             (distance < best || nearest < 0 || target.Index < nearest))
                         {
                             best = distance;
@@ -94,6 +98,8 @@ internal sealed class CCombatTargetSearch : IDisposable
     private readonly Dictionary<CRecruitmentBuilding, float> _outpostWaiting = new Dictionary<CRecruitmentBuilding, float>();
     private readonly List<SRequest> _requests = new List<SRequest>();
     private readonly List<(CUnitManager Unit, int SpawnVersion)> _lookup = new List<(CUnitManager, int)>();
+    private readonly List<float2> _positions = new List<float2>();
+    private readonly Dictionary<CUnitManager, int> _attackers = new Dictionary<CUnitManager, int>();
     private NativeParallelMultiHashMap<int, STarget> _targets =
         new NativeParallelMultiHashMap<int, STarget>(128, Allocator.Persistent);
     private NativeList<SQuery> _queries = new NativeList<SQuery>(128, Allocator.Persistent);
@@ -197,7 +203,19 @@ internal sealed class CCombatTargetSearch : IDisposable
                         continue;
                     }
 
-                    request.Unit.Combat?.AcceptTarget(request.Ticket, target.Unit, target.SpawnVersion);
+                if (result >= 0 && request.Unit.Role == EUnitNavigationRole.Enemy &&
+                    !request.Unit.Stats.Milestone && request.Unit.Combat.Target == null)
+                {
+                    target = _lookup[SpreadTarget(_queries[i], result, request.Unit.transform.position)];
+                }
+
+                bool searching = request.Unit.Role == EUnitNavigationRole.Enemy && request.Unit.Combat.Target == null;
+                request.Unit.Combat?.AcceptTarget(request.Ticket, target.Unit, target.SpawnVersion);
+
+                if (searching && request.Unit.Combat.Target != null)
+                {
+                    CountAttacker(request.Unit.Combat.Target);
+                }
                 }
 
             }
@@ -217,6 +235,78 @@ internal sealed class CCombatTargetSearch : IDisposable
 
     }
 
+    private void CountAttacker(CUnitManager target)
+    {
+        _attackers.TryGetValue(target, out int count);
+        _attackers[target] = count + 1;
+    }
+
+    // Resolve contested first picks in publication order, including simultaneous arrivals.
+    private int SpreadTarget(SQuery query, int nearest, Vector3 position)
+    {
+        if (!_attackers.ContainsKey(_lookup[nearest].Unit))
+        {
+            return nearest;
+        }
+
+        float distanceToFirst = math.distance(query.Position, _positions[nearest]);
+        float range = math.min(query.Range, distanceToFirst + 1.5f);
+
+        // Keep normal fire distribution outside outpost encounters.
+        if (distanceToFirst * distanceToFirst <= query.AttackSquared && range * range > query.AttackSquared &&
+            CRecruitmentBuilding.NearestEnemyPost(position, query.Team, query.Range) != null)
+        {
+            range = math.min(range, math.sqrt(query.AttackSquared));
+        }
+        float bucketSize = _grid.CellSize * CellsPerBucket;
+        Vector3 origin = _grid.OriginPosition;
+        float2 offset = query.Position - new float2(origin.x, origin.z) + _grid.CellSize * 0.5f;
+        int2 min = math.max(0, (int2)math.floor((offset - range) / bucketSize));
+        int2 max = math.min(new int2(_columns - 1, _rows - 1), (int2)math.floor((offset + range) / bucketSize));
+        float best = float.PositiveInfinity;
+        int choice = nearest;
+
+        for (int y = min.y; y <= max.y; y++)
+        {
+            for (int x = min.x; x <= max.x; x++)
+            {
+                if (!_targets.TryGetFirstValue(x + y * _columns, out STarget item, out NativeParallelMultiHashMapIterator<int> iterator))
+                {
+                    continue;
+                }
+
+                do
+                {
+                    float distance = math.distancesq(query.Position, item.Position);
+
+                    if (item.Team == query.Team || item.Id == query.IgnoredId || distance > range * range)
+                    {
+                        continue;
+                    }
+
+                    (CUnitManager unit, int version) = _lookup[item.Index];
+
+                    if (unit == null || !unit.isActiveAndEnabled || unit.SpawnVersion != version || !unit.IsAlive)
+                    {
+                        continue;
+                    }
+
+                    _attackers.TryGetValue(unit, out int count);
+                    float score = math.sqrt(distance) + 0.65f * count;
+
+                    if (score < best || (score == best && item.Index < choice))
+                    {
+                        best = score;
+                        choice = item.Index;
+                    }
+                }
+                while (_targets.TryGetNextValue(out item, ref iterator));
+            }
+        }
+
+        return choice;
+    }
+
     private void Schedule()
     {
         _requests.Clear();
@@ -233,7 +323,12 @@ internal sealed class CCombatTargetSearch : IDisposable
 
             Vector3 position = request.Unit.transform.position;
             _requests.Add(request);
-            _queries.Add(new SQuery { Position = new float2(position.x, position.z), Team = request.Unit.TeamId, Range = request.Range });
+            bool leader = request.Unit.Role == EUnitNavigationRole.Leader;
+            Vector3 pursuitOrigin = leader ? request.Unit.Navigation.PursuitOrigin : position;
+            float attack = request.Unit.Combat.AttackRadius;
+            _queries.Add(new SQuery { Position = new float2(position.x, position.z), Team = request.Unit.TeamId,
+                Origin = new float2(pursuitOrigin.x, pursuitOrigin.z), AttackSquared = attack * attack, LimitPursuit = leader,
+                Range = request.Range, IgnoredId = request.Unit.Combat.IgnoredTargetId });
         }
 
         _waiting.Clear();
@@ -258,6 +353,8 @@ internal sealed class CCombatTargetSearch : IDisposable
         }
 
         _lookup.Clear();
+        _positions.Clear();
+        _attackers.Clear();
         _targets.Clear();
         _targets.Capacity = math.max(_targets.Capacity, _cells.Count);
 
@@ -265,7 +362,7 @@ internal sealed class CCombatTargetSearch : IDisposable
         {
             CUnitManager unit = pair.Key;
 
-            if (unit == null || !unit.isActiveAndEnabled || unit.Retreating)
+            if (unit == null || !unit.isActiveAndEnabled)
             {
                 continue;
             }
@@ -273,7 +370,15 @@ internal sealed class CCombatTargetSearch : IDisposable
             Vector3 position = unit.transform.position;
             int bucket = pair.Value % _grid.Width / CellsPerBucket +
                 pair.Value / _grid.Width / CellsPerBucket * _columns;
-            _targets.Add(bucket, new STarget { Position = new float2(position.x, position.z), Team = unit.TeamId, Index = _lookup.Count });
+            _targets.Add(bucket, new STarget { Position = new float2(position.x, position.z), Team = unit.TeamId,
+                Index = _lookup.Count, Id = unit.GetInstanceID() });
+            _positions.Add(new float2(position.x, position.z));
+
+            if (unit.Role == EUnitNavigationRole.Enemy && !unit.Retreating && unit.Combat?.Target != null)
+            {
+                CountAttacker(unit.Combat.Target);
+            }
+
             _lookup.Add((unit, unit.SpawnVersion));
         }
 

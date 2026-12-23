@@ -48,13 +48,13 @@ MonoBehaviour:
     FocusExtra: 150
     WaveCharge: 20
     WaveRadius: 1.5
-    WaveHeal: 8
+    WaveHeal: 16
     WaveCooldown: 8
     MedicReduction: 20
     MedicMinimum: 1
     RescueLife: 1
     RescueTicks: 2
-    RescueHeal: 15
+    RescueHeal: 30
     RescueCooldown: 60
     RescueLock: 90
     PrecisionExtra: 50
@@ -100,7 +100,6 @@ MonoBehaviour:
     InspireSpeed: 20
     ImproviseCount: 4
     ImproviseRate: 10
-    RestHoldPosition: 1
     RestWindow: 4
     RestTravel: 0.5
     RestExtra: 0.8
@@ -112,25 +111,25 @@ MonoBehaviour:
     SlowRate: 35
     PreventRatio: 60
     PreventSeconds: 6
-    PreventCap: 15
+    PreventCap: 30
     MedicineRadius: 3
     MedicineSeconds: 5
-    MedicineHeal: 3
+    MedicineHeal: 6
     FirstAidThreshold: 40
-    FirstAidHeal: 20
+    FirstAidHeal: 40
     ClinicDelay: 1
-    ClinicHeal: 8
+    ClinicHeal: 16
     FourthPower: 100
     PushDistance: 1.5
     FinishDamage: 50
     FinishBoss: 25
     RefillLeader: 100
     RefillSquad: 50
-    BarrierShield: 12
-    BarrierCap: 25
+    BarrierShield: 24
+    BarrierCap: 50
     TowerReduction: 35
     SnackSeconds: 3
-    SnackHeal: 4
+    SnackHeal: 8
     RageAttack: 5
     RageInterval: 0.5
     RageCount: 5
@@ -141,12 +140,12 @@ MonoBehaviour:
     ComradeRatio: 50
     LastThreshold: 40
     LastSeconds: 5
-    LastShield: 20
+    LastShield: 40
     FightExtra: 1
     SpreadRadius: 2
     SpreadSeconds: 3
     SpreadCount: 2
-    SymbiosisHeal: 3
+    SymbiosisHeal: 6
     ParasiteWait: 1
     ParasiteArmor: 4
     ParasiteSeconds: 2

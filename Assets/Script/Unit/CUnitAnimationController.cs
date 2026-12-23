@@ -8,12 +8,13 @@ public class CUnitAnimationController : MonoBehaviour
 {
     private const float FullRateDistance = 12f;
     private const float FullRateScreenHeight = 0.025f;
-    private const float MediumRateScreenHeight = 0.0125f;
-    private const float LowRateScreenHeight = 0.006f;
-    private const float MediumPoseInterval = 1f / 30f;
-    private const float LowPoseInterval = 1f / 20f;
+    private const float MediumRateScreenHeight = 0.019f;
+    private const float LowRateScreenHeight = 0.012f;
+    private const float MediumPoseInterval = 1f / 24f;
+    private const float LowPoseInterval = 1f / 15f;
     private const float DistantPoseInterval = 1f / 10f;
-    private const float CombatPoseInterval = 1f / 24f;
+    private const float OffscreenPoseInterval = 1f / 8f;
+    private const float CombatPoseInterval = 1f / 20f;
     private const float AttackEndGuard = 0.1f;
     private const float CombatBlendDuration = 0.06f;
     private const float MovingWeaponWeight = 0.65f;
@@ -60,7 +61,7 @@ public class CUnitAnimationController : MonoBehaviour
     private double _nextPoseTime;
     private float _poseInterval;
     private double _fullRateUntil;
-    private int _poseFrame = -1;
+    private int _heldPoseFrame = -1;
     private float _posePhase;
     private float _originalAnimatorSpeed;
     private bool _poseScheduled;
@@ -89,7 +90,7 @@ public class CUnitAnimationController : MonoBehaviour
     private void OnDisable() => RestoreAutomaticAnimation(false);
 
     internal bool ShouldUpdateGrip(Animator animator) =>
-        animator != _animator || !_pacedGraph.IsValid() || _poseFrame == Time.frameCount;
+        _heldPoseFrame != Time.frameCount || animator != _animator;
 
     internal void ResetLocomotion()
     {
@@ -310,7 +311,10 @@ public class CUnitAnimationController : MonoBehaviour
 
         bool carryingWhileMoving = IsMovingForPose &&
             (_requestedWeaponState == EUnitCombatState.Hold || _requestedWeaponState == EUnitCombatState.Pursue || _aimSuppressed);
-        float blendStep = Time.deltaTime / WeaponWeightBlendDuration;
+        // Finish restoring both arm layers by the end of the aim transition.
+        bool aiming = !_aimSuppressed && (_requestedWeaponState == EUnitCombatState.Aim ||
+            _requestedWeaponState == EUnitCombatState.Attack);
+        float blendStep = Time.deltaTime / (aiming ? CombatBlendDuration : WeaponWeightBlendDuration);
         float weaponTarget = _defaultWeaponWeight * (carryingWhileMoving ? MovingWeaponWeight : 1f);
         BlendLayerWeight(_weaponLayer, weaponTarget, blendStep * _defaultWeaponWeight * (1f - MovingWeaponWeight));
 
@@ -393,11 +397,16 @@ public class CUnitAnimationController : MonoBehaviour
             }
 
             _poseScheduled = true;
-            _poseFrame = Time.frameCount;
         }
-        else if (alreadyPlaying)
+        else
         {
-            _pacedGraph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+            // Keep the corrected arm and the weapon anchor together until the next pose.
+            _heldPoseFrame = Time.frameCount;
+
+            if (alreadyPlaying)
+            {
+                _pacedGraph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+            }
         }
     }
 
@@ -438,19 +447,19 @@ public class CUnitAnimationController : MonoBehaviour
 
         Vector3 center = transform.position + Vector3.up * _poseBoundsRadius;
 
-        foreach (Plane plane in CameraPlanes)
-        {
-            if (plane.GetDistanceToPoint(center) < -_poseBoundsRadius)
-            {
-                return DistantPoseInterval;
-            }
-        }
-
         Vector3 relativePosition = center - _cameraPosition;
 
         if (relativePosition.sqrMagnitude <= FullRateDistance * FullRateDistance)
         {
             return 0f;
+        }
+
+        foreach (Plane plane in CameraPlanes)
+        {
+            if (plane.GetDistanceToPoint(center) < -_poseBoundsRadius)
+            {
+                return OffscreenPoseInterval;
+            }
         }
 
         // Project the unit's diameter at the near side of its bounds to estimate its screen height.
@@ -507,6 +516,7 @@ public class CUnitAnimationController : MonoBehaviour
 
     private void RestoreAutomaticAnimation(bool catchUp)
     {
+        _heldPoseFrame = -1;
         RestoreAnimatorSpeed();
 
         if (!_pacedGraph.IsValid())

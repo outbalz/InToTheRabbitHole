@@ -19,16 +19,16 @@ MonoBehaviour:
   StartingResidents: 1
   Level2:
     Model: {fileID: 7650315925845614442, guid: cd33dbffbddd06245ab0de10919cbd5a, type: 3}
-    Cost: 50
+    Cost: 85
     DelayMultiplier: 1
-    ExtraSupport: 2
+    ExtraSupport: 1
     RefillDiscount: 0
     ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   Level3:
     Model: {fileID: 7964123082393468120, guid: 3b9ca6fdddca37346bfbace96eedcc50, type: 3}
-    Cost: 100
+    Cost: 215
     DelayMultiplier: 1
     ExtraSupport: 2
     RefillDiscount: 0
@@ -37,16 +37,16 @@ MonoBehaviour:
     ExtraDetectionRadius: 0
   Level4:
     Model: {fileID: 7308238722823716640, guid: ba6eac0b908257747928d98d02f42d33, type: 3}
-    Cost: 150
+    Cost: 585
     DelayMultiplier: 0.85
-    ExtraSupport: 2
+    ExtraSupport: 1
     RefillDiscount: 0
     ExtraGuards: 1
     ExtraDefenseRadius: 0
     ExtraDetectionRadius: 0
   Level5:
     Model: {fileID: 8236830546664427668, guid: 49b45047b9da82f4b80a088ff109782b, type: 3}
-    Cost: 200
+    Cost: 1380
     DelayMultiplier: 0.85
     ExtraSupport: 2
     RefillDiscount: 0
@@ -59,7 +59,7 @@ MonoBehaviour:
     - rid: 4022787943878623392
       type: {class: SOBuildingProgression/CHall, ns: , asm: Assembly-CSharp}
       data:
-        SupportCapacity: 8
+        SupportCapacity: 6
         RespawnDelay: 8
         BaseCost: 60
         CostStep: 30

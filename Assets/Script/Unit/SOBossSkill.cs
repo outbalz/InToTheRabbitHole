@@ -10,7 +10,8 @@ public sealed class SOBossSkill : ScriptableObject
     [Min(0.1f)] public float Radius = 5;
     [Min(0)] public float Range = 10;
     [Min(0)] public float AttackPercent;
-    [Range(0, 100)] public float HealPercent;
+    [UnityEngine.Serialization.FormerlySerializedAs("HealPercent")]
+    [InspectorName("기본 회복량 (HP)"), Min(0)] public float HealAmount;
     [Range(0, 100)] public float HealthThreshold = 35;
     [Min(0)] public int CarrotCost = 10;
     [Min(0)] public float FieldSeconds = 5;

@@ -69,7 +69,7 @@ internal sealed class CNavigationScheduler : IDisposable
     private readonly List<int> _probeCells = new List<int>();
     private readonly HashSet<int> _routeCells = new HashSet<int>();
     private readonly Queue<int> _localFrontier = new Queue<int>();
-    private readonly Dictionary<int, int> _localFirstSteps = new Dictionary<int, int>();
+    private readonly Dictionary<int, int> _localLinks = new Dictionary<int, int>();
     private CEnemyMarchObjective _objective;
     private NativeArray<int> _objectiveFlow;
     private NativeArray<int> _objectiveHeap;
@@ -114,6 +114,8 @@ internal sealed class CNavigationScheduler : IDisposable
         }
 
     }
+
+    internal CEnemyMarchObjective Objective => _objective;
 
     public int ObjectiveStep(int cell)
     {
@@ -319,21 +321,24 @@ internal sealed class CNavigationScheduler : IDisposable
         return _map.Regions[cell] >= 0 ? cell : -1;
     }
 
-    internal bool CanStop(CUnitManager unit, int cell, bool allowAlliedSupport = false)
+    internal bool CanSpawnRecruit(int cell, float radius, bool support) =>
+        IsClearForBuilding(cell) && CanStop(null, cell, false, radius, support);
+
+    internal bool CanStop(CUnitManager unit, int cell, bool allowAlliedSupport = false) =>
+        CanStop(unit, cell, allowAlliedSupport, unit.Navigation.OccupancyRadius, unit.Role == EUnitNavigationRole.Support);
+
+    private bool CanStop(CUnitManager unit, int cell, bool allowAlliedSupport, float radius, bool checkFormation)
     {
-        bool checkFormation = unit.Role == EUnitNavigationRole.Support;
 
         if (cell < 0 || BlocksStop(unit, _stops[cell], allowAlliedSupport) ||
             (_goals[cell] != null && _goals[cell] != unit) ||
             (checkFormation && _formationGoals[cell] != null && _formationGoals[cell] != unit) ||
-            (_transitCounts[cell] > 0 && _transitTeams[cell] != unit.TeamId))
+            (_transitCounts[cell] > 0 && (unit == null || _transitTeams[cell] != unit.TeamId)))
         {
             return false;
         }
 
-        float radius = unit.Navigation.OccupancyRadius;
-
-        if (_goals[cell] == unit && _yieldingSupports.TryGetValue(cell, out CUnitManager support) &&
+        if (unit != null && _goals[cell] == unit && _yieldingSupports.TryGetValue(cell, out CUnitManager support) &&
             support != null && support.isActiveAndEnabled)
         {
             Vector3 offset = support.transform.position - Position(cell);
@@ -497,7 +502,7 @@ internal sealed class CNavigationScheduler : IDisposable
             : null;
     }
 
-    public int ClaimGoal(CUnitManager unit, int requested, int start)
+    public int ClaimGoal(CUnitManager unit, int requested, int start, bool expand = false)
     {
 
         if (requested < 0)
@@ -520,6 +525,11 @@ internal sealed class CNavigationScheduler : IDisposable
         }
 
         int goal = FindStopNear(unit, requested, start, 4);
+
+        for (int radius = 8; expand && goal < 0 && radius <= 12; radius += 4)
+        {
+            goal = FindStopNear(unit, requested, start, radius);
+        }
 
         if (goal >= 0)
         {
@@ -579,7 +589,7 @@ internal sealed class CNavigationScheduler : IDisposable
         return best;
     }
 
-    public int ClaimPursuitGoal(CUnitManager unit, int start, Vector3 target, float range)
+    public int ClaimPursuitGoal(CUnitManager unit, int start, Vector3 target, float range, int excluded)
     {
         Vector3 extent = new Vector3(range, 0f, range);
         _grid.GetXY(target - extent, out int minX, out int minY);
@@ -600,7 +610,7 @@ internal sealed class CNavigationScheduler : IDisposable
                 int cell = x + y * _grid.Width;
                 float targetDistance = PlanarDistanceSquared(Position(cell), target);
 
-                if (cell == start || targetDistance > rangeSquared || !_map.AreConnected(start, cell))
+                if (cell == start || cell == excluded || targetDistance > rangeSquared || !_map.AreConnected(start, cell))
                 {
                     continue;
                 }
@@ -608,7 +618,8 @@ internal sealed class CNavigationScheduler : IDisposable
                 float cost = CGridSteps.Distance(start, cell, _grid.Width) +
                     (targetDistance > preferredSquared ? 10f : 0f);
 
-                if (cost >= bestCost || !CanStop(unit, cell))
+                if (cost >= bestCost || (unit.Role == EUnitNavigationRole.Leader && !unit.Combat.InPursuitArea(Position(cell))) ||
+                    !CanStop(unit, cell))
                 {
                     continue;
                 }
@@ -628,12 +639,35 @@ internal sealed class CNavigationScheduler : IDisposable
     }
 
     public bool IsUsablePursuitGoal(CUnitManager unit, int goal, Vector3 target, float range) =>
-        PlanarDistanceSquared(Position(goal), target) <= range * range && CanStop(unit, goal);
+        PlanarDistanceSquared(Position(goal), target) <= range * range && CanStop(unit, goal) &&
+        (unit.Role != EUnitNavigationRole.Leader || unit.Combat.InPursuitArea(Position(goal)));
 
-    public int FindStopNear(CUnitManager unit, int requested, int start, int radius)
+    internal bool HasClearLine(int from, int to)
+    {
+        Vector2Int origin = Coordinates(from);
+        Vector2Int delta = Coordinates(to) - origin;
+        int steps = Mathf.Max(Mathf.Abs(delta.x), Mathf.Abs(delta.y));
+        int previous = from;
+
+        for (int i = 1; i <= steps; i++)
+        {
+            int next = WalkableCell(origin + Vector2Int.RoundToInt((Vector2)delta * (i / (float)steps)));
+
+            if (next < 0 || !CGridSteps.CanStep(previous, next, _grid.Width, _map.Regions))
+            {
+                return false;
+            }
+
+            previous = next;
+        }
+
+        return true;
+    }
+
+    public int FindStopNear(CUnitManager unit, int requested, int start, int radius, int anchor = -1)
     {
 
-        if (CanStop(unit, requested))
+        if (CanStop(unit, requested) && (anchor < 0 || HasClearLine(anchor, requested)))
         {
             return requested;
         }
@@ -660,7 +694,8 @@ internal sealed class CNavigationScheduler : IDisposable
                 int candidate = WalkableCell(point);
                 int travel = (point - origin).sqrMagnitude;
 
-                if (!CanStop(unit, candidate) || (distance == bestDistance && travel >= bestTravel))
+                if (!CanStop(unit, candidate) || (distance == bestDistance && travel >= bestTravel) ||
+                    (anchor >= 0 && !HasClearLine(anchor, candidate)))
                 {
                     continue;
                 }
@@ -675,9 +710,15 @@ internal sealed class CNavigationScheduler : IDisposable
         return best;
     }
 
-    public int ClaimFormationGoal(CUnitManager unit, int requested, int start, int radius)
+    public int ClaimFormationGoal(CUnitManager unit, int requested, int start, int radius, int anchor)
     {
-        int goal = requested >= 0 ? FindStopNear(unit, requested, start, radius) : -1;
+        int goal = requested >= 0 ? FindStopNear(unit, requested, start, radius, anchor) : -1;
+
+        if (goal < 0)
+        {
+            goal = FindStopNear(unit, anchor, start, 8, anchor);
+        }
+
 
         if (goal >= 0)
         {
@@ -697,12 +738,83 @@ internal sealed class CNavigationScheduler : IDisposable
 
     }
 
+    // A stalled boss may traverse friendly ranks, never occupy them or skip a terrain step.
+    internal int ReserveQueueExit(CUnitManager unit, int from, Vector3 target, List<int> waypoints, List<int> swept,
+        bool passFriendlyRanks)
+    {
+        int maxSteps = passFriendlyRanks ? 10 : 5;
+        float bestDistance = PlanarDistanceSquared(Position(from), target);
+        int best = -1;
+        _localFrontier.Clear();
+        _localLinks.Clear();
+        _localFrontier.Enqueue(from);
+        _localLinks.Add(from, from);
+
+        for (int depth = 0; depth < maxSteps && best < 0 && _localFrontier.Count > 0; depth++)
+        {
+            int count = _localFrontier.Count;
+
+            for (int i = 0; i < count; i++)
+            {
+                int cell = _localFrontier.Dequeue();
+
+                for (int j = 0; j < 8; j++)
+                {
+                    int next = CGridSteps.Neighbor(cell, j, _grid.Width, _grid.Height);
+
+                    if (_localLinks.ContainsKey(next) ||
+                        !(passFriendlyRanks ? CanTravelStep(unit, cell, next) : OpenQueueStep(unit, cell, next)))
+                    {
+                        continue;
+                    }
+
+                    _localLinks.Add(next, cell);
+                    _localFrontier.Enqueue(next);
+                    float distance = PlanarDistanceSquared(Position(next), target);
+
+                    if (distance < bestDistance && (!passFriendlyRanks || CanStop(unit, next)))
+                    {
+                        bestDistance = distance;
+                        best = next;
+                    }
+                }
+            }
+        }
+
+        if (best < 0)
+        {
+            return -1;
+        }
+
+        _probeCells.Clear();
+
+        for (int cell = best; cell != from; cell = _localLinks[cell])
+        {
+            _probeCells.Add(cell);
+        }
+
+        _probeCells.Reverse();
+        return TryReserveRoute(unit, from, best, _probeCells, waypoints, swept) ? best : -1;
+    }
+
+    private bool OpenQueueStep(CUnitManager unit, int from, int next)
+    {
+        if (next < 0 || _transitCounts[next] != 0 || !CanTravelStep(unit, from, next) || !CanStop(unit, next))
+        {
+            return false;
+        }
+
+        Vector2Int delta = Coordinates(next) - Coordinates(from);
+        return delta.x == 0 || delta.y == 0 ||
+            (_stops[from + delta.x] == null && _stops[next - delta.x] == null);
+    }
+
     public int LocalStep(CUnitManager unit, int from, int goal, float radius)
     {
         _localFrontier.Clear();
-        _localFirstSteps.Clear();
+        _localLinks.Clear();
         _localFrontier.Enqueue(from);
-        _localFirstSteps.Add(from, from);
+        _localLinks.Add(from, from);
         Vector2Int origin = Coordinates(from);
         Vector2Int target = Coordinates(goal);
         Vector2Int delta = target - origin;
@@ -726,7 +838,7 @@ internal sealed class CNavigationScheduler : IDisposable
         while (_localFrontier.Count > 0)
         {
             int cell = _localFrontier.Dequeue();
-            int first = _localFirstSteps[cell];
+            int first = _localLinks[cell];
             int distance = (target - Coordinates(cell)).sqrMagnitude;
 
             if (first != from && distance < bestDistance)
@@ -744,7 +856,7 @@ internal sealed class CNavigationScheduler : IDisposable
             {
                 int next = CGridSteps.Neighbor(cell, direction, _grid.Width, _grid.Height);
 
-                if (next < 0 || _localFirstSteps.ContainsKey(next))
+                if (next < 0 || _localLinks.ContainsKey(next))
                 {
                     continue;
                 }
@@ -758,7 +870,7 @@ internal sealed class CNavigationScheduler : IDisposable
                 }
 
                 int landing = first == from && CanReachStop(unit, from, next, radius) ? next : first;
-                _localFirstSteps.Add(next, landing);
+                _localLinks.Add(next, landing);
                 _localFrontier.Enqueue(next);
             }
 
@@ -787,11 +899,67 @@ internal sealed class CNavigationScheduler : IDisposable
             CollectRoute(unit, from, to, null, null);
     }
 
+    internal bool TryHalt(CUnitManager unit, int reserved, int current)
+    {
+        if (current < 0 || reserved < 0 || _stops[reserved] != unit ||
+            _map.Regions[current] < 0 || !CanStop(unit, current))
+        {
+            return false;
+        }
+
+        _stops[reserved] = null;
+        _stops[current] = unit;
+        return true;
+    }
+
+    internal int WithdrawalGoal(int from, Vector3 exit)
+    {
+        int exact = Cell(exit);
+
+        if (CanReach(from, exact))
+        {
+            return exact;
+        }
+
+        _grid.GetXY(exit, out int x, out int z);
+        int range = Mathf.CeilToInt(2.5f / CellSize);
+        float best = 2.5f * 2.5f;
+        int goal = -1;
+
+        for (int row = z - range; row <= z + range; row++)
+        {
+            for (int column = x - range; column <= x + range; column++)
+            {
+                int cell = WalkableCell(new Vector2Int(column, row));
+
+                if (!CanReach(from, cell))
+                {
+                    continue;
+                }
+
+                float distance = PlanarDistanceSquared(Position(cell), exit);
+
+                if (distance <= best)
+                {
+                    best = distance;
+                    goal = cell;
+                }
+            }
+        }
+
+        return goal;
+    }
+
     public int Register(CUnitManager unit)
     {
         _largestStopRadius = Mathf.Max(_largestStopRadius, unit.Navigation.OccupancyRadius);
         Vector3 position = unit.transform.position;
         int cell = Cell(position);
+
+        if (unit.Retreating && cell >= 0)
+        {
+            return cell;
+        }
 
         if (CanSpawnAt(unit, cell))
         {
@@ -801,7 +969,7 @@ internal sealed class CNavigationScheduler : IDisposable
 
         int best = FindNearestSpawnCell(unit, position);
 
-        if (best >= 0)
+        if (best >= 0 && !unit.Retreating)
         {
             _stops[best] = unit;
         }
@@ -1205,6 +1373,7 @@ internal sealed class CNavigationScheduler : IDisposable
             slot.Job.Start = start;
             slot.Job.Goal = request.Mode == ENavigationSearch.FlowField ? start : request.Goal;
             slot.Job.Mode = request.Mode;
+            slot.Job.ExactPath = request.Unit.Role == EUnitNavigationRole.Support;
             slot.Job.Stamp++;
             slot.Handle = slot.Job.Schedule();
             slot.Running = true;

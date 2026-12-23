@@ -264,7 +264,7 @@ public sealed class CSettlementHud : MonoBehaviour
         }
 
         CSettlement site = Village.Towns[_town];
-        Town.text = site.Name + (site.Disabled ? " · 비활성" : " 정착지");
+        Town.text = site.Name + (site.Disabled ? " · 전초기지 파손" : " 정착지");
         Previous.interactable = Next.interactable = _draft.Count > 1;
         Portrait.texture = site.Hall?.Portrait;
         Portrait.enabled = Portrait.texture != null;
@@ -364,7 +364,7 @@ public sealed class CSettlementHud : MonoBehaviour
     private static string EffectText(int id, float power) => id switch
     {
         0 => $"아군 공격력 +{power:0.##}%",
-        1 => $"아군이 매초 최대 체력의 {power:0.##}% 회복",
+        1 => $"아군이 매초 체력 {power:0.##} 회복",
         2 => $"보호 중인 전초기지의 받는 피해 −{power:0.##}%",
         3 => power >= 100 ? "즉시 부활" : $"남은 부활 시간 −{power:0.##}%",
         4 => $"신단 피해 감소 {power:0.##}%",

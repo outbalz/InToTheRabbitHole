@@ -123,8 +123,11 @@ public sealed class CBuildingProgressionEditor : Editor
                 Draw(settings, "RepairCost", "복구 비용 (당근)");
                 Draw(settings, "RestoreSeconds", "완전 복구 시간 (초, 피격 제외)");
                 Draw(settings, "RepairSafetyRadius", "복구 시 적 확인 반경 (m)");
-                Draw(settings, "GuardRepairPerSecond", "배속 토끼당 초당 수리량");
-                Draw(settings, "RepairDelay", "피격 후 수리 대기 (초)");
+                Draw(settings, "BaseRepairPercent", "기본 수리 (% 최대 체력/초)");
+                Draw(settings, "FullGuardRepairPercent", "주둔율 100% 추가 수리 (%/초)");
+                Draw(settings, "CombatRepairEfficiency", "교전 중 수리 효율 (%)");
+                Draw(settings, "HitRepairEfficiency", "직접 피격 중 수리 효율 (%)");
+                Draw(settings, "RepairDelay", "피격 효율 적용 시간 (초)");
                 Draw(settings, "FireThreshold", "화재 시작 체력 비율");
                 Draw(settings, "FireEffect", "화재 파티클");
                 Draw(settings, "StatusPrefab", "체력 및 복구 표시");

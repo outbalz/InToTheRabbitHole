@@ -121,7 +121,14 @@ public sealed partial class CRecruitmentBuilding
         {
             _emergencyTicks--;
             _nextHeal++;
+            float previous = Durability;
             Durability = Mathf.Min(MaxDurability, Durability + MaxDurability * Rules.RepairHeal * 0.01f);
+
+            if (PostStats != null)
+            {
+                PostStats.EmergencyRepair += Durability - previous;
+            }
+
             RefreshFire();
         }
 

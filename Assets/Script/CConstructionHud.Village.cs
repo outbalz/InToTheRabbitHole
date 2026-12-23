@@ -18,11 +18,9 @@ public sealed partial class CConstructionHud
     private CCarrotShrine _shrine;
     [Header("Village HUD")]
     [SerializeField] private Button _shrineButton, _upgrade;
-    [SerializeField] private Button _demolish;
-    [SerializeField] private TMP_Text _demolishLabel;
-    private CRecruitmentBuilding _pendingDemolition;
-    private float _confirmUntil;
-    private int _confirmedRefund;
+    [SerializeField] private Button _cultivate;
+    [SerializeField] private TMP_Text _cultivateLabel;
+    private CSunpatch _pendingPatch;
     [SerializeField] private TMP_Text _tier, _score, _remain, _notice, _rewardTitle, _upgradeLabel;
     [SerializeField] private RectTransform _rewards;
     [Header("적 보스 공세와 엔딩")]
@@ -155,6 +153,22 @@ public sealed partial class CConstructionHud
             Bind(facility, () => BuildingTip(index, label.text));
         }
 
+        if (_cultivate != null)
+        {
+            _cultivate.onClick.AddListener(() =>
+            {
+                if (_shownBuilding != null && _selection.SelectedBuilding == _shownBuilding &&
+                    _construction.TryCultivate(_shownBuilding, _pendingPatch))
+                {
+                    _pendingPatch = null;
+                    _nextBuildingRefresh = 0;
+                }
+            });
+
+            Bind((RectTransform)_cultivate.transform, () =>
+                "가까운 자생지 한 곳을 개척합니다.\n전초기지 강화에 따라 수입이 증가합니다.\n파손 시 생산이 멈추고 복구 후 다시 시작합니다.");
+        }
+
         _upgrade.onClick.AddListener(() =>
         {
             if (_shownBuilding != null && _selection.SelectedBuilding == _shownBuilding)
@@ -171,12 +185,6 @@ public sealed partial class CConstructionHud
             }
         });
 
-        if (_demolish != null)
-        {
-            _demolish.onClick.AddListener(RequestDemolition);
-            Bind((RectTransform)_demolish.transform, DemolitionTip);
-        }
-
         BindArmory();
 
         if (_pauseButton != null)
@@ -188,54 +196,12 @@ public sealed partial class CConstructionHud
                 _nextRefresh = 0;
             });
             Bind((RectTransform)_pauseButton.transform, () => _manualPause ? "다시 재생" : "일시정지");
-            BindTool(_upgradeTool, EBuildingTool.Upgrade, "연속 강화\nShift + 클릭으로 모든 정착지의 같은 종류·같은 레벨 건물을 한 단계 강화합니다.\n강화 가능한 건물만 포함 · 우클릭 종료");
+            BindTool(_upgradeTool, EBuildingTool.Upgrade, "업그레이드\nShift + 클릭으로 모든 정착지의 같은 종류·같은 레벨 건물을 한 단계 강화합니다.\n강화 가능한 건물만 포함 · 우클릭 종료");
             BindTool(_demolitionTool, EBuildingTool.Demolish, "연속 철거\n클릭 즉시 건설·강화 비용을 전액 돌려받습니다.\n보스 홀·전초기지 제외 · 우클릭 종료");
         }
         BindRewards();
         BindCandidateTips();
         Bind((RectTransform)_upgrade.transform, UpgradeTip);
-    }
-
-    private bool Confirming(CRecruitmentBuilding building) =>
-        _pendingDemolition == building && Time.unscaledTime < _confirmUntil && _confirmedRefund == building.Refund;
-
-    private void RequestDemolition()
-    {
-        CRecruitmentBuilding building = _shownBuilding;
-
-        if (building == null || building != _selection.SelectedBuilding || !building.CanDemolish)
-        {
-            return;
-        }
-
-        if (!Confirming(building))
-        {
-            _pendingDemolition = building;
-            _confirmUntil = Time.unscaledTime + 4f;
-            _confirmedRefund = building.Refund;
-            _nextBuildingRefresh = 0;
-            return;
-        }
-
-        if (_construction.Demolish(building))
-        {
-            _pendingDemolition = null;
-            _selection.ClearBuildingSelection();
-            _buildingPanel.SetActive(false);
-            Announce($"{building.DisplayName} 철거 · {CResourceText.Carrot} +{_confirmedRefund}");
-        }
-    }
-
-    private string DemolitionTip()
-    {
-        if (_shownBuilding == null)
-        {
-            return "";
-        }
-
-        string detail = _shownBuilding.IsHouse ? "\n기존 부하는 전사할 때까지 남습니다." :
-            _shownBuilding.Armory != null ? "\n공유 연구는 유지되며 연구비는 제외됩니다." : "";
-        return $"건설·강화 비용 전액 환불  ·  {CResourceText.Carrot} {_shownBuilding.Refund}{detail}\n4초 안에 한 번 더 누르면 철거합니다.";
     }
 
     private string ShrineTip()
@@ -245,6 +211,25 @@ public sealed partial class CConstructionHud
             "적을 처치하면 진척도가 오릅니다. 신단이 공격받아 진척도가 소진되면 한 단계 내려갑니다." :
             _construction.SelectedOption >= 0 ? "건설 배치를 마친 뒤 강화하세요." :
             _shrine.FirstVisit ? "눌러서 강화하고 보상을 선택하세요." : "재강화 시 기존 보상을 유지합니다.";
+
+        if (_shrine.MinimumWaves > 0)
+        {
+            message += $"\n이번 단계 웨이브 {_shrine.WavesStarted} / 최소 {_shrine.MinimumWaves}회";
+        }
+
+        CEnemyWaveSpawner waves = _shrine.AssaultSource;
+
+        if (_directionWarning.Length > 0)
+        {
+            message += "\n" + _directionWarning;
+        }
+
+        for (int i = 0; waves != null && i < waves.ForecastCount; i++)
+        {
+            SOUnitDefinition boss = waves.ForecastAt(i, out string direction);
+            message += $"\n강화 후 · {direction}에서 {boss.DisplayName} 등장";
+        }
+
         return $"당근 신단  Lv. {_shrine.Level}\n{message}";
     }
 
@@ -297,12 +282,18 @@ public sealed partial class CConstructionHud
         _paused = pause;
     }
 
+    private string _directionWarning = "";
+
     private void RefreshShrine()
     {
+        string warning = _shrine.AtMaximum || _shrine.AssaultSource == null ? "" :
+            _shrine.AssaultSource.ExpansionWarning(_shrine.Level);
+        _directionWarning = warning.Length == 0 ? "" : $"<color=#FFB361>경고  {warning}</color>";
         _tier.text = $"Lv. {_shrine.Level}";
-        _score.text = $"{_shrine.Progress} / {_shrine.Required}";
+        _score.text = _shrine.Required >= 10000 ? $"{_shrine.Progress}/{_shrine.Required}" : $"{_shrine.Progress} / {_shrine.Required}";
         _remain.text = _shrine.BossActive ? "보스 처치 필요" : _shrine.AtMaximum ? "최고 레벨" : _shrine.Ready ? "강화하기 ↑" :
-            $"강화까지 {_shrine.Required - _shrine.Progress}";
+            _shrine.Progress >= _shrine.Required && _shrine.WaitingForWaves ?
+            $"웨이브 {_shrine.WavesStarted}/{_shrine.MinimumWaves}" : $"강화까지 {_shrine.Required - _shrine.Progress}";
         _remain.color = _shrine.Ready ? Gold : Color.white;
         _progress.SetValue((float)_shrine.Progress / _shrine.Required, _shrine.Ready, shrine: true);
         _rewards.gameObject.SetActive(_shrine.Choosing);
@@ -421,7 +412,9 @@ public sealed partial class CConstructionHud
 
         if (Time.unscaledTime > _noticeUntil)
         {
-            _notice.text = _shrine.Respite > 0 ? $"재정비  {Mathf.CeilToInt(_shrine.Respite)}초" : "";
+            _notice.text = _shrine.Withdrawing ? CCarrotShrine.WithdrawalText :
+                _shrine.Respite > 0 ? $"재정비  {Mathf.CeilToInt(_shrine.Respite)}초" :
+                !_shrine.Choosing && _shrine.Progress >= _shrine.Required * 0.75f ? _directionWarning : "";
         }
 
         RefreshPortraits();
@@ -439,6 +432,28 @@ public sealed partial class CConstructionHud
             tip.Panel.anchoredPosition = new Vector2(x, -Mathf.Clamp(top, 10, root.rect.height - size.y - 10));
         }
 
+    }
+
+    private void RefreshCultivation(CRecruitmentBuilding building)
+    {
+        if (_cultivate == null)
+        {
+            return;
+        }
+
+        _pendingPatch = _construction.NextPatch(building, out float income);
+        _cultivate.transform.parent.gameObject.SetActive(_pendingPatch != null);
+
+        if (_pendingPatch != null)
+        {
+            _cultivate.interactable = _wallet.Balance >= building.CultivationCost;
+            _cultivateLabel.text = $"자생지 개척  {CResourceText.Carrot} {building.CultivationCost}  (+{building.SunpatchIncome:0.##}/초)";
+        }
+
+        if (income > 0)
+        {
+            _buildingLevel.text += $"   ·   자생지 {CResourceText.Carrot} +{income:0.##}/초";
+        }
     }
 
     private void RefreshUpgradeButton()
@@ -568,7 +583,7 @@ public sealed partial class CConstructionHud
             if (CanSelectPortrait(slot) && _selection.SelectionCamera != null &&
                 _selection.SelectionCamera.TryGetComponent(out CRTSCameraController controller))
             {
-                controller.FocusOn(slot.Unit.transform.position);
+                controller.FocusOn(slot.Unit);
             }
         };
 

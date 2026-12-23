@@ -28,8 +28,8 @@ MonoBehaviour:
   _role: 0
   _pushPriority: 10
   _teamId: 0
-  _maximumHealth: 120
-  _armor: 10
+  _maximumHealth: 140
+  _armor: 11
   _formationPairsPerRow: 3
   _formationSideSpacing: 2
   _chaseRange: 13
@@ -37,7 +37,7 @@ MonoBehaviour:
     _type: 1
     _attackPower: 25
     _areaRadius: 0
-    _maximumRange: 9
+    _maximumRange: 10.8
     _damageByDistance:
       serializedVersion: 2
       m_Curve:
@@ -69,11 +69,16 @@ MonoBehaviour:
     _reloadTime: 1.9
     _armorPenetration: 16
   LeaderDefense:
-    GuardRadius: 5
+    GuardRadius: 6.5
+    EarlyGuardHealthPercent: 70
+    EarlyGuardSharePercent: 35
     GuardHealthPercent: 50
-    GuardSharePercent: 40
+    GuardSharePercent: 65
     CriticalHealthPercent: 25
-    CriticalSharePercent: 80
+    CriticalSharePercent: 88
+    RespawnReduction: 60
+    RespawnSeconds: 6
+    RespawnFade: 2
     CombatRegenPercentPerSecond: 0.5
     RestRegenPercentPerSecond: 2
     RestDelaySeconds: 5

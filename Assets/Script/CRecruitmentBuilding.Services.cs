@@ -61,6 +61,7 @@ public sealed partial class CRecruitmentBuilding
             total.Attack += percent;
             total.ArmorPercent += percent;
             total.MovePercent += percent;
+            unit.SetSquadResearch(percent);
             unit.Stats.BindHall(this, _wallet.Shrine, _village);
             unit.Stats.SetResearch(PassivePower, SkillPower);
         }
@@ -137,7 +138,7 @@ public sealed partial class CRecruitmentBuilding
     internal void Research(int index)
     {
         if (!isActiveAndEnabled || Armory == null || index < 0 || index >= 3 ||
-            ResearchLevels[index] >= LimitFor(index) || !_wallet.TrySpend(ResearchCost(index, Discount)))
+            ResearchLevels[index] >= LimitFor(index) || !_wallet.TrySpend(ResearchCost(index, Discount), "무기고 연구"))
         {
             return;
         }

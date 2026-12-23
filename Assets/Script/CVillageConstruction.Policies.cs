@@ -22,6 +22,9 @@ public sealed partial class CVillageConstruction
     private float _nextPolicyScan, _lastPolicyScan;
     private double _owed;
     private bool _suspended, _zoneEffects;
+    [SerializeField, Min(0), InspectorName("전초기지 교전 시 대장 탐색 거리 (m)")]
+    private float _alertRange = 24f;
+    private bool _defenseAlert, _spatialPolicies;
     private int _alliedTeam;
     private readonly int[] _offeredFrame = new int[6];
 
@@ -125,6 +128,7 @@ public sealed partial class CVillageConstruction
         int needed = _suspended ? PlannedExpense : Mathf.Max(1, (int)_owed);
         _suspended = PlannedExpense > 0 && _wallet.Balance < needed;
         _wallet.SetExpense(_suspended ? 0 : PlannedExpense);
+        CGameplayStats.Active?.ClearRates();
         bool spatial = false;
 
         foreach (CSettlement town in Towns)
@@ -132,6 +136,7 @@ public sealed partial class CVillageConstruction
             for (int i = 0; i < 7; i++)
             {
                 int amount = !_suspended && town.Allows(i) ? town.Budget[i] : 0;
+                CGameplayStats.Active?.Rate(i, Mathf.Clamp(amount, 0, Ruleset.Policy(i).Max));
                 town.Policy[i] = Ruleset.Policy(i).At(amount);
 
                 if (i == 1)
@@ -143,15 +148,27 @@ public sealed partial class CVillageConstruction
             spatial |= town.Policy[0] + town.Policy[1] + town.Policy[6] + town.Regen > 0;
         }
 
+        _spatialPolicies = spatial;
+        _defenseAlert = false;
+
+        foreach (CSettlement town in Towns)
+        {
+            if (town.Outpost != null && town.Outpost.InCombat)
+            {
+                _defenseAlert = true;
+                break;
+            }
+        }
+
         _policyZones.Clear();
 
-        if (spatial)
+        if (spatial || _defenseAlert || CGameplayStats.Active != null)
         {
             _policyZones.Add(new SZone(ShrineCenter, _shrineBuildRadius, _central));
 
             foreach (CRecruitmentBuilding b in _built)
             {
-                if (b == null || !b.isActiveAndEnabled || b.Settlement == _central || b.Settlement.Disabled || b.IsRuined)
+                if (b == null || !b.isActiveAndEnabled || b.Settlement == _central || !b.ExpansionEnabled)
                 {
                     continue;
                 }
@@ -166,7 +183,10 @@ public sealed partial class CVillageConstruction
         }
     }
 
-    private CSettlement TownAt(Vector3 world)
+    internal bool InsideCentralTown(Vector3 world) =>
+        CNavigationScheduler.PlanarDistanceSquared(world, ShrineCenter) <= _shrineBuildRadius * _shrineBuildRadius;
+
+    internal CSettlement TownAt(Vector3 world)
     {
         Vector2 point = new(world.x, world.z);
         CSettlement result = null;
@@ -198,10 +218,12 @@ public sealed partial class CVillageConstruction
             return;
         }
 
+        CGameplayStats.Active?.Operations(Ruleset, Time.deltaTime);
+        CGameplayStats.Active?.DistrictOperations(Towns, _suspended, Time.deltaTime);
         _owed += _wallet.Expense * (double)Time.deltaTime;
         int due = (int)_owed;
 
-        if (due > 0 && _wallet.TrySpend(due))
+        if (due > 0 && _wallet.TrySpend(due, "정책"))
         {
             _owed -= due;
         }
@@ -278,7 +300,18 @@ public sealed partial class CVillageConstruction
             }
         }
 
-        bool apply = _policyZones.Count > 0 || Blessing(0) > 0 || Blessing(1) > 0;
+        if (_defenseAlert)
+        {
+            foreach (CUnitManager leader in map.RegisteredUnits)
+            {
+                if (leader.Role == EUnitNavigationRole.Leader && IsAlly(leader) && leader.Combat != null)
+                {
+                    leader.Combat.Alert(TownAt(leader.transform.position)?.Outpost, _alertRange);
+                }
+            }
+        }
+
+        bool apply = _spatialPolicies || Blessing(0) > 0 || Blessing(1) > 0;
 
         if (apply || _zoneEffects)
         {
@@ -292,7 +325,7 @@ public sealed partial class CVillageConstruction
                 CSettlement town = TownAt(unit.transform.position);
                 unit.Stats.SetDistrict((town?.Policy[0] ?? 0) + Blessing(0), town?.Policy[1] ?? 0,
                     unit.Role == EUnitNavigationRole.Leader ? town?.Policy[6] ?? 0 : 0);
-                float heal = (town?.Regen ?? 0) + unit.Health.MaximumHealth * Blessing(1) * 0.01f;
+                float heal = (town?.Regen ?? 0) + Blessing(1);
 
                 if (heal > 0 && unit.Health.CurrentHealth < unit.Health.MaximumHealth)
                 {
@@ -383,11 +416,13 @@ public sealed partial class CVillageConstruction
             return false;
         }
 
-        if (!_wallet.TrySpend(tier.Cost))
+        if (!_wallet.TrySpend(tier.Cost, "봉헌"))
         {
             return false;
         }
 
+        CGameplayStats.Active?.Record(automatic ? "자동 봉헌" : "수동 봉헌", Ruleset.Gift(i).Name, Tiers[i]);
+        CGameplayStats.Active?.Add("봉헌 비용", Ruleset.Gift(i).Name, tier.Cost);
         _offeredFrame[i] = Time.frameCount;
         CastTier[i] = Tiers[i];
         Ends[i] = Time.time + (i == 3 ? 0 : tier.Duration);

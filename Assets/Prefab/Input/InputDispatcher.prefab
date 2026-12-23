@@ -51,6 +51,8 @@ MonoBehaviour:
   - rid: 4022787670745022591
   - rid: 4022787675443691667
   - rid: 4022787909635539398
+  - rid: 4022788063545262169
+  - rid: 4022788063545262171
   references:
     version: 2
     RefIds:
@@ -84,3 +86,13 @@ MonoBehaviour:
       data:
         _reference: {fileID: -5119747991018967016, guid: 052faaac586de48259a63d0c4782560b, type: 3}
         _actionName: Shift
+    - rid: 4022788063545262169
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: -4518240263928360926, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: A
+    - rid: 4022788063545262171
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: 3788342418088298342, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: S

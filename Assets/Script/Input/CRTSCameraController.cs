@@ -15,6 +15,15 @@ public class CRTSCameraController : MonoBehaviour
     [SerializeField, Range(2f, 45f)] private float _closePitch = 12f;
     [SerializeField, Min(0f)] private float _closeFocusHeight = 1.45f;
     [SerializeField, Min(0.01f)] private float _zoomSmoothTime = 0.14f;
+    [Header("대장 더블클릭 추적")]
+    [SerializeField, Min(1f)] private float _followDistance = 4.8f;
+    [SerializeField, Min(0f), Tooltip("화면 아래쪽에 이동 명령 공간을 확보하기 위해 추적 중심을 카메라 쪽으로 옮기는 거리")]
+    private float _followGroundOffset = .85f;
+    [SerializeField, Min(.01f)] private float _followSmoothTime = .18f;
+    private CUnitManager _followUnit;
+    private int _followVersion;
+    private Vector3 _followVelocity;
+
     [Header("Map bounds (world X/Z)")]
     [SerializeField] private bool _limitToMap;
     [SerializeField] private Rect _mapBounds = new Rect(-64f, -64f, 128f, 128f);
@@ -125,6 +134,7 @@ public class CRTSCameraController : MonoBehaviour
 
         if (scroll != 0f)
         {
+            StopFollowing();
             Zoom(pointer, scroll, ground);
         }
 
@@ -132,6 +142,7 @@ public class CRTSCameraController : MonoBehaviour
         {
             if (_wheelClick.WasPressedThisFrame())
             {
+                StopFollowing();
                 _dragging = GroundPoint(_camera.ScreenPointToRay(pointer), ground, out _dragAnchor);
             }
 
@@ -156,7 +167,7 @@ public class CRTSCameraController : MonoBehaviour
 
         _dragging = false;
 
-        if (scroll == 0f && _zoom == _targetZoom && _edgeBand > 0f && EdgePanReady(pointer))
+        if (scroll == 0f && (_zoom == _targetZoom || _followUnit != null) && _edgeBand > 0f && EdgePanReady(pointer))
         {
             PanAtEdge(pointer, viewport, ground);
         }
@@ -164,7 +175,13 @@ public class CRTSCameraController : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (_camera.isActiveAndEnabled && _zoom != _targetZoom)
+        if (!ReferenceEquals(_followUnit, null) && (_followUnit == null || !_followUnit.isActiveAndEnabled || !_followUnit.IsAlive ||
+            _followUnit.Retreating || _followUnit.SpawnVersion != _followVersion))
+        {
+            StopFollowing();
+        }
+
+        if (_camera.isActiveAndEnabled && (_zoom != _targetZoom || _followUnit != null))
         {
             AdvanceZoom(GroundPlane, Time.unscaledDeltaTime);
         }
@@ -262,7 +279,21 @@ public class CRTSCameraController : MonoBehaviour
 
     private void AdvanceZoom(Plane ground, float deltaTime)
     {
-        _zoom = Mathf.SmoothDamp(_zoom, _targetZoom, ref _zoomVelocity, _zoomSmoothTime, Mathf.Infinity, deltaTime);
+        float smooth = _zoomSmoothTime;
+
+        if (_followUnit != null)
+        {
+            smooth = _followSmoothTime;
+            _targetZoom = Mathf.Clamp(_followDistance / _baseDistance, _closestZoom, _zoomOutLimit);
+            Vector3 forward = Vector3.ProjectOnPlane(_baseRotation * Vector3.forward, Vector3.up).normalized;
+            Vector3 target = _followUnit.transform.position - forward * _followGroundOffset;
+            target.y = _groundFocus.y;
+            Vector3 next = Vector3.SmoothDamp(_groundFocus, target, ref _followVelocity,
+                smooth * .66f, Mathf.Infinity, deltaTime);
+            MoveOnGround(next - _groundFocus);
+        }
+
+        _zoom = Mathf.SmoothDamp(_zoom, _targetZoom, ref _zoomVelocity, smooth, Mathf.Infinity, deltaTime);
 
         if (Mathf.Abs(_zoom - _targetZoom) < 0.0001f)
         {
@@ -337,6 +368,7 @@ public class CRTSCameraController : MonoBehaviour
             return;
         }
 
+        StopFollowing();
         _hasZoomAnchor = false;
         Vector3 right = Vector3.ProjectOnPlane(transform.right, Vector3.up).normalized;
         Vector3 forward = Vector3.Cross(right, Vector3.up);
@@ -352,17 +384,38 @@ public class CRTSCameraController : MonoBehaviour
         return farEdge - nearEdge;
     }
 
-    internal void FocusOn(Vector3 position)
+    internal void FocusOn(CUnitManager unit)
     {
+        if (unit == null || !unit.isActiveAndEnabled || !unit.IsAlive || unit.Retreating)
+        {
+            return;
+        }
+
         ResetPointer();
         _hasZoomAnchor = false;
+        _followUnit = unit;
+        _followVersion = unit.SpawnVersion;
+        _followVelocity = Vector3.zero;
+        _zoomVelocity = 0f;
+
+        if (_camera.orthographic)
+        {
+            _hasCloseFocus = true;
+            _closeFocus = _groundFocus + Vector3.up * _closeFocusHeight;
+            _closeYaw = _baseRotation.eulerAngles.y;
+        }
+    }
+
+    private void StopFollowing()
+    {
+        if (ReferenceEquals(_followUnit, null))
+        {
+            return;
+        }
+
+        _followUnit = null;
         _targetZoom = _zoom;
         _zoomVelocity = 0f;
-        Vector3 focus = _camera.orthographic
-            ? Vector3.Lerp(_groundFocus, _closeFocus, CloseViewWeight())
-            : _groundFocus;
-        MoveOnGround(position - focus);
-        ClampToMap(GroundPlane);
     }
 
     private void MoveOnGround(Vector3 offset, bool moveCloseFocus = true)
