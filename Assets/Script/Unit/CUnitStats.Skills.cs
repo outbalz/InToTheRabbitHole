@@ -16,29 +16,97 @@ public sealed partial class CUnitStats
     internal float CooldownLength { get; private set; }
     internal float CooldownLeft => Mathf.Max(0, _readyAt - Time.time);
     internal float CooldownFor(SOBossSkill skill) =>
-        Mathf.Max(0.25f, skill.Cooldown * (1 - Get(EStatType.SkillCooldownReduction) * 0.01f));
+        Mathf.Max(0.25f, (skill.Cooldown - StudyCooldown(skill.Kind)) * (1 - Get(EStatType.SkillCooldownReduction) * 0.01f));
 
-    internal float StatusMultiplier(float bonus)
+    [System.Flags]
+    internal enum EStatus : ulong
     {
-        if (bonus > 0)
-        {
-            if (_markEnd > Time.time || (_bonuses != null && _bonuses.Exists(entry =>
-                entry.End > Time.time && (entry.Id is R.Slow or R.Parasite || entry.Facility == EFacilityReward.Training))))
-            {
-                return 1 + bonus * 0.01f;
-            }
+        None = 0,
+        Slow = 1UL << (int)EStatType.MoveSpeed,
+        ArmorDown = 1UL << (int)EStatType.Armor,
+        Stun = 1UL << (int)EStatType.Stun,
+        Vulnerable = 1UL << (int)EStatType.DamageReduction,
+        Knockback = 1UL << (int)EStatType.Count,
+        Other = 1UL << ((int)EStatType.Count + 1)
+    }
 
-            foreach (CEffect effect in _effects)
+    // One bit per affected stat, regardless of how many sources applied it.
+    private static EStatus HarmfulStat(EStatType stat, float value, EModifierType type)
+    {
+        float neutral = type == EModifierType.Multiply ? 1f : 0f;
+
+        if (stat == EStatType.Stun)
+        {
+            return value > neutral ? EStatus.Stun : EStatus.None;
+        }
+
+        return value < neutral ? (EStatus)(1UL << (int)stat) : EStatus.None;
+    }
+
+    private static EStatus Classify(SOUnitEffect data, bool hostile)
+    {
+        bool debuff = data.IsDebuff || data.Target == EEffectTarget.EnemyAura;
+
+        if (!hostile && !debuff)
+        {
+            return EStatus.None;
+        }
+
+        EStatus result = EStatus.None;
+
+        foreach (SStatModifier mod in data.Modifiers)
+        {
+            result |= HarmfulStat(mod.Stat, mod.Value, mod.Type);
+        }
+
+        // Suppressed sets movement to zero as part of the stun itself.
+        if ((result & EStatus.Stun) != 0)
+        {
+            result &= ~EStatus.Slow;
+        }
+
+        return result == EStatus.None && debuff ? EStatus.Other : result;
+    }
+
+    internal EStatus ActiveStatuses()
+    {
+        float now = Time.time;
+        EStatus result = EStatus.None;
+
+        if (_owner != null && _owner.Navigation != null && _owner.Navigation.IsBeingPushed)
+        {
+            result |= EStatus.Knockback;
+        }
+
+        if ((_markEnd > now && _markPercent > 0) || _volleyEnd > now)
+        {
+            result |= EStatus.Vulnerable;
+        }
+
+        if (_bonuses != null)
+        {
+            foreach (CBonus bonus in _bonuses)
             {
-                if (effect.Active && (effect.Data.IsDebuff || effect.Data.Target == EEffectTarget.EnemyAura))
+                if (bonus.End > now)
                 {
-                    return 1 + bonus * 0.01f;
+                    result |= HarmfulStat(bonus.Stat, bonus.Value, EModifierType.Flat);
                 }
             }
         }
 
-        return 1;
+        foreach (CEffect effect in _effects)
+        {
+            if (effect.Active && effect.Until > now)
+            {
+                result |= Classify(effect.Data, effect.Source != null && effect.Source.TeamId != _owner.TeamId);
+            }
+        }
+
+        return result;
     }
+
+    internal float StatusMultiplier(float bonus) =>
+        bonus > 0 && ActiveStatuses() != EStatus.None ? 1 + bonus * 0.01f : 1;
 
     internal void SetResearch(float passive, float skill)
     {
@@ -125,17 +193,7 @@ public sealed partial class CUnitStats
     private void YieldSquad(CNavigationScheduler map, SOBossSkill skill)
     {
         float radius = skill.IsolationRadius;
-        bool alone = !CRecruitmentBuilding.HasOutpost(_owner, radius);
-        CUnitManager recruit = null;
-
-        foreach (CUnitManager unit in map.RegisteredUnits)
-        {
-            if (unit.Leader == _owner && Valid(unit))
-            {
-                recruit = unit;
-                break;
-            }
-        }
+        bool alone = true;
 
         foreach (CUnitManager ally in map.RegisteredUnits)
         {
@@ -146,28 +204,16 @@ public sealed partial class CUnitStats
             }
 
             alone = false;
+            break;
+        }
 
-            if (recruit == null || ally.Definition.BossSkill?.Kind == EBossSkill.Survival ||
-                !map.CanReach(recruit.transform.position, ally.transform.position))
-            {
-                continue;
-            }
+        bool post = CRecruitmentBuilding.HasOutpost(_owner, radius);
 
-            int count = 0;
-
-            foreach (CUnitManager unit in map.RegisteredUnits)
-            {
-                if (unit.Leader == ally && Valid(unit))
-                {
-                    count++;
-                }
-            }
-
-            if (count < ally.SupportCapacity)
-            {
-                recruit.Follow(ally);
-                break;
-            }
+        if (_team.Alone != alone || _team.Holding != post)
+        {
+            _team.Alone = alone;
+            _team.Holding = post;
+            RefreshStudies(false);
         }
 
         if (alone)
@@ -180,6 +226,34 @@ public sealed partial class CUnitStats
         }
     }
 
+    private IEnumerable<CUnitManager> PromotionOrder(CNavigationScheduler map)
+    {
+        CUnitManager first = _team.Newcomer;
+        if (Valid(first) && first.SpawnVersion == _training.LastVersion && first.Leader == _owner)
+        {
+            yield return first;
+        }
+
+        foreach (CUnitManager member in map.RegisteredUnits)
+        {
+            if (member != null && member.Leader == _owner)
+            {
+                yield return member;
+            }
+        }
+
+        if (Has(R.Everyone))
+        {
+            foreach (CUnitManager member in map.RegisteredUnits)
+            {
+                if (member != null && member.Leader != _owner)
+                {
+                    yield return member;
+                }
+            }
+        }
+    }
+
     private bool Promote(CNavigationScheduler map, SOBossSkill skill, CCarrotWallet wallet)
     {
         if (wallet == null || skill.Effect == null)
@@ -187,9 +261,9 @@ public sealed partial class CUnitStats
             return false;
         }
 
-        foreach (CUnitManager unit in map.RegisteredUnits)
+        foreach (CUnitManager unit in PromotionOrder(map))
         {
-            bool guest = Has(ELeaderReward.Everyone) && unit.TeamId == _owner.TeamId && unit.Role == EUnitNavigationRole.Support &&
+            bool guest = !unit.IsMedic && Has(ELeaderReward.Everyone) && unit.TeamId == _owner.TeamId && unit.Role == EUnitNavigationRole.Support &&
                 Distance(_owner.transform.position, unit) <= Settings.EveryoneRadius * Settings.EveryoneRadius;
 
             if ((!guest && unit.Leader != _owner) || !Valid(unit) || unit.Stats.Find(skill.Effect, unit) != null)
@@ -197,12 +271,33 @@ public sealed partial class CUnitStats
                 continue;
             }
 
-            if (!wallet.TrySpend(skill.CarrotCost, "스킬"))
+            if (!_training.Free && !wallet.TrySpend(Mathf.Max(0, skill.CarrotCost - (_hall?.Rank(21) ?? 0)), "스킬"))
             {
                 return false;
             }
 
+            if (_hall != null && _hall.Rank(40) > 0)
+            {
+                unit.Stats.HealWithOverflow(40, 8);
+            }
+
+            if (guest && unit.Leader != _owner)
+            {
+                unit.Stats.ResearchBarrier(8, 50, 6);
+            }
+
             unit.Stats.ApplyEffect(skill.Effect, _owner);
+            if (_hall != null)
+            {
+                _training.Free = false;
+                if (unit.Stats._training.Until > Time.time)
+                {
+                    unit.Stats.ResearchBarrier(7,35,6);
+                }
+                EscortCall();
+                GuardRoll();
+            }
+
             if (!PlayCast(skill, unit.transform.position))
             {
                 Spark(unit.transform.position, 0.7f, 24);
@@ -325,7 +420,7 @@ public sealed partial class CUnitStats
                 return false;
             }
 
-            if (!Has(ELeaderReward.FirstAid) || HealthPercent(patient) > Settings.FirstAidThreshold)
+            if (!Has(ELeaderReward.FirstAid))
             {
                 patient = null;
             }
@@ -343,9 +438,20 @@ public sealed partial class CUnitStats
             {
                 float amount = skill.HealAmount * SkillPower;
 
+                if (skill.Kind == EBossSkill.Treatment && _hall != null)
+                {
+                    amount += _hall.Value(37, 5, 10, 15);
+                }
+
                 if (Has(ELeaderReward.Prevent))
                 {
                     Prevention(unit, amount);
+                }
+
+                if (skill.Kind == EBossSkill.Survival && _hall != null && _hall.Rank(39) > 0)
+                {
+                    amount = _hall.Value(39, 70, 85, 100) + _hall.Rank(51) * 8;
+                    unit.Stats.ResearchBarrier(7, Mathf.Max(0, amount * unit.Stats.HealingFactor - unit.Health.MaximumHealth + unit.Health.CurrentHealth), 5);
                 }
 
                 float previousHealth = unit.Health.CurrentHealth;
@@ -354,15 +460,22 @@ public sealed partial class CUnitStats
 
                 if (unit == patient)
                 {
-                    unit.Health.Heal(Settings.FirstAidHeal);
+                    unit.Stats._training.Triage = _hall.Rank(45)>0 ? Time.time+3 : 0;
+                    unit.Stats.HealWithOverflow(_hall.Value(39, 30, 45, 60), 6);
                 }
             }
 
+            if (skill.Kind == EBossSkill.Adaptation && _hall != null)
+            {
+                unit.Health.Heal(_hall.Value(36, 3, 5, 7, 1) + _hall.Value(41, 10, 16, 22, 2));
+            }
+
             unit.Stats.ApplyEffect(skill.Effect, _owner);
+            SupportStudy(unit, skill);
 
             if (skill.Kind == EBossSkill.Rally)
             {
-                ProtectUnit(unit, skill.Effect.Duration);
+                ProtectUnit(unit, skill.Effect.Duration + (_hall?.Value(39,1,1.5f,2) ?? 0));
             }
 
             if (skill.CastEffect == null)
@@ -372,6 +485,12 @@ public sealed partial class CUnitStats
 
             Emblem(unit.transform.position, skill.Kind);
             used = true;
+        }
+
+        if (used && _hall != null && skill.Kind is EBossSkill.Treatment or EBossSkill.Survival)
+        {
+            ResearchBarrier(4, skill.Kind == EBossSkill.Treatment ? _hall.Value(36, 25, 40, 55) : _hall.Value(36, 30, 45, 60) + 8*_hall.Rank(51),
+                skill.Kind == EBossSkill.Treatment ? 6 : 5);
         }
 
         if (used && (Has(ELeaderReward.Clinic) || Has(ELeaderReward.Tower)))
@@ -391,6 +510,8 @@ public sealed partial class CUnitStats
 
         if (skill.Kind == EBossSkill.Rally)
         {
+            _training.Rage = false;
+            CoverLowest();
             _rageStacks = 0;
             _nextRage = 0;
         }
@@ -438,23 +559,33 @@ public sealed partial class CUnitStats
             }
         }
 
+        _impact = center;
         ApplyStrike(skill);
 
         if (skill.Kind == EBossSkill.Grenade)
         {
-            BlastRewards(map, skill, center, radius, Get(EStatType.AttackPower) * skill.AttackPercent * SkillPower * 0.01f);
+            BlastRewards(map, skill, center, radius, Get(EStatType.AttackPower) * StudyAttack(skill) * SkillPower * 0.01f);
         }
     }
 
     private void ApplyStrike(SOBossSkill skill)
     {
+        OpenVolley(skill);
         foreach (CUnitManager enemy in _targets)
         {
+            // A hit cannot exploit the debuff it is about to apply.
+            float statusMultiplier = skill.AttackPercent > 0 ? enemy.Stats.StatusMultiplier(Get(EStatType.StatusDamage)) : 1f;
             enemy.Stats.ApplyEffect(skill.Effect, _owner);
 
             if (skill.AttackPercent > 0)
             {
-                float attack = Get(EStatType.AttackPower) * skill.AttackPercent * SkillPower * 0.01f;
+                float attack = Get(EStatType.AttackPower) * StudyAttack(skill) * SkillPower * 0.01f;
+                VolleyHit(skill, enemy, ref attack);
+                if (!enemy.IsAlive)
+                {
+                    continue;
+                }
+
                 if (skill.Kind == EBossSkill.Suppression)
                 {
                     Suppress(enemy, skill);
@@ -462,19 +593,19 @@ public sealed partial class CUnitStats
 
                 if (_lastPulse && Has(R.Fourth))
                 {
-                    attack *= Settings.FourthPower * 0.01f;
+                    attack *= 1.1f;
                 }
 
                 if (_lastPulse && Has(R.Finish))
                 {
-                    attack *= 1 + (enemy.Stats.Milestone ? Settings.FinishBoss : Settings.FinishDamage) * 0.01f;
+                    attack *= 1 + (enemy.Stats.Milestone ? Settings.FinishBoss : Settings.FinishDamage) * 0.01f + .03f * _hall.Rank(51);
                 }
 
-                Deal(enemy, attack);
+                Deal(enemy, attack, statusMultiplier);
 
                 if (_lastPulse && Has(R.Push) && !enemy.Stats.Milestone && enemy.IsAlive)
                 {
-                    enemy.Navigation.PushAway(_owner.transform.position, Settings.PushDistance);
+                    enemy.Navigation.PushAway(_owner.transform.position, _hall.Value(41, 1, 1.5f, 2));
                 }
             }
         }
@@ -527,7 +658,7 @@ public sealed partial class CUnitStats
 
             if (Has(R.Improvise) && Time.time < _readyAt)
             {
-                Collect(map, _owner.transform.position, skill.Range, false);
+                Collect(map, _owner.transform.position, skill.Range + StudyReach(skill.Kind), false);
 
                 if (_targets.Count >= Settings.ImproviseCount)
                 {
@@ -537,7 +668,7 @@ public sealed partial class CUnitStats
 
             if (skill.Kind == EBossSkill.Adaptation)
             {
-                if (Has(R.Study))
+                if (_hall != null && _hall.FieldStudy)
                 {
                     Study(skill);
                 }
@@ -556,16 +687,28 @@ public sealed partial class CUnitStats
                 lastContact = Time.time;
             }
 
+            if (skill.Kind == EBossSkill.Survival && _hall?.Rank(49)>0 && _training.Recast > Time.time &&
+                Time.time >= _training.Save && HealthPercent(_owner) <= 30)
+            {
+                _training.Save = Time.time + 45;
+                _training.Recast = 0;
+                _readyAt = 0;
+            }
             if (Time.time < _readyAt || Get(EStatType.Stun) > 0)
             {
                 continue;
             }
 
-            float radius = Calculate(EStatType.AreaRadius, skill.Radius);
+            float radius = Calculate(EStatType.AreaRadius, skill.Radius + StudyArea(skill.Kind));
             bool used = false;
 
             if (skill.Kind == EBossSkill.Escort)
             {
+                if (_hall?.Rank(49)>0 && Engaged && Time.time >= _training.Next && _team.Guards == _team.Survivors)
+                {
+                    GuardRoll();
+                }
+
                 int count = Has(ELeaderReward.Mobilize) ? Settings.MobilizeCount : 1;
 
                 for (int i = 0; i < count && Promote(map, skill, wallet); i++)
@@ -576,14 +719,14 @@ public sealed partial class CUnitStats
             else if (skill.Kind == EBossSkill.Treatment || skill.Kind == EBossSkill.Survival)
             {
                 if (skill.Kind == EBossSkill.Treatment ||
-                    _owner.Health.CurrentHealth <= _owner.Health.MaximumHealth * skill.HealthThreshold * 0.01f)
+                    _owner.Health.CurrentHealth <= _owner.Health.MaximumHealth * (_hall != null && _hall.Rank(39) > 0 ? _hall.Value(39, 40, 45, 55) : skill.HealthThreshold) * 0.01f)
                 {
                     used = Support(map, skill, radius);
                 }
             }
             else
             {
-                CUnitManager target = NearestEnemy(map, skill.Range);
+                CUnitManager target = NearestEnemy(map, skill.Range + StudyReach(skill.Kind));
 
                 if (target == null)
                 {
@@ -606,10 +749,16 @@ public sealed partial class CUnitStats
                         continue;
                     }
 
+                    _training.Warmup = fresh && Has(R.Warmup);
+                    if (_training.Warmup)
+                    {
+                        _training.Opening = 3 * _hall.Rank(45);
+                    }
                     used = Support(map, skill, radius);
+                    _training.Warmup = false;
                     fresh = false;
 
-                    if (Has(R.Study))
+                    if (_hall != null && _hall.FieldStudy)
                     {
                         Study(skill);
                     }
@@ -617,11 +766,13 @@ public sealed partial class CUnitStats
                 else if (skill.Kind == EBossSkill.Spores)
                 {
                     float started = Time.time;
-                    float end = started + skill.FieldSeconds;
+                    float end = started + skill.FieldSeconds + (_hall?.Value(36, 1, 1.5f, 2) ?? 0);
                     _fieldCenter = point;
                     _fieldRadius = radius;
                     _fieldEnd = end;
                     _spawned = 0;
+                    _overgrown = false;
+                    _packedAt = 0;
 
                     if (Has(R.Spread))
                     {
@@ -673,6 +824,7 @@ public sealed partial class CUnitStats
                     aim.y = 0;
                     aim = aim.sqrMagnitude > 0.0001f ? aim.normalized : Vector3.forward;
 
+                    _suppressed?.Clear();
                     for (int i = 0; i < pulses; i++)
                     {
                         Vector3 origin = _owner.transform.position;
@@ -689,6 +841,7 @@ public sealed partial class CUnitStats
                             yield return null;
                         }
 
+                        _pulseIndex = i;
                         _lastPulse = i == pulses - 1;
 
                         if (skill.IsFan)
@@ -703,6 +856,11 @@ public sealed partial class CUnitStats
                         else
                         {
                             Strike(map, skill, point, radius);
+                        }
+
+                        if (_lastPulse && skill.Kind == EBossSkill.Suppression)
+                        {
+                            FinishSuppression(skill);
                         }
 
                         float end = start + sweep + (i == pulses - 1 ? skill.FlightSeconds : skill.TrailInterval);

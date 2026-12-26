@@ -8,10 +8,42 @@ public sealed partial class CRecruitmentBuilding
     private Animator _lookoutAnimator;
     private int _lookoutLayer;
     private CUnitManager _lookoutTarget;
+    private STargetReview _guardReview, _towerReview;
+
+    private void ReviewDefenseTargets()
+    {
+        if (IsRuined || !CPathableGridHandler.HasInstance)
+        {
+            return;
+        }
+
+        CPathableGridHandler grid = CPathableGridHandler.Instance;
+        CUnitManager guard = _guardReview.Pick(transform.position, DefenseTarget, _detectionRadius,
+            AssignedGuards > 0 && grid.AllyTargets.Guards, grid);
+
+        if (guard != null && IsDefenseTargetValid(guard, guard.SpawnVersion))
+        {
+            CGameplayStats.Active?.Retarget(_defenseTarget, CGameplayStats.ERetarget.Guards);
+            _defenseTarget = guard;
+            _defenseTargetVersion = guard.SpawnVersion;
+        }
+
+        CUnitManager current = CanEngage(_lookoutTarget, _lookoutVersion) ? _lookoutTarget : null;
+        CUnitManager tower = _towerReview.Pick(transform.position, current, LookoutRange,
+            grid.AllyTargets.Tower && Time.timeAsDouble >= _nextShot, grid, true);
+
+        if (tower != null && CanEngage(tower, tower.SpawnVersion))
+        {
+            CGameplayStats.Active?.Retarget(current, CGameplayStats.ERetarget.Tower);
+            _lookoutTarget = null;
+            AcceptLookoutTarget(tower, tower.SpawnVersion);
+        }
+    }
     internal bool InCombat => IsOutpost && isActiveAndEnabled && !IsRuined &&
         (DefenseTarget != null || CanEngage(_lookoutTarget, _lookoutVersion) || Time.time < _underFireUntil);
     private float _underFireUntil;
     private int _lookoutVersion;
+    internal float CoverFireUntil;
     private double _nextShot;
     private float _returnToAim;
     private static readonly int LookoutAim = Animator.StringToHash("Weapon.Aim");
@@ -149,7 +181,7 @@ public sealed partial class CRecruitmentBuilding
             return;
         }
 
-        double interval = 1.0 / EffectiveRate(Level);
+        double interval = (Time.time < CoverFireUntil ? .8 : 1.0) / EffectiveRate(Level);
         bool automatic = Level >= COutpostOption.MgLevel;
 
         if (!automatic)

@@ -13,7 +13,7 @@ public sealed partial class CUnitStats
         internal int Version;
         internal int Stacks = 1;
         internal float Until;
-        internal bool Active;
+        internal bool Active, CatchUp;
     }
 
     private readonly float[] _base = new float[(int)EStatType.Count];
@@ -75,10 +75,14 @@ public sealed partial class CUnitStats
     internal void Initialize(CUnitManager unit, SOUnitDefinition definition)
     {
         _owner = unit;
+        _team = default;
+        ClearResearchTimers();
+        _studyAllies.Clear();
         _contact = float.NegativeInfinity;
         PassivePower = SkillPower = 1;
         Production = default;
         _squadResearch = 0f;
+        ArmorReduction = 0f;
         _localAttack = _localHealth = _localCooldown = 0;
         SUnitWeaponSettings weapon = definition.Weapon;
         _base[(int)EStatType.MagazineSize] = weapon.MagazineSize;
@@ -98,6 +102,7 @@ public sealed partial class CUnitStats
         _dirty = uint.MaxValue;
     }
 
+    internal float ArmorReduction { get; private set; }
     private float _squadResearch;
 
     internal void SetSquadSpeed(float speed, float research = 0f)
@@ -140,6 +145,16 @@ public sealed partial class CUnitStats
 
     public float Get(EStatType stat)
     {
+        if (stat is EStatType.AttackSpeed or EStatType.ArmorPenetration && _owner.Role == EUnitNavigationRole.Support)
+        {
+            bool holding = HoldingLine();
+            if (holding != _team.HoldingLine)
+            {
+                _team.HoldingLine = holding;
+                _dirty |= (1u << (int)EStatType.AttackSpeed) | (1u << (int)EStatType.ArmorPenetration);
+            }
+        }
+
         int index = (int)stat;
         uint bit = 1u << index;
 
@@ -155,7 +170,7 @@ public sealed partial class CUnitStats
     // Some values (rest regeneration and critical guard share) depend on the current health state.
     internal float Calculate(EStatType stat, float basis)
     {
-        float flat = 0, percent = 0, factor = 1, slow = 0;
+        float flat = 0, percent = 0, factor = 1, slow = 0, armorReduction = 0;
 
         switch (stat)
         {
@@ -191,7 +206,16 @@ public sealed partial class CUnitStats
                 switch (mod.Type)
                 {
                     case EModifierType.Flat:
-                        flat += mod.Value * effect.Stacks * power;
+                        float amount = mod.Value * effect.Stacks * power;
+
+                        if (stat == EStatType.Armor && amount < 0)
+                        {
+                            armorReduction -= amount;
+                        }
+                        else
+                        {
+                            flat += amount;
+                        }
                         break;
                     case EModifierType.AddPercent:
                         if (stat == EStatType.MoveSpeed && mod.Value < 0 && effect.Data.IsDebuff)
@@ -220,8 +244,18 @@ public sealed partial class CUnitStats
             flat += _guardArmor;
         }
 
-        Modify(stat, ref flat, ref percent, slow);
-        float result = (basis + flat) * (1 + percent * 0.01f) * factor;
+        float beforeStudy = flat;
+        StudyModifiers(stat, ref flat, ref percent);
+        TeamModifiers(stat, ref flat, ref percent);
+        Modify(stat, ref flat, ref percent, slow, ref armorReduction);
+        float fixedHealth = stat == EStatType.MaximumHealth ? flat - beforeStudy : 0;
+        float result = (basis + flat - fixedHealth) * (1 + percent * 0.01f) * factor + fixedHealth;
+
+        if (stat == EStatType.Armor)
+        {
+            ArmorReduction = armorReduction;
+            return Mathf.Max(0, result) - armorReduction;
+        }
 
         return stat switch
         {
@@ -271,7 +305,7 @@ public sealed partial class CUnitStats
 
         if (adaptation && leader.Has(ELeaderReward.Journal))
         {
-            limit += Mathf.Min(leader.Settings.JournalCount, leader._hall.HallLevel(0) / leader.Settings.JournalStep);
+            limit += leader._hall.Completed / 6;
         }
 
         bool timed = !promotion && data.Target == EEffectTarget.Direct && data.Duration > 0;
@@ -298,7 +332,36 @@ public sealed partial class CUnitStats
             return;
         }
 
+        if (adaptation && leader._hall is CRecruitmentBuilding teacher)
+        {
+            int own = leader.Find(data,source)?.Stacks ?? 0;
+            int extra = source == _owner ? (leader._training.Warmup ? teacher.Rank(46) : 0) :
+                own >= 3 && own > effect.Stacks ? teacher.Rank(43) : 0;
+            effect.CatchUp = _team.FirstLesson && own >= 5 && _owner.Leader == source && teacher.Rank(53) > 0;
+            if (_owner.Leader == source)
+            {
+                _team.FirstLesson = false;
+            }
+            int stacks = effect.Stacks + extra + (teacher.Graduate ? 1 : 0);
+            if (effect.CatchUp)
+            {
+                stacks = Mathf.Max(stacks, 5);
+                ResearchBarrier(8, 60, 6);
+            }
+            effect.Stacks = Mathf.Min(limit, stacks);
+        }
         effect.Until = timed ? Time.time + data.Duration : float.PositiveInfinity;
+
+        if (timed && leader._hall != null && source.Definition.BossSkill?.Effect == data)
+        {
+            effect.Until += leader._hall.Kind switch
+            {
+                EBossSkill.Rally => leader._hall.Value(39, 1, 1.5f, 2),
+                EBossSkill.Adaptation => leader._hall.Value(38, 1, 2, 3, .5f),
+                EBossSkill.Suppression => leader._hall.Value(39, .2f, .35f, .5f),
+                _ => 0
+            };
+        }
 
         if (adaptation && leader.Has(ELeaderReward.Experience))
         {
@@ -422,7 +485,8 @@ public sealed partial class CUnitStats
 
     private static uint Mask(SOUnitEffect data)
     {
-        uint bits = 0;
+        uint bits = data.Target == EEffectTarget.AlliedAura || data.Appearance != null ?
+            (1u << (int)EStatType.Count) - 1 : 0;
 
         foreach (SStatModifier mod in data.Modifiers)
         {

@@ -36,6 +36,14 @@ public sealed class CCarrotShrine : MonoBehaviour
     private readonly Dictionary<CRule, int> _picks = new();
     private float _earnedIncome;
     private float _earnedEfficiency;
+    [SerializeField, Range(0, 100), InspectorName("신단 순간 피해 한도 (%)")]
+    [Tooltip("필요 진척도 대비 한 번에 잃을 수 있는 최대 비율입니다. 0이면 제한하지 않습니다.")]
+    private float _burstPercent = 35f;
+    [SerializeField, Range(1, 100), InspectorName("신단 피해 한도 초당 회복 (%)")]
+    [Tooltip("초당 다시 받을 수 있는 피해량입니다. 진척도 자체는 회복하지 않습니다.")]
+    private float _burstRecovery = 20f;
+    private double _damageBudget, _lastImpact;
+    private int _budgetLevel;
     private float _nextNotice;
     private float _resumeAt;
     private int _highest = 1;
@@ -261,10 +269,6 @@ public sealed class CCarrotShrine : MonoBehaviour
                 highestTower = Mathf.Max(highestTower, hall.Level);
             }
 
-            if (hall.TypeIndex == 0 && hall.BossDefinition?.BossSkill != null)
-            {
-                Values.Collect(hall, _owned, pool);
-            }
         }
 
         foreach (SOShrineRewards.EBuilding type in _builtTypes)
@@ -414,7 +418,25 @@ public sealed class CCarrotShrine : MonoBehaviour
         return CNavigationScheduler.PlanarDistanceSquared(unit.transform.position, point) <= reach * reach;
     }
 
-    internal void TakeHit(float power)
+    // Share the budget between all attackers. Preserve fractional recovery during rapid hits.
+    private int LimitBurst(int damage, double now)
+    {
+        if (_burstPercent <= 0 || damage <= 0)
+        {
+            return damage;
+        }
+
+        double limit = Mathf.Max(1, Mathf.RoundToInt(Required * _burstPercent * .01f));
+        _damageBudget = _budgetLevel != Level ? limit :
+            System.Math.Min(limit, _damageBudget + (now - _lastImpact) * Required * _burstRecovery * .01d);
+        _budgetLevel = Level;
+        _lastImpact = now;
+        int applied = Mathf.Min(damage, (int)_damageBudget);
+        _damageBudget -= applied;
+        return applied;
+    }
+
+    internal void TakeHit(float power, CUnitManager attacker)
     {
         if (Cleared || Choosing || Withdrawing || Respite > 0 || power <= 0)
         {
@@ -425,12 +447,14 @@ public sealed class CCarrotShrine : MonoBehaviour
         village?.RitualEvent(EOfferingTrigger.Shrine);
         int damage = Mathf.RoundToInt(power * _damageScale * Mathf.Clamp01(1 - (village?.Blessing(4) ?? 0) * 0.01f));
 
-        if (damage == 0)
+        damage = LimitBurst(damage, Time.timeAsDouble);
+        if (damage <= 0)
         {
             return;
         }
 
         CGameplayStats.Active?.Combat("중앙");
+        CGameplayStats.Active?.EnemyImpact(attacker, Mathf.Min(Progress, damage), shrine: true);
         CGameplayStats.Active?.Record("신단 피격", "", damage);
         Progress = Mathf.Max(0, Progress - damage);
 
@@ -445,6 +469,7 @@ public sealed class CCarrotShrine : MonoBehaviour
                 CGameplayStats.Active?.Enter();
             }
 
+            _budgetLevel = 0;
             BeginWithdrawal(village);
         }
         else if (Time.time >= _nextNotice)

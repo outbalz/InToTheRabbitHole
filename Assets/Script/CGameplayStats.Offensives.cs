@@ -8,13 +8,25 @@ internal sealed partial class CGameplayStats
 {
     private sealed class CContact
     {
+        internal int AllyShots, BossShots, CloserShots, RepeatShots, UnitChanges, GuardChanges, TowerChanges;
+        internal readonly CParticipationTotals Participation = new();
         internal double Hit = -1, Fire = -1;
         internal string Target;
         internal int Count, Deaths, PeakFocus, Targets, Attackers;
         internal double ContactAt = -1, Loss, Five, Ten;
 
-        internal void RecordLoss(double now, float loss, bool killed)
+        internal int Paid, Needed;
+        internal double TopLoss, PostLoss;
+        internal CRouteClock Clock;
+        private readonly Dictionary<(int, int), double> _byTarget = new();
+
+        internal void RecordLoss(CUnitManager unit, double now, float loss, bool killed)
         {
+            Clock.Touch(now);
+            var key = (unit.GetInstanceID(), unit.SpawnVersion);
+            _byTarget.TryGetValue(key, out double previous);
+            _byTarget[key] = previous + loss;
+            TopLoss = Math.Max(TopLoss, previous + loss);
             ContactAt = ContactAt < 0 ? now : ContactAt;
             Loss += loss;
             Deaths += killed ? 1 : 0;
@@ -29,11 +41,15 @@ internal sealed partial class CGameplayStats
         internal int Level, Count, Alive, Peak, MapPeak;
         internal double Start, Damage;
         internal string Routes;
+        internal float WestWidth;
         internal readonly Dictionary<string, CContact> Contacts = new();
     }
 
     private sealed class CBattle
     {
+        internal CContact Front;
+        internal int Shots, CloserShots, RepeatShots;
+        internal readonly HashSet<(int, int)> Shooters = new();
         internal int Id;
         internal string Name, Direction, Result;
         internal double Start, First = -1, End, Fire = -1, Released = -1;
@@ -51,13 +67,85 @@ internal sealed partial class CGameplayStats
         internal double First, Last, Fighting, Rest;
     }
 
+    // One non-overlapping observation per supplying settlement, even on simultaneous fronts.
+    private sealed class CRefillFront
+    {
+        internal const double Window = 8;
+        internal int Visit, Level, Lost, Needed, Paid, Lost8, Needed8, Paid8;
+        internal string Town;
+        internal double Start, Last;
+        internal double Until => Math.Max(Start + Window, Last + 2);
+
+        internal void Loss(double now, int cost)
+        {
+            Lost++;
+            Needed += cost;
+
+            if (now < Start + Window)
+            {
+                Lost8++;
+                Needed8 += cost;
+            }
+        }
+
+        internal void Payment(double now, int cost)
+        {
+            Paid += cost;
+
+            if (now < Start + Window)
+            {
+                Paid8 += cost;
+            }
+        }
+    }
+
+    private readonly List<CRefillFront> _refillHistory = new();
+    private readonly Dictionary<string, CRefillFront> _refillFronts = new();
+
+    private CRefillFront RefillContact(string district)
+    {
+        double now = Now;
+
+        if (!_refillFronts.TryGetValue(district, out CRefillFront front) || now >= front.Until)
+        {
+            front = new CRefillFront { Visit = _visit, Level = _level, Town = district, Start = now };
+            _refillHistory.Add(front);
+            _refillFronts[district] = front;
+        }
+
+        front.Last = now;
+        return front;
+    }
+
+    private void SaveRefills()
+    {
+        double now = Now;
+        StringBuilder rows = new("시작방문,시작레벨,소속정착지,시작초,관측초,8초완료,첫8초전사,첫8초충원필요액,첫8초실제충원비,첫8초초당필요액,첫8초초당실지출,전사,충원필요액,실제충원비,초당충원필요액,초당실제충원비,관측종료\r\n");
+
+        foreach (CRefillFront front in _refillHistory)
+        {
+            double seconds = Math.Min(now, front.Until) - front.Start;
+            bool complete = seconds >= CRefillFront.Window;
+            rows.AppendFormat(Culture, "{0},{1},{2},{3:F3},{4:F3},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15},{16}\r\n",
+                front.Visit, front.Level, Cell(front.Town), front.Start, seconds, complete ? 1 : 0,
+                front.Lost8, front.Needed8, front.Paid8,
+                complete ? Stamp(front.Needed8 / CRefillFront.Window) : "",
+                complete ? Stamp(front.Paid8 / CRefillFront.Window) : "",
+                front.Lost, front.Needed, front.Paid,
+                seconds > 0 ? Stamp(front.Needed / seconds) : "",
+                seconds > 0 ? Stamp(front.Paid / seconds) : "", now >= front.Until ? 1 : 0);
+        }
+
+        File.WriteAllText(Path.Combine(Folder, "refills.csv"), rows.ToString(), Utf8);
+    }
+
     private readonly List<COffensive> _offensives = new();
     private readonly List<CBattle> _battles = new();
     private readonly Dictionary<(int, int), CBattle> _bossLog = new();
     private readonly Dictionary<string, CDistrict> _districts = new();
     private int _aliveEnemies;
 
-    internal void BeginOffensive(int level, List<Transform> entries, int count)
+    internal void BeginOffensive(int level, List<Transform> entries, int count, float westWidth)
     {
         List<string> routes = new();
 
@@ -68,7 +156,7 @@ internal sealed partial class CGameplayStats
 
         _offensives.Add(new COffensive
         {
-            Level = level, Start = Now, Routes = string.Join(" · ", routes), MapPeak = _aliveEnemies
+            Level = level, WestWidth = westWidth, Start = Now, Routes = string.Join(" · ", routes), MapPeak = _aliveEnemies
         });
     }
 
@@ -89,19 +177,25 @@ internal sealed partial class CGameplayStats
 
         if (!wave.Contacts.TryGetValue(direction, out CContact contact))
         {
-            contact = new CContact();
+            if (!_routeClocks.TryGetValue(direction, out CRouteClock clock))
+            {
+                clock = new CRouteClock();
+                _routeClocks.Add(direction, clock);
+            }
+            contact = new CContact { Clock = clock };
             wave.Contacts.Add(direction, contact);
         }
 
         if (!boss)
         {
             contact.Count++;
+            StartParticipation(unit, wave.Level, contact.Participation);
         }
         else
         {
             CBattle battle = new()
             {
-                Id = unit.OffensiveId, Name = unit.Definition.DisplayName, Start = Now, Direction = direction
+                Id = unit.OffensiveId, Name = unit.Definition.DisplayName, Start = Now, Direction = direction, Front = contact
             };
             _bossLog[(unit.GetInstanceID(), unit.SpawnVersion)] = battle;
             _battles.Add(battle);
@@ -119,8 +213,71 @@ internal sealed partial class CGameplayStats
         return contact;
     }
 
+    internal enum ERetarget { Unit, Guards, Tower }
+
+    internal void Retarget(CUnitManager previous, ERetarget kind)
+    {
+        if (Route(previous) is not CContact front)
+        {
+            return;
+        }
+
+        switch (kind)
+        {
+            case ERetarget.Unit: front.UnitChanges++; break;
+            case ERetarget.Guards: front.GuardChanges++; break;
+            case ERetarget.Tower: front.TowerChanges++; break;
+        }
+    }
+
+    internal void AllyAttack(CUnitManager shooter, CUnitManager target)
+    {
+        if (Route(target) is not CContact front)
+        {
+            return;
+        }
+
+        front.AllyShots++;
+
+        if (!_bossLog.TryGetValue((target.GetInstanceID(), target.SpawnVersion), out CBattle boss))
+        {
+            return;
+        }
+
+        front.BossShots++;
+        boss.Shots++;
+        bool repeat = !boss.Shooters.Add((shooter.GetInstanceID(), shooter.SpawnVersion));
+        Vector3 origin = shooter.transform.position;
+        float squared = CNavigationScheduler.PlanarDistanceSquared(origin, target.transform.position);
+
+        if (!CPathableGridHandler.HasInstance ||
+            CPathableGridHandler.Instance.Navigation?.CombatSearch.FindCloser(origin, target.TeamId, squared, squared, 0, true) == null)
+        {
+            return;
+        }
+
+        front.CloserShots++;
+        boss.CloserShots++;
+
+        if (repeat)
+        {
+            front.RepeatShots++;
+            boss.RepeatShots++;
+        }
+    }
+
     internal void FirstAttack(CUnitManager unit, string target)
     {
+        if (Participant(unit) is CParticipation row && row.Attack < 0)
+        {
+            row.Attack = Now;
+            row.Totals.AllAttacked++;
+            if (row.Melee)
+            {
+                row.Totals.Attacked++;
+            }
+        }
+
         if (_bossLog.TryGetValue((unit.GetInstanceID(), unit.SpawnVersion), out CBattle boss))
         {
             boss.Fire = Now;
@@ -181,6 +338,21 @@ internal sealed partial class CGameplayStats
 
     internal void EnemyGone(CUnitManager unit)
     {
+        if (_participants.Remove((unit.GetInstanceID(), unit.SpawnVersion), out CParticipation row))
+        {
+            if (row.Melee && !unit.IsAlive)
+            {
+                row.Totals.BeforeAttack += row.Attack < 0 ? 1 : 0;
+                if (row.Entry >= 0)
+                {
+                    row.Totals.EnteredDeaths++;
+                    row.Totals.Exposure += Now - row.Entry;
+                }
+            }
+
+            WriteParticipation(_finishedEnemies, row, Now, unit.IsAlive ? "이탈" : "전사");
+        }
+
         if (unit.OffensiveId > 0 && unit.OffensiveId <= _offensives.Count)
         {
             _offensives[unit.OffensiveId - 1].Alive--;
@@ -200,11 +372,22 @@ internal sealed partial class CGameplayStats
 
     internal void PostHit(CSettlement town, CUnitManager attacker, float damage)
     {
+        EnemyImpact(attacker, damage, post: true);
         Combat(town?.Name);
+
+        if (town != null && damage > 0)
+        {
+            RefillContact(town.Name);
+        }
 
         if (attacker != null && attacker.OffensiveId > 0 && attacker.OffensiveId <= _offensives.Count)
         {
             _offensives[attacker.OffensiveId - 1].Damage += damage;
+            if (damage > 0 && Route(attacker) is CContact front)
+            {
+                front.PostLoss += damage;
+                front.Clock.Touch(Now);
+            }
 
             if (_bossLog.TryGetValue((attacker.GetInstanceID(), attacker.SpawnVersion), out CBattle boss))
             {
@@ -227,6 +410,14 @@ internal sealed partial class CGameplayStats
         }
 
         Combat(town?.Name);
+
+        CRecruitmentBuilding home = ally != null ? ally.Stats.Home : null;
+        CSettlement supply = home != null ? home.Settlement : town;
+
+        if (supply != null)
+        {
+            RefillContact(supply.Name);
+        }
 
         if (unit.Role == EUnitNavigationRole.Enemy &&
             _bossLog.TryGetValue((unit.GetInstanceID(), unit.SpawnVersion), out CBattle battle))
@@ -358,6 +549,89 @@ internal sealed partial class CGameplayStats
     private static string Average(int total, int samples) =>
         samples == 0 ? "" : ((double)total / samples).ToString("F3", Culture);
 
+    private int _unassignedRefills;
+
+    // Count overlapping waves on one approach only once. Each hit opens a two-second window.
+    private sealed class CRouteClock
+    {
+        private double _until, _duration;
+
+        internal void Touch(double now)
+        {
+            _duration += now + 2 - Math.Max(now, _until);
+            _until = now + 2;
+        }
+
+        internal double Seconds(double now) => Math.Max(0, _duration - Math.Max(0, _until - now));
+    }
+
+    private readonly Dictionary<string, CRouteClock> _routeClocks = new();
+
+    private sealed class CRouteSummary
+    {
+        internal int Waves, Count, Fired, Effective, Melee, MeleeFired, MeleeEffective;
+        internal int Paid, Needed, Attackers, Targets, Peak;
+        internal double Loss, Top, Posts;
+
+        internal void Include(CContact front)
+        {
+            CParticipationTotals p = front.Participation;
+            Waves++;
+            Count += front.Count;
+            Fired += p.AllAttacked;
+            Effective += p.AllEffective;
+            Melee += p.Melee;
+            MeleeFired += p.Attacked;
+            MeleeEffective += p.Effective;
+            Paid += front.Paid;
+            Needed += front.Needed;
+            Loss += front.Loss;
+            Top += front.TopLoss;
+            Posts += front.PostLoss;
+            Attackers += front.Attackers;
+            Targets += front.Targets;
+            Peak = Math.Max(Peak, front.PeakFocus);
+        }
+    }
+
+    private void SaveDirections(double now)
+    {
+        Dictionary<string, CRouteSummary> totals = new();
+        foreach (COffensive wave in _offensives)
+        {
+            foreach (var pair in wave.Contacts)
+            {
+                if (!totals.TryGetValue(pair.Key, out CRouteSummary total))
+                {
+                    total = new CRouteSummary();
+                    totals.Add(pair.Key, total);
+                }
+                total.Include(pair.Value);
+            }
+        }
+        if (_unassignedRefills > 0)
+        {
+            totals["미귀속"] = new CRouteSummary { Paid = _unassignedRefills };
+        }
+
+        StringBuilder rows = new("방면,공세수,일반적수,공격실행인원,공격참여율,유효타인원,유효타비율,근접수,근접공격참여율,근접유효타비율,원거리수,원거리공격참여율,원거리유효타비율,아군유닛피해,공세별최대피해대상합,피해집중도,전초기지피해,동시조준평균,동시조준최대,충원필요액,실제충원비,게임초,게임분당충원비,피격관측초,피격분당충원비\r\n");
+        foreach (var pair in totals)
+        {
+            CRouteSummary t = pair.Value;
+            int ranged = t.Count - t.Melee;
+            double seconds = _routeClocks.TryGetValue(pair.Key, out CRouteClock clock) ? clock.Seconds(now) : 0;
+            rows.AppendFormat(Culture, "{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12},",
+                Cell(pair.Key), t.Waves, t.Count, t.Fired, Average(t.Fired, t.Count), t.Effective, Average(t.Effective, t.Count),
+                t.Melee, Average(t.MeleeFired, t.Melee), Average(t.MeleeEffective, t.Melee), ranged,
+                Average(t.Fired - t.MeleeFired, ranged), Average(t.Effective - t.MeleeEffective, ranged));
+            rows.AppendFormat(Culture, "{0:F3},{1:F3},{2},{3:F3},{4},{5},{6},{7},{8:F3},{9},{10:F3},{11}\r\n",
+                t.Loss, t.Top, t.Loss > 0 ? Stamp(t.Top / t.Loss) : "", t.Posts, Average(t.Attackers, t.Targets), t.Peak,
+                t.Needed, t.Paid, now, now > 0 ? Stamp(60d * t.Paid / now) : "", seconds,
+                seconds > 0 ? Stamp(60d * t.Paid / seconds) : "");
+        }
+        File.WriteAllText(Path.Combine(Folder, "directions.csv"), rows.ToString(), Utf8);
+    }
+
     private void SaveOffensives(string result)
     {
         double now = Now;
@@ -371,7 +645,7 @@ internal sealed partial class CGameplayStats
         }
 
         File.WriteAllText(Path.Combine(Folder, "assaults.csv"), rows.ToString(), Utf8);
-        rows.Clear().Append("공세,레벨,방면,공세시작초,일반적수,일반첫피격시각초,일반첫공격시각초,첫공격대상,아군유닛피해,아군전사,아군첫피해시각초,첫피해후5초DPS,첫피해후10초DPS,동시조준평균,동시조준최대,표적표본수\r\n");
+        rows.Clear().Append("공세,레벨,방면,공세시작초,일반적수,일반첫피격시각초,일반첫공격시각초,첫공격대상,아군유닛피해,아군전사,아군첫피해시각초,첫피해후5초DPS,첫피해후10초DPS,동시조준평균,동시조준최대,표적표본수,근접수,근접공격실행수,근접유효타인원,근접유효타비율,근접공격전전사,근접진입후전사수,근접진입후평균전사초,근접받은실피해,원거리받은실피해,근접준실피해,원거리준실피해,아군유닛공격수,보스공격수,보스공격비율,근접적이더가까운보스공격수,근접적이더가까운보스공격비율,근접적이더가까운보스재공격수,유닛표적전환,주둔병공유표적전환,전초기지표적전환,공격실행인원,공격참여율,유효타인원,유효타비율,원거리공격참여율,원거리유효타비율,최대단일대상피해,피해집중도,전초기지피해,충원필요액,실제충원비,서쪽설정폭m\r\n");
 
         for (int i = 0; i < _offensives.Count; i++)
         {
@@ -380,29 +654,46 @@ internal sealed partial class CGameplayStats
             foreach (KeyValuePair<string, CContact> route in wave.Contacts)
             {
                 CContact c = route.Value;
-                rows.AppendFormat(Culture, "{0},{1},{2},{3:F3},{4},{5},{6},{7},{8:F3},{9},{10},{11},{12},{13},{14},{15}\r\n",
+                rows.AppendFormat(Culture, "{0},{1},{2},{3:F3},{4},{5},{6},{7},{8:F3},{9},{10},{11},{12},{13},{14},{15}",
                     i + 1, wave.Level, Cell(route.Key), wave.Start, c.Count, Stamp(c.Hit), Stamp(c.Fire), Cell(c.Target),
                     c.Loss, c.Deaths, Stamp(c.ContactAt),
                     c.ContactAt >= 0 && now - c.ContactAt >= 5 ? Stamp(c.Five / 5) : "",
                     c.ContactAt >= 0 && now - c.ContactAt >= 10 ? Stamp(c.Ten / 10) : "",
                     Average(c.Attackers, c.Targets), c.PeakFocus, c.Targets);
+                c.Participation.AppendTo(rows);
+                rows.AppendFormat(Culture, ",{0},{1},{2},{3},{4},{5},{6},{7},{8}",
+                    c.AllyShots, c.BossShots, Average(c.BossShots, c.AllyShots), c.CloserShots,
+                    Average(c.CloserShots, c.BossShots), c.RepeatShots, c.UnitChanges, c.GuardChanges, c.TowerChanges);
+                CParticipationTotals p = c.Participation;
+                int ranged = c.Count - p.Melee;
+                rows.AppendFormat(Culture, ",{0},{1},{2},{3},{4},{5},{6:F3},{7},{8:F3},{9},{10},{11}\r\n",
+                    p.AllAttacked, Average(p.AllAttacked, c.Count), p.AllEffective, Average(p.AllEffective, c.Count),
+                    Average(p.AllAttacked - p.Attacked, ranged), Average(p.AllEffective - p.Effective, ranged),
+                    c.TopLoss, c.Loss > 0 ? Stamp(c.TopLoss / c.Loss) : "", c.PostLoss, c.Needed, c.Paid,
+                    route.Key == "서쪽" ? Stamp(wave.WestWidth) : "");
             }
         }
 
         File.WriteAllText(Path.Combine(Folder, "fronts.csv"), rows.ToString(), Utf8);
-        rows.Clear().Append("공세,보스,방면,등장초,첫피격까지초,첫피격부터처치초,직접피해대장수,대장,결과,출발시각초,첫피격시각초,첫공격시각초,첫공격대상,이동거리m,접촉전정체초,대장피해,부하피해,전초기지피해기여,기타피해,전초기지에준피해,최장무피격초,동일방면생존일반적평균,동일방면생존일반적최대,표본수\r\n");
+        SaveDirections(now);
+        rows.Clear().Append("공세,보스,방면,등장초,첫피격까지초,첫피격부터처치초,직접피해대장수,대장,결과,출발시각초,첫피격시각초,첫공격시각초,첫공격대상,이동거리m,접촉전정체초,대장피해,부하피해,전초기지피해기여,기타피해,전초기지에준피해,최장무피격초,동일방면생존일반적평균,동일방면생존일반적최대,표본수,동일공세방면아군유닛공격수,보스공격수,보스공격비율,근접적이더가까운보스공격수,근접적이더가까운보스공격비율,근접적이더가까운보스재공격수,선공포함교전초\r\n");
 
         foreach (CBattle boss in _battles)
         {
             string wait = boss.First < 0 ? "" : (boss.First - boss.Start).ToString("F3", Culture);
             string duration = boss.First < 0 || boss.Result != "처치" ? "" : (boss.End - boss.First).ToString("F3", Culture);
-            rows.AppendFormat(Culture, "{0},{1},{2},{3:F3},{4},{5},{6},{7},{8},{9},{10},{11},{12},{13:F3},{14:F3},{15:F3},{16:F3},{17:F3},{18:F3},{19:F3},{20},{21},{22},{23}\r\n",
+            rows.AppendFormat(Culture, "{0},{1},{2},{3:F3},{4},{5},{6},{7},{8},{9},{10},{11},{12},{13:F3},{14:F3},{15:F3},{16:F3},{17:F3},{18:F3},{19:F3},{20},{21},{22},{23}",
                 boss.Id, Cell(boss.Name), Cell(boss.Direction), boss.Start, wait, duration, boss.Leaders.Count,
                 Cell(string.Join(" · ", boss.Leaders)), boss.Result ?? result,
                 Stamp(boss.Released), Stamp(boss.First), Stamp(boss.Fire), Cell(boss.Target), boss.Distance, boss.Stalled,
                 boss.LeaderDamage, boss.SupportDamage, boss.TowerDamage, boss.OtherDamage, boss.PostDamage,
                 boss.LastHit < 0 ? "" : Stamp(Math.Max(boss.Gap, (boss.Result == null ? now : boss.End) - boss.LastHit)),
                 Average(boss.RegularTotal, boss.Samples), boss.RegularPeak, boss.Samples);
+            double contact = boss.Fire < 0 ? boss.First : boss.First < 0 ? boss.Fire : Math.Min(boss.Fire, boss.First);
+            rows.AppendFormat(Culture, ",{0},{1},{2},{3},{4},{5},{6}\r\n",
+                boss.Front.AllyShots, boss.Shots, Average(boss.Shots, boss.Front.AllyShots), boss.CloserShots,
+                Average(boss.CloserShots, boss.Shots), boss.RepeatShots,
+                contact >= 0 && boss.Result == "처치" ? Stamp(boss.End - contact) : "");
         }
 
         File.WriteAllText(Path.Combine(Folder, "bosses.csv"), rows.ToString(), Utf8);

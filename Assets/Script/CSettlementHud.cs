@@ -30,6 +30,15 @@ public sealed class CSettlementHud : MonoBehaviour
     }
 
     public CVillageConstruction Village;
+    internal CKeywordTooltips Keywords { get; set; }
+
+    private void SetKeywords(TMP_Text label, string text, object section = null)
+    {
+        RectTransform anchor = (RectTransform)(Offerings.activeSelf ? Offerings : Policies).transform;
+        label.text = Keywords?.Format(label, anchor, text,
+            kind: Offerings.activeSelf ? SOKeywordCatalog.EPanel.Offering : SOKeywordCatalog.EPanel.Policy,
+            section: Offerings.activeSelf ? Offerings : section) ?? text;
+    }
     public GameObject Nav, Overlay, Policies, Offerings;
     public Button PolicyTab, OfferingTab, Close, Previous, Next, Clear, Apply, Less, More, Offer;
     [TextArea] public string PolicyTip = "운영 정책\n정착지별로 초당 배급량을 정해 병력과 시설을 강화합니다.";
@@ -264,7 +273,7 @@ public sealed class CSettlementHud : MonoBehaviour
         }
 
         CSettlement site = Village.Towns[_town];
-        Town.text = site.Name + (site.Disabled ? " · 전초기지 파손" : " 정착지");
+        SetKeywords(Town, site.Name + (site.Disabled ? " · 전초기지 파손" : " 정착지"));
         Previous.interactable = Next.interactable = _draft.Count > 1;
         Portrait.texture = site.Hall?.Portrait;
         Portrait.enabled = Portrait.texture != null;
@@ -301,7 +310,8 @@ public sealed class CSettlementHud : MonoBehaviour
             CAllocation row = Allocations[i];
             SOSettlementRules.CPolicy rule = Rules.Policy(i);
             int value = Mathf.Clamp(_draft[_town][i], 0, rule.Max);
-            row.Name.text = $"{rule.Name}   <size=75%><color=#ABE3D5>{Scope[i]}</color></size>";
+            string scope = i is 0 or 1 or 6 && Keywords != null ? $"[K55|{Scope[i]}]" : Scope[i];
+            SetKeywords(row.Name, $"{rule.Name}   <size=75%><color=#ABE3D5>{scope}</color></size>", row);
             if (row.Slider.maxValue != rule.Max)
             {
                 row.Slider.SetValueWithoutNotify(value);
@@ -311,15 +321,15 @@ public sealed class CSettlementHud : MonoBehaviour
             row.Slider.SetValueWithoutNotify(value);
             row.Amount.text = value.ToString();
             float power = rule.At(value);
-            row.Effect.text = value == 0 ? "비활성화" : !site.Allows(i) ? "대상 없음 · 지출 중지" : i switch
+            SetKeywords(row.Effect, value == 0 ? "비활성화" : !site.Allows(i) ? "대상 없음 · 지출 중지" : i switch
             {
                 0 or 3 => $"공격력 +{power:0.##}%",
-                1 => $"최대 체력 +{power:0.##}% · 회복 +{Rules.Regen(value):0.##}/초",
-                2 => $"재충원 대기 −{power:0.##}%",
-                4 => $"치료량 +{power:0.##}%",
+                1 => $"최대 체력 +{power:0.##}% · 체력 재생 +{Rules.Regen(value):0.##}/초",
+                2 => $"충원 대기시간 −{power:0.##}%",
+                4 => $"체력 회복량 +{power:0.##}%",
                 5 => $"받는 피해 −{power:0.##}%",
-                _ => $"스킬 대기 −{power:0.##}%"
-            };
+                _ => $"재사용 대기시간 −{power:0.##}%"
+            }, row);
         }
 
         float after = _wallet.CarrotsPerSecond - expense;
@@ -356,7 +366,7 @@ public sealed class CSettlementHud : MonoBehaviour
         EOfferingTrigger.Boss => "적 보스 등장",
         EOfferingTrigger.Wounded => $"부상자 비율 {tier.Threshold:0.#}% 이상",
         EOfferingTrigger.Tower => $"전초기지 체력 {tier.Threshold:0.#}% 이하",
-        EOfferingTrigger.Death => "대장 전사",
+        EOfferingTrigger.Death => "대장이 쓰러졌을 때",
         EOfferingTrigger.Shrine => "신단 피격",
         _ => $"부하 결원 {tier.Threshold:0.#}% 이상"
     };
@@ -364,10 +374,10 @@ public sealed class CSettlementHud : MonoBehaviour
     private static string EffectText(int id, float power) => id switch
     {
         0 => $"아군 공격력 +{power:0.##}%",
-        1 => $"아군이 매초 체력 {power:0.##} 회복",
-        2 => $"보호 중인 전초기지의 받는 피해 −{power:0.##}%",
+        1 => $"아군 체력 회복 +{power:0.##}/초",
+        2 => $"전초기지가 받는 피해 −{power:0.##}%",
         3 => power >= 100 ? "즉시 부활" : $"남은 부활 시간 −{power:0.##}%",
-        4 => $"신단 피해 감소 {power:0.##}%",
+        4 => $"신단이 받는 피해 −{power:0.##}%",
         _ => $"충원 대기시간 −{power:0.##}%"
     };
 
@@ -427,22 +437,22 @@ public sealed class CSettlementHud : MonoBehaviour
             int remaining = Mathf.CeilToInt(Village.Ends[i] - Time.time);
             int wait = Mathf.CeilToInt(Village.Ready[i] - Time.time);
             row.Status.text = remaining > 0 ? $"발동 {Village.CastTier[i]}단계 · {remaining}초" :
-                wait > 0 ? $"재사용 {wait}초" : level == 0 ? "비활성" : Village.Automatic[i] ? "자동 대기" : "수동";
+                wait > 0 ? $"남은 대기시간 {wait}초" : level == 0 ? "비활성" : Village.Automatic[i] ? "자동 대기" : "수동";
         }
 
         int id = _selected;
         int n = Village.Tiers[id];
         CTier tier = Rules.Gift(id).At(Mathf.Max(n, 1));
-        GiftTitle.text = $"{Rules.Gift(id).Name}의 가호\n<size=74%><color={Gold}>{Names[n]}</color></size>";
+        SetKeywords(GiftTitle, $"{Rules.Gift(id).Name}의 가호\n<size=74%><color={Gold}>{Names[n]}</color></size>");
         string power = EffectText(id, tier.Power);
         string duration = id == 3 ? "" : $" · {tier.Duration:0.#}초";
-        Description.text = n == 0 ? "봉헌 단계를 선택하세요" :
-            $"{Condition(tier)} 시\n{power}{duration}\n재사용 {tier.Cooldown:0.#}초";
+        SetKeywords(Description, n == 0 ? "봉헌 단계를 선택하세요" :
+            $"{Condition(tier)} 시\n{power}{duration}\n재사용 대기시간 {tier.Cooldown:0.#}초");
         Reserve.text = $"{Root} {Village.Reserve:N0}";
         Cost.text = $"1회 봉헌 비용   {Root} {(n == 0 ? 0 : tier.Cost):N0}";
         int cooldown = Mathf.CeilToInt(Village.Ready[id] - Time.time);
         Offer.interactable = n > 0 && cooldown <= 0 && Time.time >= Village.Ends[id] && _wallet.Balance >= tier.Cost;
-        OfferText.text = cooldown > 0 ? $"재사용 {cooldown}초" : "지금 봉헌";
+        OfferText.text = cooldown > 0 ? $"남은 대기시간 {cooldown}초" : "지금 봉헌";
         Result.text = n == 0 ? "" : _wallet.Balance < tier.Cost ? "잔액 부족" :
             Village.Automatic[id] && _wallet.Balance - tier.Cost < Village.Reserve ? "최소 보유량 보호 · 자동 봉헌 대기" :
             Village.Result[id] is "잔액 부족" or "최소 보유량 보호" ? "" :

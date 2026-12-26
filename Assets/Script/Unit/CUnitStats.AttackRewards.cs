@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Collections;
 using UnityEngine;
 using R = ELeaderReward;
@@ -7,15 +8,48 @@ public sealed partial class CUnitStats
     internal float RewardAngle(float angle) => Has(R.Wide) ?
         Mathf.Clamp(angle + Settings.WideAngle, 1, Mathf.Min(180, Settings.WideLimit)) : angle;
 
+    private HashSet<(CUnitManager Unit, int Version)> _suppressed;
+
+    private void FinishSuppression(SOBossSkill skill)
+    {
+        if (_suppressed == null || _suppressed.Count < 6)
+        {
+            return;
+        }
+
+        foreach ((CUnitManager unit, int version) in _suppressed)
+        {
+            if (!Valid(unit) || unit.SpawnVersion != version)
+            {
+                continue;
+            }
+
+            CEffect stun = unit.Stats.Find(skill.Effect, _owner);
+            if (stun != null && stun.Active && stun.Until > Time.time)
+            {
+                stun.Until += .8f;
+            }
+            unit.Health.ApplyDamage(65, _owner);
+        }
+        _suppressed.Clear();
+    }
+
     private void Suppress(CUnitManager enemy, SOBossSkill skill)
     {
         CUnitStats target = enemy.Stats;
 
+        if (_hall != null && _hall.Rank(53) > 0 && !target.Milestone &&
+            target.Find(skill.Effect, _owner) is CEffect applied && applied.Active && applied.Until > Time.time)
+        {
+            _suppressed ??= new();
+            _suppressed.Add((enemy, enemy.SpawnVersion));
+        }
+
         if (Has(R.Mark))
         {
             target._marker = _owner;
-            target._markEnd = Time.time + Settings.MarkSeconds;
-            target._markPercent = Settings.MarkDamage;
+            target._markEnd = Time.time + (_targets.Count >= 4 && _hall.Rank(47)>0 ? 5 : 3);
+            target._markPercent = 20;
         }
 
         if (_lastPulse && _rested && Has(R.Rest) && target.Find(skill.Effect, _owner) is CEffect stun)
@@ -30,19 +64,38 @@ public sealed partial class CUnitStats
 
         if (source.Has(R.Slow) && effect.Data == effect.Source.Definition.BossSkill.Effect)
         {
+            if (source._hall.Rank(49)>0)
+            {
+                _owner.StartCoroutine(ChasePenalty(effect.Source,effect.Source.SpawnVersion,_owner.SpawnVersion,source.Settings.SlowSeconds));
+            }
             Bonus(R.Slow, EStatType.MoveSpeed, -source.Settings.SlowRate, source.Settings.SlowSeconds);
+        }
+    }
+
+    private IEnumerator ChasePenalty(CUnitManager leader,int version,int own,float seconds)
+    {
+        yield return null;
+        if (!Valid(leader) || leader.SpawnVersion!=version || !Valid(_owner) || _owner.SpawnVersion!=own)
+        {
+            yield break;
+        }
+        _owner.Health.ApplyDamage(45+7*leader.Stats._hall.Rank(51),leader);
+        yield return new WaitForSeconds(seconds);
+        if (Valid(leader) && leader.SpawnVersion==version && Valid(_owner) && _owner.SpawnVersion==own && Distance(leader.transform.position,_owner)<=25)
+        {
+            _owner.Health.ApplyDamage(45,leader);
         }
     }
 
     private void Refill(CNavigationScheduler map)
     {
-        _owner.Combat?.Refill(Settings.RefillLeader);
+        _owner.Combat?.Refill(100,true);
 
         foreach (CUnitManager ally in map.RegisteredUnits)
         {
-            if (Valid(ally) && ally.Leader == _owner && ally.Definition.Weapon.AreaRadius > 0)
+            if (Valid(ally) && ally.Leader == _owner)
             {
-                ally.Combat?.Refill(Settings.RefillSquad);
+                ally.Combat?.Refill(ally.Definition.Weapon.AreaRadius > 0 ? 50 : 25,true);
             }
         }
     }
@@ -65,21 +118,20 @@ public sealed partial class CUnitStats
                 }
             }
 
+            if (farthest < 0 && _targets.Count >= 3)
+            {
+                farthest = 0;
+            }
+
             if (farthest >= 0)
             {
-                _owner.StartCoroutine(Blast(map, skill, center, Settings.ChainRadius, damage * Settings.ChainPower * 0.01f,
-                    Settings.ChainDelay, false, _owner.SpawnVersion));
-            }
-        }
-
-        if (Has(R.Inspire) && _targets.Count > 0)
-        {
-            foreach (CUnitManager unit in map.RegisteredUnits)
-            {
-                if (Valid(unit) && (unit == _owner || unit.Leader == _owner))
+                float expanded = Settings.ChainRadius + _hall.Rank(45);
+                if (_hall.Rank(46)>0)
                 {
-                    unit.Stats.Bonus(R.Inspire, EStatType.AttackSpeed, Settings.InspireSpeed, Settings.InspireSeconds);
+                    _owner.StartCoroutine(Embers(center,expanded,_owner.SpawnVersion));
                 }
+                _owner.StartCoroutine(Blast(map, skill, center, expanded, damage * Settings.ChainPower * 0.01f * (1+.25f*_hall.Rank(45)),
+                    Settings.ChainDelay, false, _owner.SpawnVersion));
             }
         }
 
@@ -88,7 +140,10 @@ public sealed partial class CUnitStats
             return;
         }
 
-        Collect(map, _owner.transform.position, skill.Range, false);
+        using var lease = UnityEngine.Pool.HashSetPool<CUnitManager>.Get(out HashSet<CUnitManager> firstHit);
+        firstHit.UnionWith(_targets);
+        Collect(map, _owner.transform.position, skill.Range + StudyReach(skill.Kind), false);
+        _targets.RemoveAll(firstHit.Contains);
         int best = Settings.ExtraCount - 1;
         CUnitManager focus = null;
 
@@ -103,7 +158,7 @@ public sealed partial class CUnitStats
 
             foreach (CUnitManager neighbor in _targets)
             {
-                if (Distance(candidate.transform.position, neighbor) <= radius * radius)
+                if (Distance(candidate.transform.position, neighbor) <= 4f)
                 {
                     count++;
                 }
@@ -118,7 +173,7 @@ public sealed partial class CUnitStats
 
         if (focus != null)
         {
-            _owner.StartCoroutine(Blast(map, skill, focus.transform.position, radius, damage * Settings.ExtraPower * 0.01f,
+            _owner.StartCoroutine(Blast(map, skill, focus.transform.position, radius, damage * .9f,
                 Settings.ExtraDelay, true, _owner.SpawnVersion));
         }
     }
@@ -153,14 +208,14 @@ public sealed partial class CUnitStats
 
         foreach (CUnitManager enemy in _targets)
         {
-            Deal(enemy, damage);
+            Deal(enemy, damage, enemy.Stats.StatusMultiplier(Get(EStatType.StatusDamage)));
         }
     }
 
-    private void Deal(CUnitManager enemy, float attack)
+    private void Deal(CUnitManager enemy, float attack, float statusMultiplier)
     {
-        float armor = Mathf.Max(0, enemy.Health.Armor - Get(EStatType.ArmorPenetration));
-        enemy.Health.ApplyDamage(Mathf.Max(1, attack - armor) * enemy.Stats.StatusMultiplier(Get(EStatType.StatusDamage)) *
+        float damage = enemy.Health.ResolveArmor(attack, Get(EStatType.ArmorPenetration), true);
+        enemy.Health.ApplyDamage(damage * statusMultiplier *
             enemy.Stats.FocusMultiplier(Home, _owner), _owner);
     }
 }

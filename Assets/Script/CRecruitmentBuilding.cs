@@ -21,6 +21,9 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         internal CTransfer Transfer;
         internal CRecruitmentBuilding House;
         internal float RetrySupportAt;
+        internal CUnitManager FailedDonor;
+        // Statistics only. A replacement may be paid for by a different house.
+        internal (int wave, string route) Vacancy;
         internal int ReviewedVersion = -1;
         internal bool Idle => Alive && !Assigned && Unit.AssignedOutpost == null;
         internal bool Alive => Unit != null && Unit.SpawnVersion == Version && Unit.isActiveAndEnabled && Unit.IsAlive;
@@ -156,6 +159,18 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         }
     }
 
+    internal void TrackVacancy(CUnitManager unit, int wave, string route)
+    {
+        foreach (CRecruit slot in _recruits)
+        {
+            if (slot.Unit == unit && slot.Version == unit.SpawnVersion)
+            {
+                slot.Vacancy = (wave, route);
+                return;
+            }
+        }
+    }
+
     private bool TryRehouse(CRecruit slot)
     {
         while (_village.Unhoused.TryDequeue(out (CUnitManager Unit, int Version) resident))
@@ -168,6 +183,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
                 continue;
             }
 
+            slot.Vacancy = default;
             slot.Unit = unit;
             slot.Version = resident.Version;
             slot.Spawned = true;
@@ -543,6 +559,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
     private void OnDisable()
     {
+        ClearMedics();
         Clinics.Remove(this);
 
         if (!ActiveOutposts.Remove(this))
@@ -747,6 +764,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
             TickPostRewards();
             RepairWithGuards();
+            ReviewDefenseTargets();
             UpdateLookout();
             UpdateDefense();
             return;
@@ -762,6 +780,12 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         if (navigation == null)
         {
             return;
+        }
+
+        if (BossDefinition != null && Time.deltaTime > 0)
+        {
+            LiveBoss?.Stats.StudyTick(Time.deltaTime);
+            TickMedics(navigation);
         }
 
         foreach (CRecruit slot in _recruits)
@@ -864,12 +888,12 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
         SOUnitDefinition recruit = NextRecruit();
 
-        if (!TryFindExit(navigation, atShrine, recruit, out Vector3 exit))
+        if (!TryRecruitExit(navigation, atShrine, recruit, out Vector3 exit, out Quaternion facing))
         {
             return;
         }
 
-        CUnitManager spawned = _factory.SpawnFromBuilding(recruit, exit, transform.rotation, null);
+        CUnitManager spawned = _factory.SpawnFromBuilding(recruit, exit, facing, null);
 
         if (spawned == null)
         {
@@ -896,7 +920,8 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         slot.Unit = spawned;
         if (IsHouse)
         {
-            CGameplayStats.Active?.Recruit(spawned, Settlement, slot.Spawned, cost);
+            CGameplayStats.Active?.Recruit(spawned, Settlement, slot.Spawned, cost, slot.Vacancy);
+            slot.Vacancy = default;
         }
 
         slot.Version = spawned.SpawnVersion;
@@ -1014,7 +1039,60 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         return marker.TransformPoint(new Vector3(plot.center.x, 0f, plot.max.z)) + marker.forward;
     }
 
-    private bool TryFindExit(CNavigationScheduler navigation, bool atShrine, SOUnitDefinition recruit, out Vector3 position)
+    private bool TryRecruitExit(CNavigationScheduler map, bool atShrine, SOUnitDefinition recruit,
+        out Vector3 position, out Quaternion facing)
+    {
+        facing = transform.rotation;
+        if (atShrine || Settlement?.Disabled != true || !(IsHouse || Service is CClinicOption))
+        {
+            return TryFindExit(map, atShrine, recruit, out position);
+        }
+
+        bool useHouse = IsHouse;
+        bool allFallen = true;
+        foreach (CSettlement town in _village.Towns)
+        {
+            if (!town.Disabled && town.Outpost != null)
+            {
+                allFallen = false;
+                break;
+            }
+        }
+
+        position = default;
+        float best = float.PositiveInfinity;
+        if (!useHouse || !allFallen)
+        {
+            foreach (CRecruitmentBuilding source in _village.Buildings)
+            {
+                if (source == null || !source.isActiveAndEnabled || source._teamId != _teamId ||
+                    source.Settlement == null || source.Settlement.Disabled ||
+                    !(useHouse ? source.IsHouse : source.Service is CClinicOption))
+                {
+                    continue;
+                }
+
+                float distance = CNavigationScheduler.PlanarDistanceSquared(transform.position, source.transform.position);
+                if (distance >= best || !CReserveDispatch.Safe(map, source.SpawnFront(false), _teamId) ||
+                    !source.TryFindExit(map, false, recruit, out Vector3 exit, true) ||
+                    !CReserveDispatch.Safe(map, exit, _teamId) ||
+                    (Settlement.Rear is Vector3 rear && !map.CanReach(exit, rear)))
+                {
+                    continue;
+                }
+
+                best = distance;
+                position = exit;
+                facing = source.transform.rotation;
+            }
+        }
+
+        // Never strand a district if there is no usable building of this type.
+        return !float.IsPositiveInfinity(best) || TryFindExit(map, true, recruit, out position, true);
+    }
+
+    private bool TryFindExit(CNavigationScheduler navigation, bool atShrine, SOUnitDefinition recruit,
+        out Vector3 position, bool remote = false)
     {
         position = default;
 
@@ -1032,13 +1110,12 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
             clearance = capsule.radius * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z));
         }
 
-        bool rear = !atShrine && IsHouse && Settlement.Disabled && Settlement.Rear.HasValue;
-        Vector3 front = rear ? Settlement.Rear.Value : SpawnFront(atShrine);
+        Vector3 front = SpawnFront(atShrine);
         CGrid<bool> grid = CPathableGridHandler.Grid;
         Vector3 center = _village.ShrineCenter;
         grid.GetXY(atShrine ? center : front, out int x, out int z);
         float best = float.PositiveInfinity;
-        int radius = Mathf.CeilToInt((atShrine ? 11f : 8f) / grid.CellSize);
+        int radius = Mathf.CeilToInt((atShrine ? 11f : remote ? 2.5f : 8f) / grid.CellSize);
 
         for (int row = Mathf.Max(0, z - radius); row <= Mathf.Min(grid.Height - 1, z + radius); row++)
         {
@@ -1064,7 +1141,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
                 float distance = CNavigationScheduler.PlanarDistanceSquared(front, candidate);
 
-                if (rear && (distance > 16f || !navigation.CanReach(front, candidate)))
+                if (remote && !atShrine && distance > 2.5f * 2.5f)
                 {
                     continue;
                 }
@@ -1077,10 +1154,6 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
             }
         }
 
-        if (rear && float.IsPositiveInfinity(best))
-        {
-            return TryFindExit(navigation, true, recruit, out position);
-        }
 
         return !float.IsPositiveInfinity(best);
     }

@@ -22,6 +22,7 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
     private CEnemyMarchObjective _enemyObjective;
     [Header("Corpses")]
     [SerializeField, Min(0)] private int _maxCorpses = 40;
+    [SerializeField, InspectorName("아군 표적 재선택")] internal CAllyTargetRules AllyTargets = new();
     internal CNavigationScheduler Navigation { get; private set; }
     #endregion
 

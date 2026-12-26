@@ -27,8 +27,8 @@ public sealed partial class CUnitStats
 
         _spawned++;
         Vector3 center = enemy.transform.position;
-        _clouds.Add(new SCloud { Center = center, End = Time.time + Settings.SpreadSeconds });
-        Spark(center, Settings.SpreadRadius, 16);
+        _clouds.Add(new SCloud { Center = center, End = Time.time + Settings.SpreadSeconds + _hall.Rank(47) });
+        Spark(center, Settings.SpreadRadius + .8f*_hall.Rank(47), 16);
     }
 
     private IEnumerator SmallClouds(CNavigationScheduler map, SOBossSkill skill, int version)
@@ -47,8 +47,9 @@ public sealed partial class CUnitStats
                     continue;
                 }
 
-                Spark(cloud.Center, Settings.SpreadRadius, 4);
-                SporePulse(map, skill, cloud.Center, Settings.SpreadRadius, true);
+                float size = Settings.SpreadRadius + .8f*_hall.Rank(47);
+                Spark(cloud.Center, size, 4);
+                SporePulse(map, skill, cloud.Center, size, true);
             }
 
             yield return tick;
@@ -60,12 +61,14 @@ public sealed partial class CUnitStats
         bool heal = Has(R.Symbiosis);
         bool weaken = Has(R.Parasite);
 
-        if (!small && !heal && !weaken)
+        if (_hall == null || _hall.Completed == 0)
         {
             return;
         }
 
-        foreach (CUnitManager unit in map.RegisteredUnits)
+        int inside = 0;
+        float now = Time.time;
+        foreach (CUnitManager unit in DamageCandidates())
         {
             if (!Valid(unit) || Distance(point, unit) > radius * radius)
             {
@@ -78,8 +81,7 @@ public sealed partial class CUnitStats
             {
                 if (heal && Time.time >= stats._sporeHealAt)
                 {
-                    stats._sporeHealAt = Time.time + 1;
-                    unit.Health.Heal(Settings.SymbiosisHeal);
+                    stats.Symbiosis(_hall);
                 }
 
                 continue;
@@ -90,19 +92,132 @@ public sealed partial class CUnitStats
                 stats.ApplyEffect(skill.Effect, _owner);
             }
 
-            if (weaken)
+            inside++;
+            stats._training.Teacher = _owner;
+            stats._training.LastVersion = _owner.SpawnVersion;
+            bool entry = now - stats._contact > .45f;
+            if (entry)
             {
-                if (Time.time - stats._contact > 0.45f)
-                {
-                    stats._exposure = Time.time;
-                }
+                stats._exposure = now;
+                stats._training.Reported = false;
+                stats._training.Ready = false;
+                stats._training.Dose = 0;
+            }
 
-                stats._contact = Time.time;
-
-                if (Time.time - stats._exposure >= Settings.ParasiteWait)
+            stats._contact = now;
+            float elapsed = now - stats._exposure;
+            float damage = entry && (!small || _hall.Rank(46)>0) ? _hall.Value(39,25,45,65) : 0;
+            stats.Bonus(R.Spread,EStatType.MoveSpeed,-_hall.Value(37,8,12,16),.3f+2*_hall.Rank(40));
+            if (elapsed >= 2 && !stats._training.Reported)
+            {
+                damage += 35*_hall.Rank(40);
+                stats._training.Reported = true;
+            }
+            if (weaken && (elapsed >= 1 || _hall.Rank(46)>0))
+            {
+                if (stats._training.Dose == 0)
                 {
-                    stats.Bonus(R.Parasite, EStatType.Armor, -Settings.ParasiteArmor, Settings.ParasiteSeconds + 0.25f);
+                    stats._training.Dose++;
+                    stats._training.Started = now;
+                    damage += 40*_hall.Rank(45);
                 }
+                stats.Bonus(R.Parasite,EStatType.Armor,-4,2.25f);
+                stats._training.Spore = now + 2.25f;
+                if (now - stats._training.Started >= 3)
+                {
+                    stats.Decompose();
+                }
+            }
+            if (damage>0 && unit.IsAlive)
+            {
+                unit.Health.ApplyDamage(damage,_owner);
+            }
+        }
+
+        if (!small && _hall.Rank(53)>0 && !_overgrown)
+        {
+            if (inside < 5)
+            {
+                _packedAt = 0;
+            }
+            else if (_packedAt == 0)
+            {
+                _packedAt = now;
+            }
+            else if (now - _packedAt >= 1)
+            {
+                _overgrown = true;
+                foreach (CUnitManager unit in DamageCandidates())
+                {
+                    if (Valid(unit) && unit.TeamId != _owner.TeamId && Distance(point,unit)<=radius*radius)
+                    {
+                        unit.Stats.Bonus(R.Grow,EStatType.AttackSpeed,-30,3);
+                        unit.Health.ApplyDamage(75,_owner);
+                    }
+                }
+            }
+        }
+    }
+
+    private void Decompose()
+    {
+        CUnitManager teacher = _training.Teacher;
+        if (_training.Ready || _training.Spore < Time.time || !Valid(teacher) ||
+            teacher.SpawnVersion != _training.LastVersion || teacher.Stats._hall is not CRecruitmentBuilding h || h.Rank(49)==0)
+        {
+            return;
+        }
+
+        _training.Ready = true;
+        foreach (CUnitManager enemy in Nearby(2))
+        {
+            enemy.Health.ApplyDamage(60 + 5*h.Rank(51),teacher);
+        }
+    }
+
+    private void Symbiosis(CRecruitmentBuilding h)
+    {
+        float now = Time.time;
+        if (now < _sporeHealAt || h.Rank(44)==0)
+        {
+            return;
+        }
+        _sporeHealAt = now + 1;
+        _owner.Health.Heal(6+.5f*h.Rank(52));
+        if (now > _training.Symbiosis)
+        {
+            _training.Symbiosis = now + 5;
+            _training.Dose = 0;
+        }
+        if (++_training.Dose == 3 && h.Rank(50)>0)
+        {
+            _training.Dose = 0;
+            HealWithOverflow(36+4*h.Rank(52),5);
+        }
+    }
+
+    private void LabHeal(CRecruitmentBuilding h)
+    {
+        int remaining = h.Rank(26)+h.Rank(30);
+        if (remaining <= 0)
+        {
+            return;
+        }
+        foreach (CUnitManager ally in Nearby(4))
+        {
+            float heal = 20 + 3*h.Rank(34);
+            if (h.Rank(29)>0)
+            {
+                ally.Stats.HealWithOverflow(heal,5);
+            }
+            else
+            {
+                ally.Health.Heal(heal);
+            }
+            ally.Stats.Bonus(R.Symbiosis,EStatType.AttackSpeed,20*h.Rank(32),4);
+            if (--remaining==0)
+            {
+                break;
             }
         }
     }

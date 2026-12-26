@@ -107,7 +107,7 @@ public sealed partial class CUnitStats
                 yaw = angle * ((i + jitter) / (count - 1) - 0.5f);
             }
 
-            Vector3 end = origin + Quaternion.AngleAxis(yaw, Vector3.up) * aim * skill.Range;
+            Vector3 end = origin + Quaternion.AngleAxis(yaw, Vector3.up) * aim * (skill.Range + StudyReach(skill.Kind));
             end.y = Mathf.Max(origin.y, map.SurfaceHeight(end)) + 0.7f + 0.16f * Mathf.Sin(i * 3.7f + pulse);
             volley.Ends[i] = end;
         }
@@ -183,7 +183,7 @@ public sealed partial class CUnitStats
 
     private void StrikeFan(CNavigationScheduler map, SOBossSkill skill, Vector3 origin, Vector3 aim, float angle)
     {
-        Collect(map, origin, skill.Range, false);
+        Collect(map, origin, skill.Range + StudyReach(skill.Kind), false);
         float threshold = Mathf.Cos(angle * 0.5f * Mathf.Deg2Rad);
         float closest = float.PositiveInfinity;
         Vector3 impact = default;
@@ -209,6 +209,7 @@ public sealed partial class CUnitStats
 
         if (_targets.Count > 0)
         {
+            _impact = aim;
             PlayCast(skill, impact, 0.7f);
             ApplyStrike(skill);
         }

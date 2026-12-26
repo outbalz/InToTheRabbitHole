@@ -12,6 +12,9 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     internal MeshRenderer BossAura => _bossAura;
     [SerializeField] private Rect _portraitUV = new Rect(0f, 0f, 1f, 1f);
     [SerializeField, Min(0.01f)] private float _moveSpeed = 5f;
+    [SerializeField, Min(0f), InspectorName("공세 등장 시차 (초)")]
+    [Tooltip("각 증원 시작 기준의 등장 지연입니다. 보스와 집결한 병력은 집결 종료 시점에도 같은 시차로 출발합니다.")]
+    private float _waveDelay;
     [SerializeField, Min(0f)] private float _rotationSpeed = 360f;
     [SerializeField] private EUnitNavigationRole _role;
     [SerializeField] private int _pushPriority = 10;
@@ -76,6 +79,7 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     public Color PortraitTheme => _portraitTheme;
     public Rect PortraitUV => _portraitUV;
     public float MoveSpeed => _moveSpeed;
+    public float WaveDelay => Mathf.Max(0f, _waveDelay);
     public float RotationSpeed => _rotationSpeed;
     public EUnitNavigationRole Role => _role;
     public int PushPriority => _pushPriority;

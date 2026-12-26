@@ -212,7 +212,7 @@ public sealed partial class CRecruitmentBuilding
         return closest;
     }
 
-    internal float ProtectionEnd, ProtectionPercent;
+    internal float ProtectionEnd, ProtectionPercent, StudyRepairUntil;
 
     internal void DamagePost(float amount, CUnitManager attacker = null)
     {
@@ -252,7 +252,7 @@ public sealed partial class CRecruitmentBuilding
 
         if (Durability <= 0)
         {
-            ProtectionEnd = 0;
+            StudyRepairUntil = ProtectionEnd = 0;
         }
 
         if (IsRestoring)
@@ -264,6 +264,7 @@ public sealed partial class CRecruitmentBuilding
                 if (PostStats != null)
                 {
                     PostStats.Cancelled++;
+                    CGameplayStats.Active?.Record("전초기지 복구 중단", PostStats.Name, Level);
                 }
 
                 int refund = _restorePayment;
@@ -387,6 +388,7 @@ public sealed partial class CRecruitmentBuilding
         }
 
         _restorePayment = cost;
+        CGameplayStats.Active?.Record("전초기지 복구 시작", PostStats?.Name, Level);
         return true;
     }
 
@@ -424,7 +426,7 @@ public sealed partial class CRecruitmentBuilding
         bool combat = hit || InCombat;
         float rate = PostRules.RepairRate(AssignedGuards, GuardCapacity, combat, hit);
         float before = Durability;
-        Durability = Mathf.Min(maximum, before + maximum * rate * Time.deltaTime);
+        Durability = Mathf.Min(maximum, before + (maximum * rate + (Time.time < StudyRepairUntil ? 12 : 0)) * Time.deltaTime);
 
         if (PostStats != null)
         {

@@ -10,9 +10,9 @@ public sealed partial class CConstructionHud
     private static readonly string[] Facilities = { "Boss Hall", "Recruit House", "Outpost", "Greenhouse", "Clinic", "Armory" };
     private static readonly string[] Descriptions =
     {
-        "정착지를 관리할 대장 한 명을 임명합니다.", "병력을 충원해 대장과 전초기지에 배속합니다.",
-        "중앙 밖 아군 근처에 새 정착지를 세웁니다. 탑 위 토끼는 배속 병력 없이도 자동 공격합니다.", "신단 주변에만 건설합니다. 작물을 재배하고 주변 주택·보스 홀 출신 유닛의 최대 체력을 높입니다.",
-        "주변 아군을 치료하고 같은 정착지의 주택·보스 홀 출신 유닛의 체력 재생을 높입니다.", "연구는 모든 무기고가 공유합니다. 장비는 같은 정착지에서 새로 충원되는 부하에게 적용됩니다."
+        "정착지를 관리할 대장 한 명을 임명합니다.", "부하를 충원합니다. 부대와 전초기지에 배정되지 않은 부하는 예비대로 대기합니다.",
+        "중앙 밖 아군 근처에 새 정착지를 세웁니다. 탑 위 토끼는 [K46] 없이도 자동 공격합니다.", "신단 주변에만 건설합니다. 작물을 재배하고 [K53] 안의 주택·보스 홀 출신 유닛의 최대 체력을 높입니다.",
+        "[K54]로 아군의 체력을 회복하고 [K52]로 체력 재생을 높입니다.", "[K56]으로 무기를 강화합니다. [K57]는 같은 정착지에서 새로 충원되는 부하에게 적용됩니다."
     };
 
     private CCarrotShrine _shrine;
@@ -30,6 +30,8 @@ public sealed partial class CConstructionHud
     [SerializeField] private CLeaderPortrait _leaderPrefab;
     [Header("Tooltips")]
     [SerializeField] private CTooltip _tip, _leaderTip, _candidateTip;
+    private CLeaderSummary _summary;
+    private bool _detailHeld;
     private bool _bound;
     private readonly List<CLeaderPortrait> _portraits = new();
     private readonly Dictionary<CUnitManager, int> _assignedCounts = new();
@@ -42,6 +44,7 @@ public sealed partial class CConstructionHud
     private Func<string> _hover;
     private RectTransform _hoverTarget;
     private bool _portraitTip;
+    private SOKeywordCatalog.EPanel _hoverKind;
     private CRecruitmentBuilding _tipPost;
     private Vector2 _postTipSize;
     private int _tipGuardCount;
@@ -53,20 +56,56 @@ public sealed partial class CConstructionHud
         public TMP_Text Label;
         private Vector2 _size;
 
-        internal void Initialize()
+        private CKeywordTooltips _keywords;
+        private TMP_Text _shortcut;
+        private Vector2 _bounds;
+
+        internal void Initialize(CKeywordTooltips keywords)
         {
+            _keywords = keywords;
             _size = Panel.rect.size;
+            _keywords.RegisterTooltip(Label, SetShortcut);
             Panel.gameObject.SetActive(false);
         }
 
-        internal Vector2 Show(string text, Vector2 bounds)
+        private void SetShortcut(TMP_Text template)
+        {
+            if (_shortcut == null && template != null)
+            {
+                _shortcut = UnityEngine.Object.Instantiate(template, Panel, false);
+                RectTransform rect = _shortcut.rectTransform;
+                rect.anchorMin = Vector2.zero;
+                rect.anchorMax = Vector2.right;
+                rect.pivot = new Vector2(0.5f, 0);
+                rect.anchoredPosition = new Vector2(0, 9);
+            }
+            if (_shortcut != null)
+            {
+                _shortcut.gameObject.SetActive(template != null);
+                Fit();
+            }
+        }
+
+        internal Vector2 Show(string text, Vector2 bounds, SOKeywordCatalog.EPanel kind = SOKeywordCatalog.EPanel.General)
         {
             Panel.gameObject.SetActive(true);
-            Label.text = text;
-            float width = Mathf.Min(_size.x, bounds.x - 20);
+            _bounds = bounds;
+            Label.text = _keywords.Format(Label, Panel, text, group: true, kind: kind);
+            return Fit();
+        }
+
+        private Vector2 Fit()
+        {
+            float width = Mathf.Min(_size.x, _bounds.x - 20);
             Vector2 padding = -Label.rectTransform.sizeDelta;
-            float preferred = Label.GetPreferredValues(text, Mathf.Max(1, width - padding.x), 2000).y;
-            float height = Mathf.Min(bounds.y - 20, Mathf.Max(_size.y, preferred + padding.y + 8));
+            float preferred = Label.GetPreferredValues(Label.text, Mathf.Max(1, width - padding.x), 2000).y;
+            if (_shortcut != null && _shortcut.gameObject.activeSelf)
+            {
+                float line = _shortcut.GetPreferredValues(_shortcut.text, width - 20, 2000).y;
+                _shortcut.rectTransform.sizeDelta = new Vector2(-20, line);
+                preferred += line + 8;
+            }
+            float height = Mathf.Min(_bounds.y - 20, Mathf.Max(_size.y, preferred + padding.y + 8));
             Panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
             Panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
             return new Vector2(width, height);
@@ -107,9 +146,9 @@ public sealed partial class CConstructionHud
     private void BindVillageHud()
     {
         _bound = true;
-        _tip.Initialize();
-        _leaderTip.Initialize();
-        _candidateTip.Initialize();
+        _tip.Initialize(_keywords);
+        _leaderTip.Initialize(_keywords);
+        _candidateTip.Initialize(_keywords);
 
         _shrineButton.onClick.AddListener(() =>
         {
@@ -126,8 +165,10 @@ public sealed partial class CConstructionHud
 
         if (TryGetComponent(out CSettlementHud management))
         {
-            Bind((RectTransform)management.PolicyTab.transform, () => management.PolicyTip);
-            Bind((RectTransform)management.OfferingTab.transform, () => management.OfferingTip);
+            _management = management;
+            management.Keywords = _keywords;
+            Bind((RectTransform)management.PolicyTab.transform, () => management.PolicyTip, kind: SOKeywordCatalog.EPanel.Policy);
+            Bind((RectTransform)management.OfferingTab.transform, () => management.OfferingTip, kind: SOKeywordCatalog.EPanel.Offering);
 
             for (int i = 0; i < management.Gifts.Length; i++)
             {
@@ -136,7 +177,7 @@ public sealed partial class CConstructionHud
 
                 if (slot != null)
                 {
-                    Bind(slot, () => management.ActiveTip(index));
+                    Bind(slot, () => management.ActiveTip(index), kind: SOKeywordCatalog.EPanel.Offering);
                 }
             }
         }
@@ -150,7 +191,7 @@ public sealed partial class CConstructionHud
             int index = i;
             RectTransform facility = (RectTransform)transform.Find("Building Menu/" + Facilities[i]);
             TMP_Text label = facility.Find("Label").GetComponent<TMP_Text>();
-            Bind(facility, () => BuildingTip(index, label.text));
+            Bind(facility, () => BuildingTip(index, label.text), kind: SOKeywordCatalog.EPanel.Construction);
         }
 
         if (_cultivate != null)
@@ -200,8 +241,7 @@ public sealed partial class CConstructionHud
             BindTool(_demolitionTool, EBuildingTool.Demolish, "연속 철거\n클릭 즉시 건설·강화 비용을 전액 돌려받습니다.\n보스 홀·전초기지 제외 · 우클릭 종료");
         }
         BindRewards();
-        BindCandidateTips();
-        Bind((RectTransform)_upgrade.transform, UpgradeTip);
+        Bind((RectTransform)_upgrade.transform, UpgradeTip, kind: SOKeywordCatalog.EPanel.Upgrade);
     }
 
     private string ShrineTip()
@@ -240,7 +280,8 @@ public sealed partial class CConstructionHud
         return $"{label}    <color=#FFE1A5>{detail}</color>\n{Descriptions[index]}";
     }
 
-    private void Bind(RectTransform target, Func<string> content, bool portrait = false)
+    private void Bind(RectTransform target, Func<string> content, bool portrait = false,
+        SOKeywordCatalog.EPanel kind = SOKeywordCatalog.EPanel.General)
     {
         target.GetComponent<CHudHover>().Hover = over =>
         {
@@ -249,6 +290,7 @@ public sealed partial class CConstructionHud
                 _hoverTarget = over ? target : null;
                 _hover = over ? content : null;
                 _portraitTip = over && portrait;
+                _hoverKind = portrait ? SOKeywordCatalog.EPanel.Portrait : kind;
                 _nextRefresh = 0;
             }
         };
@@ -266,7 +308,7 @@ public sealed partial class CConstructionHud
 
     private void PauseForReward(bool pause)
     {
-        pause |= _manualPause;
+        pause |= _manualPause || _construction.StudiesOpen;
 
         if (_paused == pause)
         {
@@ -345,8 +387,9 @@ public sealed partial class CConstructionHud
                 CPathableGridHandler.Instance.Navigation, false);
             string action = toSquad > 0 ? $"전초기지 → 대장 부대  {toSquad}명 충원" :
                 toPost > 0 ? $"대장 부대 → 전초기지  {toPost}명 충원" :
+                post.IsRestoring ? "이동만 가능 · 자력 복구 중" :
                 post.IsRuined ? "이동만 가능 · 전초기지 파손" : "이동만 가능 · 충원 0명";
-            _postTipSize = _tip.Show($"전초기지   주둔 {post.AssignedGuards}/{post.GuardCapacity}명\n우클릭   {action}", root.rect.size);
+            _postTipSize = _tip.Show($"전초기지   주둔병 {post.AssignedGuards}/{post.GuardCapacity}명\n우클릭   {action}", root.rect.size);
         }
 
         float x = local.x - root.rect.xMin + 18;
@@ -391,7 +434,12 @@ public sealed partial class CConstructionHud
         CRecruitmentBuilding post = allowTip && !showTip && CPathableGridHandler.HasInstance
             ? _selection.HoveredPost : null;
         _tip.Panel.gameObject.SetActive(post != null || (showTip && !_portraitTip));
-        _leaderTip.Panel.gameObject.SetActive(showTip && _portraitTip);
+        bool compact = showTip && _portraitTip && !_detailHeld && _summary != null;
+        if (_summary != null)
+        {
+            _summary.gameObject.SetActive(compact);
+        }
+        _leaderTip.Panel.gameObject.SetActive(showTip && _portraitTip && !compact);
 
         if (post != null)
         {
@@ -424,12 +472,30 @@ public sealed partial class CConstructionHud
             CTooltip tip = _portraitTip ? _leaderTip : _tip;
             RectTransform root = (RectTransform)transform;
             Vector3 local = root.InverseTransformPoint(_hoverTarget.TransformPoint(_hoverTarget.rect.center));
-            Vector2 size = tip.Show(_hover(), root.rect.size);
+            string content = _hover();
+            RectTransform panel = compact ? _summary.Rect : tip.Panel;
+            Vector2 size = compact ? _summary.Fit() : tip.Show(content, root.rect.size, _hoverKind);
             float x = Mathf.Clamp(local.x - root.rect.xMin - size.x / 2, 10, root.rect.width - size.x - 10);
             float y = root.rect.yMax - local.y;
             float offset = _hoverTarget.rect.height * _hoverTarget.localScale.y / 2 + (_portraitTip ? 52 : 12);
             float top = y < root.rect.height / 2 ? y + offset : y - offset - size.y;
-            tip.Panel.anchoredPosition = new Vector2(x, -Mathf.Clamp(top, 10, root.rect.height - size.y - 10));
+
+            if (!_portraitTip && _upgradeTool != null && _upgradeTool.gameObject.activeInHierarchy &&
+                local.x > 0 && local.y > 0)
+            {
+                RectTransform tools = (RectTransform)_upgradeTool.transform;
+                float bottom = root.InverseTransformPoint(tools.TransformPoint(tools.rect.min)).y;
+                top = Mathf.Max(top, root.rect.yMax - bottom + 12);
+            }
+
+            if (_portraitTip)
+            {
+                float space = Mathf.Max(1, y - offset - 12);
+                float scale = Mathf.Min(1, space / size.y, (root.rect.width - 24) / size.x);
+                panel.localScale = Vector3.one * scale;
+                top = y - offset - size.y * scale;
+            }
+            panel.anchoredPosition = new Vector2(x, -Mathf.Clamp(top, 10, root.rect.height - size.y * panel.localScale.y - 10));
         }
 
     }
@@ -551,6 +617,36 @@ public sealed partial class CConstructionHud
         SOUnitDefinition definition = slot.Hall != null ? slot.Hall.BossDefinition : slot.Unit.Definition;
         string name = slot.Hall != null ? slot.Hall.BossName : definition.DisplayName;
         bool alive = slot.Unit != null && slot.Unit.SpawnVersion == slot.Version && slot.Unit.IsAlive;
+        if (!_detailHeld && _summary != null)
+        {
+            CUnitStats stats = alive ? slot.Unit.Stats : null;
+            SOBossSkill skill = definition.BossSkill;
+            _summary.Name.text = name;
+            _summary.Squad.text = $"부대   {slot.Followers.text}";
+            _summary.Health.text = alive
+                ? $"체력  {slot.Unit.Health.CurrentHealth:0} / {slot.Unit.Health.MaximumHealth:0}     방어력  {stats.Get(EStatType.Armor):0.#}"
+                : DescribeRecruitment(slot.Hall);
+            _summary.Gauge.fillAmount = alive ? (float)slot.Unit.Health.CurrentHealth / Mathf.Max(1, slot.Unit.Health.MaximumHealth) : 0;
+            _summary.Attack.gameObject.SetActive(alive);
+            _summary.Attack.text = alive ? $"공격력  {stats.Get(EStatType.AttackPower):0.#}     관통력  {stats.Get(EStatType.ArmorPenetration):0.#}%" : "";
+            _summary.Passive.text = _keywords.Title(AbilityIds(skill).passive, "패시브 효과");
+            string passive = definition.PassiveDescription;
+            string auto = definition.AutoSkillDescription;
+            if (skill != null && skill.Kind == EBossSkill.Escort && _construction.ResearchSettings is CArmoryOption settings)
+            {
+                float power = stats?.PassivePower ?? slot.Hall?.PassivePower ?? 1;
+                passive = $"{settings.DiscountRadius:0.##}m 안의 건물 연구 비용 −{Mathf.Min(100, Mathf.RoundToInt(settings.DiscountPercent * power))}%";
+                auto = $"직속 부하를 [B28]로 승급   {CResourceText.Carrot} {skill.CarrotCost}";
+            }
+            float cooldown = skill == null ? 0 : stats?.CooldownFor(skill) ?? skill.Cooldown;
+            string timer = stats != null && stats.CooldownLeft > 0 ? $"남은 {Mathf.CeilToInt(stats.CooldownLeft)}초" : $"{cooldown:0.##}초";
+            _summary.Skill.text = $"{definition.AutoSkillName}    ·    {timer}";
+            string Format(TMP_Text label, string raw) => _keywords.Format(label, _summary.Rect, raw, true,
+                kind: SOKeywordCatalog.EPanel.Portrait, section: _summary);
+            _summary.SkillBody.text = Format(_summary.SkillBody, auto);
+            _summary.PassiveBody.text = Format(_summary.PassiveBody, passive);
+            return "";
+        }
         string status = alive
             ? $"체력  {slot.Unit.Health.CurrentHealth:0} / {slot.Unit.Health.MaximumHealth:0}     ·     더블클릭으로 위치 보기"
             : DescribeRecruitment(slot.Hall);

@@ -302,6 +302,7 @@ internal sealed class CNavigationScheduler : IDisposable
     public void RemoveUnitPosition(CUnitManager unit) => _combatSearch.SetCell(unit, -1);
     public void EnqueueTargetSearch(CUnitManager unit, float range, int ticket) => _combatSearch.Enqueue(unit, range, ticket);
     internal void EnqueueDefenseSearch(CRecruitmentBuilding outpost, float range) => _combatSearch.Enqueue(outpost, range);
+    internal CCombatTargetSearch CombatSearch => _combatSearch;
 
     internal static float PlanarDistanceSquared(Vector3 from, Vector3 to)
     {

@@ -15,8 +15,7 @@ public sealed class SOBuildingProgression : ScriptableObject
     {
         [Min(1), InspectorName("대장 기본 부대 정원")] public int SupportCapacity = 6;
         [Min(0)] public float RespawnDelay = 8;
-        [Min(1)] public int BaseCost = 60, CostStep = 30, LevelsPerHallLevel = 1;
-        [Min(0)] public float StatPercent = 5, PassivePercent = 15, SkillPercent = 15;
+        [Min(0)] public float TownBonusPerLevel = 10;
     }
 
     [Serializable]
@@ -90,18 +89,27 @@ public sealed class SOBuildingProgression : ScriptableObject
     [Serializable]
     public sealed class CClinic : CService
     {
-        [Min(0)] public float[] HealPerSecond = { 2, 3, 4, 6, 9 };
+        [Min(0)] public float[] HealPerSecond = { 1, 1.5f, 2, 3, 5 };
+        public GameObject MedicSign;
+        [Min(0)] public int[] MedicCapacity = { 1, 1, 2, 2, 3 };
+        [Min(0)] public float[] SquadHealing = { 1, 1.5f, 2, 3, 4 };
+        [Min(0)] public float[] MedicRadius = { 6, 6, 6, 6, 6 };
+        [Min(0)] public float[] MedicDelay = { 5, 5, 5, 5, 5 };
+
+        internal int MedicsAt(int level) => MedicCapacity == null || MedicCapacity.Length == 0 ? 0 :
+            Mathf.Max(0, MedicCapacity[Mathf.Clamp(level - 1, 0, MedicCapacity.Length - 1)]);
         [Min(0)] public float[] RegenPercent = { 0.25f, 0.4f, 0.6f, 0.8f, 1 };
     }
 
     [Serializable]
     public sealed class CArmory : CService
     {
-        [Min(0)] public float AttackPercent = 10, AttackPerResearch = 5, PenetrationPerResearch = 1;
+        [Min(0)] public float AttackPercent = 10, AttackPerResearch = 5, PenetrationPerResearch = 4;
         [Tooltip("2~5레벨 강화 시 직전 단계의 기본 공격력 보너스에 더하는 값 (%p)")]
         [Min(0)] public float[] AttackIncrease = { 5, 5, 5, 5 };
-        [Min(0)] public int MagazinePerResearch = 2, CostIncrement = 50;
-        [Min(1)] public int BaseCost = 60, ResearchLevelsPerLevel = 1;
+        [Min(0)] public int MagazinePerResearch = 2;
+        [Min(1)] public int ResearchLevelsPerLevel = 1;
+        [Min(1)] public int[] ResearchCosts = { 100, 130, 170, 220, 280, 350, 430, 520, 620, 730, 850, 980, 1120, 1270, 1430, 1430, 1430 };
         [Min(0)] public float DiscountRadius = 8;
         [Range(0, 100)] public int DiscountPercent = 20;
     }

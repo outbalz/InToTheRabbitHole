@@ -14,6 +14,7 @@ public sealed partial class CRecruitmentBuilding
         internal void Cancel(string reason)
         {
             CGameplayStats.Active?.Record("예비대 지원 취소", reason);
+            To.FailedDonor = From.Unit;
             ReleaseSlots();
         }
 
@@ -51,6 +52,11 @@ public sealed partial class CRecruitmentBuilding
             if (To.Alive)
             {
                 return "수용 주택 충원 완료";
+            }
+
+            if (Target.IsHouse)
+            {
+                return Receiver.Settlement.Disabled ? null : "정착지 복구 완료";
             }
 
             if (Target.IsOutpost && Target.ConstructionLocked)
@@ -95,16 +101,27 @@ public sealed partial class CRecruitmentBuilding
                 map.CanReach(position, Destination))
             {
                 ReleaseSlots();
+                From.Vacancy = To.Vacancy;
+                To.Vacancy = default;
                 To.Unit = unit;
                 To.Version = From.Version;
                 To.Spawned = true;
                 To.ReadyAt = -1;
                 To.RetrySupportAt = 0;
+                To.FailedDonor = null;
                 To.NextAttempt = 0;
                 From.Unit = null;
                 From.ReadyAt = -1;
                 From.NextAttempt = 0;
                 Receiver.ApplyProduction(unit);
+                unit.Stats.ExternalTransfer();
+
+                if (Target.IsHouse)
+                {
+                    // This vacancy was not tied to a particular squad. Let local dispatch assign it.
+                    CGameplayStats.Active?.Record("예비대 도착", Receiver.Settlement.Name);
+                    return false;
+                }
 
                 if (Target.IsOutpost)
                 {
@@ -203,7 +220,7 @@ public sealed partial class CRecruitmentBuilding
         private readonly List<CTransfer> _moving = new();
         private float _next;
 
-        private static bool Safe(CNavigationScheduler map, Vector3 point, int team)
+        internal static bool Safe(CNavigationScheduler map, Vector3 point, int team)
         {
             foreach (CUnitManager unit in map.RegisteredUnits)
             {
@@ -217,7 +234,7 @@ public sealed partial class CRecruitmentBuilding
             return true;
         }
 
-        // One rally point per fallen district, shared by reserves and new recruits.
+        // A rally point is a movement destination, never a spawn location.
         private static Vector3 FindRear(CNavigationScheduler map, CSettlement town, Vector3 shrine)
         {
             CRecruitmentBuilding post = town.Outpost;
@@ -365,9 +382,9 @@ public sealed partial class CRecruitmentBuilding
                     }
                     else if (!slot.Alive)
                     {
-                        slot.ReviewedVersion = building.Settlement.ExpansionVersion;
+                        slot.ReviewedVersion = -1;
 
-                        if (village.Unhoused.Count == 0 && Time.time >= slot.RetrySupportAt)
+                        if (village.Unhoused.Count == 0 && (building.Settlement.Disabled || Time.time >= slot.RetrySupportAt))
                         {
                             town.Empty.Add(slot);
                         }
@@ -380,6 +397,25 @@ public sealed partial class CRecruitmentBuilding
             FillLocal(village, map, false);
             FillLocal(village, map, true);
             FillVacancies(village, map, true);
+            // Even a full squad can have a vacant house. Only release the slot for
+            // paid recruitment after the dispatch pass has actually checked for donors.
+            int keep = Mathf.Max(0, village.Ruleset?.ReserveMinimum ?? 1);
+            foreach (var entry in _towns)
+            {
+                if (!entry.Key.Disabled)
+                {
+                    continue;
+                }
+
+                foreach (CRecruit slot in entry.Value.Empty)
+                {
+                    if (!Dispatch(map, slot.House, slot, keep))
+                    {
+                        slot.ReviewedVersion = entry.Key.ExpansionVersion;
+                    }
+                }
+            }
+
             FillVacancies(village, map, false);
 
             foreach (CTown town in _towns.Values)
@@ -557,6 +593,10 @@ public sealed partial class CRecruitmentBuilding
 
                 foreach (CRecruit candidate in entry.Value.Available)
                 {
+                    if (Time.time < slot.RetrySupportAt && candidate.Unit == slot.FailedDonor)
+                    {
+                        continue;
+                    }
                     Vector3 start = candidate.Unit.transform.position;
                     float distance = CNavigationScheduler.PlanarDistanceSquared(start, destination);
 
@@ -586,7 +626,10 @@ public sealed partial class CRecruitmentBuilding
             _moving.Add(transfer);
             CGameplayStats.Active?.BeginSupport(donor.Unit, donor.House.Settlement, target.Settlement);
             donor.Unit.Navigation.ReserveMove(destination);
-            donor.Unit.Navigation.BeginJoin(target.FrontLine, destination);
+            if (!target.IsHouse)
+            {
+                donor.Unit.Navigation.BeginJoin(target.FrontLine, destination);
+            }
             CGameplayStats.Active?.Record("예비대 출발", donor.House.Settlement.Name + " → " + target.Settlement.Name);
             return true;
         }

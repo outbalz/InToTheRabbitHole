@@ -89,6 +89,11 @@ public sealed partial class CUnitStats
 
             bool allied = data.Target == EEffectTarget.AlliedAura;
 
+            if (_hall != null && _hall.Kind == EBossSkill.Burst && _hall.Rank(21) > 0 && Find(data, _owner) == null)
+            {
+                ApplyEffect(data, _owner);
+            }
+
             foreach (CUnitManager target in navigation.RegisteredUnits)
             {
                 if (target == _owner || target.Definition == null || !target.IsAlive ||
@@ -100,7 +105,7 @@ public sealed partial class CUnitStats
                 }
 
                 CEffect existing = target.Stats.Find(data, _owner);
-                float radius = data.Radius + (existing == null ? 0 : data.ExitMargin);
+                float radius = data.Radius + StudyRadius + (existing == null ? 0 : data.ExitMargin);
                 float distance = CNavigationScheduler.PlanarDistanceSquared(origin, target.transform.position);
 
                 if (distance <= radius * radius)

@@ -87,6 +87,8 @@ internal sealed partial class CGameplayStats
         _production = _reward = _refund = _debug = _spent = 0;
         _killed = _lost = _fallen = 0;
         _counts.Clear();
+        _shots.Clear();
+        Array.Clear(_armorHits, 0, _armorHits.Length);
         _lastSample = _entered;
         _paidRefills = _replacementValue = _occupiedSeconds = _capacitySeconds = 0;
         _firstSquadContact.Clear();
@@ -96,6 +98,7 @@ internal sealed partial class CGameplayStats
     {
         double now = Now;
         SamplePressure(now);
+        SampleCoverage(now);
         SampleLeaders(now);
         double dt = Math.Max(0, now - _last);
         if (_combatUntil > _last)
@@ -158,6 +161,28 @@ internal sealed partial class CGameplayStats
         Add(kind, subject, 1);
     }
 
+    // Per target hit, before distance, status multipliers, shields and overkill.
+    private struct SArmorHits
+    {
+        public int Hits, Minimum, Overflow;
+        public double Damage, Extra;
+        public float Peak;
+    }
+
+    private readonly SArmorHits[] _armorHits = new SArmorHits[4];
+    private static readonly string[] ArmorGroups = { "아군 일반 공격", "아군 스킬", "적 일반 공격", "적 스킬" };
+
+    internal void ArmorHit(bool alliedAttack, bool skill, float penetration, float damage, float extra)
+    {
+        ref SArmorHits hits = ref _armorHits[(alliedAttack ? 0 : 2) + (skill ? 1 : 0)];
+        hits.Hits++;
+        hits.Minimum += damage <= 1f ? 1 : 0;
+        hits.Overflow += penetration > 100f ? 1 : 0;
+        hits.Damage += damage;
+        hits.Extra += extra;
+        hits.Peak = Mathf.Max(hits.Peak, penetration);
+    }
+
     internal void Add(string metric, string subject, double value)
     {
         (string, string) key = (metric, subject);
@@ -207,11 +232,31 @@ internal sealed partial class CGameplayStats
         if (loss > 0)
         {
             TrackHit(unit, source, town, loss, post);
+            MedicHit(unit, loss);
+
+            if (unit.Role == EUnitNavigationRole.Enemy)
+            {
+                if (Participant(unit) is CParticipation row)
+                {
+                    row.Received += loss;
+                    row.Totals.MeleeReceived += row.Melee ? loss : 0;
+                    row.Totals.RangedReceived += row.Melee ? 0 : loss;
+                }
+
+                Add("적에게 준 실피해", EnemyGroup(unit), loss);
+            }
+            else
+            {
+                CUnitManager originUnit = source != null ? source : sharedSource;
+                EnemyImpact(originUnit, loss);
+                Add("아군 체력 손실", originUnit != null && originUnit.Role == EUnitNavigationRole.Enemy ?
+                    EnemyGroup(originUnit) : "기타", loss);
+            }
 
             if (unit.Role != EUnitNavigationRole.Enemy && (source ?? sharedSource) is CUnitManager origin &&
                 Route(origin) is CContact contact)
             {
-                contact.RecordLoss(Now, loss, !unit.Health.IsAlive);
+                contact.RecordLoss(unit, Now, loss, !unit.Health.IsAlive);
             }
 
         }
@@ -227,7 +272,7 @@ internal sealed partial class CGameplayStats
             }
         }
 
-        string victim = unit.Definition != null ? unit.Definition.DisplayName : "기타";
+        string victim = unit.IsMedic ? "의무병" : unit.Definition != null ? unit.Definition.DisplayName : "기타";
         string attacker = post ? "전초기지" : source != null && source.Definition != null ? source.Definition.DisplayName : "기타·분담";
         Add("받은 피해", victim, loss);
         Add("가한 피해", attacker, loss);
@@ -249,13 +294,25 @@ internal sealed partial class CGameplayStats
             _fallen++;
             Record("대장 전사", victim);
         }
+        else if (unit.IsMedic)
+        {
+            Add("의무병 전사", unit.MedicHall.Settlement.Name, 1);
+        }
         else
         {
             _lost++;
 
             if (unit.Stats.Home is CRecruitmentBuilding home && home.IsHouse)
             {
+                CUnitManager killer = source ?? sharedSource;
+                if (killer != null && Route(killer) is CContact front)
+                {
+                    front.Needed += home.RefillCost;
+                    home.TrackVacancy(unit, killer.OffensiveId, killer.OffensiveRoute);
+                }
                 _replacementValue += home.RefillCost;
+                Add("정착지 충원 필요액", home.Settlement.Name, home.RefillCost);
+                RefillContact(home.Settlement.Name).Loss(Now, home.RefillCost);
             }
 
             Add("부하 전사", victim, 1);
@@ -285,13 +342,119 @@ internal sealed partial class CGameplayStats
             _killed, _lost, _fallen, result);
     }
 
+    private sealed class CShots
+    {
+        internal string Weapon;
+        internal int Count;
+        internal double Distance, Ratio;
+    }
+
+    private readonly Dictionary<int, CShots> _shots = new();
+    private static readonly string[] EnemyGroups = { "근접 적", "원거리 적" };
+
+    private static string EnemyGroup(CUnitManager unit) =>
+        unit.Definition != null && unit.Definition.Weapon.Type == EUnitWeaponType.Melee ? EnemyGroups[0] : EnemyGroups[1];
+
+    internal void AttackDistance(SOUnitDefinition definition, float distance, float range)
+    {
+        if (definition == null || range <= 0)
+        {
+            return;
+        }
+
+        int id = definition.GetInstanceID();
+
+        if (!_shots.TryGetValue(id, out CShots shots))
+        {
+            shots = new CShots { Weapon = definition.name };
+            _shots.Add(id, shots);
+        }
+
+        shots.Count++;
+        shots.Distance += distance;
+        shots.Ratio += distance / range;
+    }
+
+    internal void RangeHit(CUnitManager target, SUnitWeaponSettings weapon, float distance, float damage, float bonus)
+    {
+        string group = target.Role == EUnitNavigationRole.Enemy ? EnemyGroup(target) : "아군";
+        float ratio = weapon.MaximumRange > 0 ? Mathf.Clamp01(distance / weapon.MaximumRange) : 0;
+        float previous = weapon.LegacyFalloff?.Evaluate(ratio) ?? 1f;
+        Add("일반 공격 방어 판정 후 피해", group, damage);
+        Add("구 거리 감쇠 예상 손실", group, damage * Mathf.Clamp01(1f - previous));
+
+        if (bonus > 0)
+        {
+            Add("소총 장거리 특화 발동", group, 1);
+            Add("소총 장거리 추가 피해(기타 배율 전)", group, damage * bonus);
+        }
+    }
+
+    internal void LifeEnded(CUnitManager unit, double life, double combat)
+    {
+        if (unit.Role == EUnitNavigationRole.Enemy)
+        {
+            string group = EnemyGroup(unit);
+            Add("처치 수", group, 1);
+            Add("첫 체력 손실부터 처치까지 초 합계", group, combat);
+        }
+        else if (unit.Role == EUnitNavigationRole.Leader && unit.Definition != null)
+        {
+            Add("전사 대장 생존초 합계", unit.Definition.DisplayName, life);
+        }
+    }
+
     private void AppendCounts(StringBuilder rows)
     {
         // Save may run repeatedly during a visit. Derived rates must not accumulate.
+        for (int i = 0; i < _armorHits.Length; i++)
+        {
+            SArmorHits hits = _armorHits[i];
+
+            if (hits.Hits == 0)
+            {
+                continue;
+            }
+
+            string group = ArmorGroups[i];
+            _counts[("방어 판정 횟수", group)] = hits.Hits;
+            _counts[("최소 피해 횟수", group)] = hits.Minimum;
+            _counts[("최소 피해 발생률 (%)", group)] = 100d * hits.Minimum / hits.Hits;
+            _counts[("최고 관통력 (%)", group)] = hits.Peak;
+            _counts[("관통력 100% 초과 횟수", group)] = hits.Overflow;
+            _counts[("방어 판정 후 피해", group)] = hits.Damage;
+            _counts[("초과 관통 추가 피해", group)] = hits.Extra;
+            _counts[("초과 관통 기여도 (%)", group)] = 100d * hits.Extra / hits.Damage;
+        }
+
         double seconds = Now - _entered;
+
+        foreach (CShots shots in _shots.Values)
+        {
+            _counts[("일반 공격 횟수", shots.Weapon)] = shots.Count;
+            _counts[("평균 공격 거리(m)", shots.Weapon)] = shots.Distance / shots.Count;
+            _counts[("평균 사거리 사용률(%)", shots.Weapon)] = 100 * shots.Ratio / shots.Count;
+        }
+
+        foreach (string group in EnemyGroups)
+        {
+            if (seconds > 0 && _counts.TryGetValue(("적에게 준 실피해", group), out double damage))
+            {
+                _counts[("적 유형별 DPS(레벨 체류)", group)] = damage / seconds;
+            }
+
+            if (_counts.TryGetValue(("처치 수", group), out double kills) && kills > 0)
+            {
+                _counts[("평균 처치 시간(초)", group)] = _counts[("첫 체력 손실부터 처치까지 초 합계", group)] / kills;
+            }
+        }
+
+        _counts[("충원 필요액", "레벨 체류")] = _replacementValue;
+        _counts[("실제 충원비", "레벨 체류")] = _paidRefills;
 
         if (seconds > 0)
         {
+            _counts[("초당 충원 필요액", "레벨 체류")] = _replacementValue / seconds;
             _counts[("초당 실제 충원비", "레벨 체류")] = _paidRefills / seconds;
             _counts[("분당 부하 전사", "레벨 체류")] = 60 * _lost / seconds;
             _counts[("초당 전사자 환산 비용", "전사 시 소속 주택")] = _replacementValue / seconds;
@@ -329,7 +492,7 @@ internal sealed partial class CGameplayStats
         }
     }
 
-    internal void Recruit(CUnitManager unit, CSettlement town, bool refill, int cost)
+    internal void Recruit(CUnitManager unit, CSettlement town, bool refill, int cost, (int wave, string route) vacancy)
     {
         unit.Health.PaidSlotReplacement = refill;
         Add(refill ? "정착지 재충원" : "정착지 첫 입주", town.Name, 1);
@@ -337,6 +500,21 @@ internal sealed partial class CGameplayStats
         if (refill)
         {
             _paidRefills += cost;
+            if (vacancy.wave > 0 && vacancy.wave <= _offensives.Count &&
+                _offensives[vacancy.wave - 1].Contacts.TryGetValue(vacancy.route, out CContact contact))
+            {
+                contact.Paid += cost;
+            }
+            else
+            {
+                _unassignedRefills += cost;
+            }
+
+            if (_refillFronts.TryGetValue(town.Name, out CRefillFront front) && Now < front.Until)
+            {
+                front.Payment(Now, cost);
+            }
+
             Add("정착지 충원비", town.Name, cost);
 
             if (town.Disabled)
@@ -610,7 +788,10 @@ internal sealed partial class CGameplayStats
         try
         {
             SaveOffensives(result);
+            SaveParticipation();
+            SaveRefills();
             SavePosts();
+            SaveMedics();
             SaveLine();
             File.WriteAllText(Path.Combine(Folder, "support_deaths.csv"), _supportDeaths.ToString(), Utf8);
             string events = Path.Combine(Folder, "events.csv");

@@ -6,7 +6,7 @@ public sealed partial class CUnitStats
 {
     internal CRecruitmentBuilding Home;
     private float _lastAttack = float.NegativeInfinity, _nextReload, _captainEnd;
-    private float _nextTrainingSlow, _nextTrainingPush;
+    private float _nextTrainingSlow, _nextTrainingPush, _volleyEnd;
     private float _guardAttack, _guardArmor;
     private Dictionary<CSettlement, CFocus> _focus;
     private Dictionary<(int, int), Queue<float>> _series;
@@ -21,7 +21,7 @@ public sealed partial class CUnitStats
     {
         Home = null;
         _lastAttack = float.NegativeInfinity;
-        _nextReload = _captainEnd = _nextTrainingSlow = _nextTrainingPush = 0;
+        _nextReload = _captainEnd = _nextTrainingSlow = _nextTrainingPush = _volleyEnd = 0;
         _guardAttack = _guardArmor = 0;
         _focus?.Clear();
         _series?.Clear();
@@ -46,6 +46,7 @@ public sealed partial class CUnitStats
 
     internal void TickFacilities(float now)
     {
+        TickStudyEffects(now);
         if (_owner.AssignedOutpost != null || _guardArmor != 0 || _guardAttack != 0)
         {
             RefreshGuard();
@@ -63,6 +64,13 @@ public sealed partial class CUnitStats
 
     internal void StartAttack(float now)
     {
+        if (_assault && now >= _nextRally)
+        {
+            InspireTeam(false);
+            _nextRally = now + 20;
+            _assault = false;
+        }
+
         if (Home != null && Home.Supplied && _owner.Role == EUnitNavigationRole.Support &&
             Home.Granted(F.Supply) && now - _lastAttack >= Home.Rules.SupplyWait)
         {
@@ -126,6 +134,11 @@ public sealed partial class CUnitStats
 
             focus.Hits.Clear();
             focus.Until = now + rules.VolleyDuration;
+
+            if (rules.VolleyDamage > 0)
+            {
+                _volleyEnd = Mathf.Max(_volleyEnd, focus.Until);
+            }
         }
 
         return 1 + rules.VolleyDamage * 0.01f;
@@ -146,7 +159,7 @@ public sealed partial class CUnitStats
 
         if (attacker.Definition == equipment.Rifle)
         {
-            return rules.TrainingFalloff * 0.01f;
+            return distance >= rules.TrainingRifleRange ? rules.TrainingRifleDamage * 0.01f : 0f;
         }
 
         if (attacker.Definition == equipment.Shotgun && !Milestone && distance <= rules.TrainingRange &&

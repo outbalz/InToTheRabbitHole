@@ -10,13 +10,27 @@ public sealed partial class CUnitStats
     private CVillageConstruction _village;
     private CLeaderRewards Settings => _shrine.Values;
     internal bool Milestone;
-    private bool Has(R id) => _shrine != null && _shrine.Has(id) && CLeaderRewards.OwnerOf(id) == _owner.Definition.BossSkill?.Kind;
+    private static readonly int[] RewardStudies =
+    {
+        42, 53, 24, 44, 42, 44, 43, 45, 40, 41, 39, 53,
+        40, 41, 42, 43, 42, 53, 44, 47, 40, 41, 42, 43,
+        43, 44, 42, 48, 42, 28, 48, 53, 44, 42, 24, 25
+    };
+
+    internal bool Has(R id) => _hall != null && _shrine != null && CLeaderRewards.OwnerOf(id) == _hall.Kind &&
+        _hall.Rank(RewardStudies[(int)id]) > 0;
 
     internal void BindHall(CRecruitmentBuilding hall, CCarrotShrine shrine, CVillageConstruction village)
     {
+        bool changed = _hall != hall;
+        _front ??= new CFront { Moving = Time.time, Last = -100 };
         _hall = hall;
         _shrine = shrine;
         _village = village;
+        if (changed && hall != null && hall.Completed > 0 && _owner.IsAlive)
+        {
+            RefreshStudies(false);
+        }
     }
 
     private class CBonus
@@ -62,6 +76,8 @@ public sealed partial class CUnitStats
         _rageStacks = 0;
         _marker = _protector = null;
         _hall = null;
+        _front = null;
+        _studyShields = _studyExpiry = null;
         _village = null;
         _shrine = null;
         if (_clouds != null)
@@ -145,7 +161,7 @@ public sealed partial class CUnitStats
         return _bonuses.Count > 0;
     }
 
-    private void Modify(EStatType stat, ref float flat, ref float percent, float slow)
+    private void Modify(EStatType stat, ref float flat, ref float percent, float slow, ref float armorReduction)
     {
         if (_bonuses != null)
         {
@@ -156,11 +172,28 @@ public sealed partial class CUnitStats
                     continue;
                 }
 
+                // P12 and P18 previously refreshed the same speed buff. Preserve that non-stacking rule.
+                if (_team.HoldingLine && entry.Id == R.Rest && stat == EStatType.AttackSpeed)
+                {
+                    continue;
+                }
+
                 if (stat == EStatType.MoveSpeed)
                 {
-                    slow = Mathf.Min(slow, entry.Value);
+                    if (entry.Value > 0)
+                    {
+                        percent += entry.Value;
+                    }
+                    else
+                    {
+                        slow = Mathf.Min(slow, entry.Value);
+                    }
                 }
-                else if (stat is EStatType.Armor or EStatType.DamageReduction)
+                else if (stat == EStatType.Armor && entry.Value < 0)
+                {
+                    armorReduction -= entry.Value;
+                }
+                else if (stat is EStatType.Armor or EStatType.DamageReduction or EStatType.ArmorPenetration or EStatType.Stun or EStatType.AttackRange or EStatType.MaximumHealth)
                 {
                     flat += entry.Value;
                 }
@@ -191,6 +224,8 @@ public sealed partial class CUnitStats
             }
         }
 
+        bool covered = _barrier > 0;
+        bool prevented = _prevent > 0;
         if (_barrierEnd < _preventEnd)
         {
             Use(ref _barrier, _barrierEnd, _barrierSource);
@@ -202,15 +237,28 @@ public sealed partial class CUnitStats
             Use(ref _barrier, _barrierEnd, _barrierSource);
         }
 
+        if (covered && _barrier <= 0 && _protector != null && _protector.SpawnVersion == _protectorVersion && _protector.Stats._hall?.Rank(45) > 0)
+        {
+            ResearchBarrier(8,25,4);
+        }
+        if (prevented && _prevent <= 0 && _training.Aid)
+        {
+            Bonus(R.Prevent,EStatType.DamageReduction,20,2);
+        }
         Use(ref _last, _lastEnd, _owner.Definition?.DisplayName);
         return damage;
     }
 
     internal float DirectHit(float damage, CUnitManager source)
     {
-        if (_markEnd > Time.time && (_marker == null || source != _marker))
+        if (_training.Triage > Time.time && _team.Protector != null && _team.Version == _team.Protector.SpawnVersion)
         {
-            damage *= 1 + _markPercent * 0.01f;
+            _team.Protector.Stats._readyAt -= 2;
+            _training.Triage = 0;
+        }
+        if (_markEnd > Time.time || _training.Combo > Time.time)
+        {
+            damage *= 1 + Mathf.Max(_markEnd > Time.time ? _markPercent : 0,_training.Combo > Time.time ? 12 : 0) * 0.01f;
         }
 
         if (_rallyEnd > Time.time && _protector != null && _protector.IsAlive &&
@@ -221,6 +269,18 @@ public sealed partial class CUnitStats
             if (_snack)
             {
                 _snack = false;
+                if (leader._hall?.Rank(48) > 0)
+                {
+                    int left = 2;
+                    foreach (CUnitManager ally in Nearby(3))
+                    {
+                        ally.Health.Heal(20);
+                        if (--left == 0)
+                        {
+                            break;
+                        }
+                    }
+                }
                 _owner.StartCoroutine(Snack(_owner.SpawnVersion, leader.Settings));
             }
 
@@ -229,6 +289,10 @@ public sealed partial class CUnitStats
                 CLeaderRewards rules = leader.Settings;
                 leader._nextRage = Time.time + rules.RageInterval;
                 leader._rageStacks = Mathf.Min(leader._rageStacks + 1, rules.RageCount);
+                if (leader._rageStacks >= 5)
+                {
+                    leader.RallyHeal();
+                }
                 leader.Bonus(R.Rage, EStatType.AttackPower, rules.RageAttack * leader._rageStacks,
                     _rallyEnd - Time.time + rules.RageExtra);
             }
@@ -269,13 +333,13 @@ public sealed partial class CUnitStats
 
         foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
         {
-            if (Guard(unit) && ++guards >= Settings.HonorCount)
+            if (Guard(unit) && ++guards >= 6)
             {
                 break;
             }
         }
 
-        return 1 + guards * Settings.HonorDamage * 0.01f;
+        return 1 + guards * _hall.Value(28,5,6,7) * 0.01f;
     }
 
     internal void CheckEscort()
@@ -294,6 +358,7 @@ public sealed partial class CUnitStats
         }
 
         _nextProtect = Time.time + Settings.ProtectCooldown;
+        ResearchBarrier(9,_team.Guards * (20 + 2*_hall.Rank(52))*_hall.Rank(50),6);
 
         foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
         {
@@ -314,7 +379,16 @@ public sealed partial class CUnitStats
             if (active != null && active.Until > Time.time)
             {
                 CGameplayStats.Active?.Add("보상 발동", nameof(R.Fight), 1);
-                active.Until += Settings.FightExtra;
+                if (_training.Marks < 3)
+                {
+                    _training.Marks++;
+                    active.Until += 1;
+                }
+                if (_hall.Rank(47)>0 && Time.time >= _training.Last)
+                {
+                    _training.Last = Time.time + 1;
+                    _owner.Health.Heal(20);
+                }
             }
         }
     }
@@ -322,12 +396,13 @@ public sealed partial class CUnitStats
     private void EndSurvival(CEffect effect)
     {
         if (effect.Source == _owner && Has(R.Last) && _owner.Definition.BossSkill.Kind == EBossSkill.Survival &&
-            effect.Data == _owner.Definition.BossSkill.Effect && HealthPercent(_owner) <= Settings.LastThreshold)
+            effect.Data == _owner.Definition.BossSkill.Effect)
         {
-            _last = Settings.LastShield;
+            _last = (HealthPercent(_owner) <= 40 ? 80 : 40) + 8*_hall.Rank(51);
+            _training.Recast = Time.time + 5;
             CGameplayStats.Active?.Add("보상 발동", nameof(R.Last), 1);
             CGameplayStats.Active?.Add("보호막 생성량", _owner.Definition.DisplayName, _last);
-            _lastEnd = Time.time + Settings.LastSeconds;
+            _lastEnd = Time.time + 6;
         }
     }
 
@@ -359,7 +434,7 @@ public sealed partial class CUnitStats
     {
         CEffect active = Find(skill.Effect, _owner);
 
-        if (active == null)
+        if (!StudyCombat())
         {
             _nextStudy = 0;
         }
@@ -370,7 +445,7 @@ public sealed partial class CUnitStats
         else if (Time.time >= _nextStudy)
         {
             _nextStudy += 1;
-            _hall.Study(Settings.StudyAmount * active.Stacks);
+            _hall.Study(2 + (active?.Stacks ?? 0));
         }
     }
 }

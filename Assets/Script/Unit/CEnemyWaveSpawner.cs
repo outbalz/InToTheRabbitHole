@@ -46,8 +46,9 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
     [SerializeField] private CCarrotShrine _shrine;
     [SerializeField, HideInInspector] private SOUnitDefinition _enemy;
     [SerializeField] private Transform[] _entries;
-    [SerializeField, Tooltip("서쪽 절벽 이후 일반 적이 펼쳐질 구간의 시작 X, 끝 X, 최소 Z, 최대 Z입니다. 시작과 끝 X가 같으면 끕니다.")]
-    private Vector4 _westFan = new(65f, 41f, 38.25f, 45.25f);
+    [SerializeField, Range(0f, 11f), InspectorName("서쪽 공세 대열 폭 (m)")]
+    [Tooltip("서쪽 출입구부터 시가지까지 7개 경로의 최대 간격입니다. 좁은 구간은 지형에 맞춰 제한하며 0이면 기본 길찾기를 사용합니다.")]
+    private float _westFormationWidth = 8f;
     [SerializeField, Min(0f)] private float _initialDelay = 20f;
     [SerializeField, Min(0.1f)] private float _waveInterval = 15f;
     [SerializeField, HideInInspector] private int _enemiesPerEntry = 1;
@@ -62,12 +63,14 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
     private float _spawnBudgetMs = 2f;
 
     private readonly List<Transform> _available = new();
-    private readonly Queue<CEnemyGroup> _pending = new();
+    [SerializeField, InspectorName("보스 집결 후 병종별 출발 시차 적용")]
+    private bool _staggerMarch = true;
+
+    private readonly List<(SOUnitDefinition Enemy, int Index, int Offset, double At)> _pending = new();
     private readonly CEnemyGroup _legacy = new();
     private double _nextWaveAt;
     private int _directions;
-    private int _spawned;
-    private int _groupIndex;
+    private int _scheduled;
     private int _waveLevel;
     private CLevelWave _activeWave;
 
@@ -109,18 +112,20 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
         UpdateAssault();
         PlanForecast();
 
+        double now = Time.timeAsDouble;
+
+        if (_series != null && now >= _nextPart)
+        {
+            QueuePart(now);
+            SpawnBatch();
+            return;
+        }
+
         if (_pending.Count == 0)
         {
-            double now = Time.timeAsDouble;
-
             if (_series != null)
             {
-                if (now >= _nextPart)
-                {
-                    QueuePart(now);
-                    SpawnBatch();
-                }
-                else if (_nextPart - now <= _prewarmSeconds)
+                if (_nextPart - now <= _prewarmSeconds)
                 {
                     PrepareNext(_series);
                 }
@@ -149,7 +154,7 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
             _activeWave = wave;
             BeginWave(wave, legacy);
             _recorded = false;
-            CGameplayStats.Active?.BeginOffensive(level, _available, _directions);
+            CGameplayStats.Active?.BeginOffensive(level, _available, _directions, _westFormationWidth);
             DeployBosses(wave);
         }
 
@@ -220,8 +225,7 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
         CollectEntries(_available);
         _offset = 0;
         _directions = 0;
-        _spawned = 0;
-        _groupIndex = 0;
+        _scheduled = 0;
 
         if (_available.Count == 0)
         {
@@ -236,7 +240,7 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
 
             if (Valid(_legacy))
             {
-                _pending.Enqueue(_legacy);
+                QueueGroup(_legacy.Enemy, _legacy.Count, Time.timeAsDouble);
             }
 
             return;
@@ -284,7 +288,7 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
 
             if (Valid(group))
             {
-                _pending.Enqueue(group);
+                QueueGroup(group.Enemy, group.Count, Time.timeAsDouble);
             }
 
         }
@@ -357,9 +361,8 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
 
     private void QueuePart(double now)
     {
-        _offset = (_offset + _spawned) % _directions;
-        _spawned = 0;
-        _groupIndex = 0;
+        _offset = (_offset + _scheduled) % _directions;
+        _scheduled = 0;
         int total = 0;
 
         for (int i = 0; i < _totals.Count; i++)
@@ -372,7 +375,7 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
 
             if (after > before)
             {
-                _pending.Enqueue(new CEnemyGroup { Enemy = group.Enemy, Count = after - before });
+                QueueGroup(group.Enemy, after - before, now);
                 total += after - before;
             }
         }
@@ -388,14 +391,38 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
         }
     }
 
+    private void QueueGroup(SOUnitDefinition enemy, int count, double now)
+    {
+        // Reserve routes and formation slots in wave order before changing arrival order.
+        double at = now + enemy.WaveDelay;
+        int insert = _pending.Count;
+
+        while (insert > 0 && _pending[insert - 1].At <= at)
+        {
+            insert--;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            int index = _scheduled++;
+            _pending.Insert(insert, (enemy, index, _offset, at));
+        }
+    }
+
     private void SpawnBatch()
     {
         double started = Time.realtimeSinceStartupAsDouble;
 
         for (int i = 0; i < Mathf.Max(1, _batchSize) && _pending.Count > 0; i++)
         {
-            CEnemyGroup group = _pending.Peek();
-            int route = (_spawned + _offset) % _directions;
+            (SOUnitDefinition Enemy, int Index, int Offset, double At) group = _pending[^1];
+
+            if (Time.timeAsDouble < group.At)
+            {
+                break;
+            }
+
+            int route = (group.Index + group.Offset) % _directions;
             Transform entry = _available[route];
 
             if (entry == null || !entry.gameObject.activeInHierarchy)
@@ -412,7 +439,8 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
                 continue;
             }
 
-            int slot = _spawned / _directions;
+            _pending.RemoveAt(_pending.Count - 1);
+            int slot = group.Index / _directions;
             int side = slot % 2 == 0 ? -1 : 1;
             Vector3 position = entry.position + entry.right * (side * ((slot + 1) / 2) * 1.5f);
             position.y = entry.position.y;
@@ -430,12 +458,12 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
 
                 spawned.EntryPoint = entry.position;
                 spawned.ShrineTarget = _shrine;
-                rally?.Gather(spawned);
+                rally?.Gather(spawned, _staggerMarch ? group.Enemy.WaveDelay : 0f);
                 string direction = Direction(entry);
 
                 if (direction == "서쪽")
                 {
-                    spawned.Navigation.SetWestLane(_westFan, slot);
+                    spawned.Navigation.SetWestLane(_westFormationWidth, slot);
                 }
 
                 CGameplayStats.Active?.TrackEnemy(spawned, direction);
@@ -447,15 +475,7 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
                     _shrine?.WaveStarted(_waveLevel);
                 }
 
-                _spawned++;
                 CGameplayStats.Active?.Add("적 생성", group.Enemy.DisplayName, 1);
-                _groupIndex++;
-            }
-
-            if (!success || _groupIndex >= group.Count)
-            {
-                _pending.Dequeue();
-                _groupIndex = 0;
             }
 
             if (_spawnBudgetMs > 0f && (Time.realtimeSinceStartupAsDouble - started) * 1000d >= _spawnBudgetMs)

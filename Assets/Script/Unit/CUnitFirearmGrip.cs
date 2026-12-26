@@ -31,6 +31,8 @@ public class CUnitFirearmGrip : MonoBehaviour
     private Quaternion _holdRotation;
     private int _weaponLayer = -1;
 
+    internal GameObject WeaponObject => _weaponAnchor != null ? _weaponAnchor.gameObject : null;
+
     internal void SetLeftHandGrip(Transform grip) => _leftHandGrip = grip;
 
     private void Awake()

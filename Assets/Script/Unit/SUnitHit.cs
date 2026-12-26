@@ -27,15 +27,19 @@ internal readonly struct SUnitHit
         _honor = source != null && settings.AreaRadius > 0 ? source.Stats.Honor() : 1;
     }
 
-    private void Damage(CUnitManager target)
+    private void Damage(CUnitManager target, bool primary)
     {
         float multiplier = target.Stats.StatusMultiplier(_statusDamage);
         CUnitManager source = _source != null && _source.SpawnVersion == _version ? _source : null;
         CRecruitmentBuilding home = source != null ? source.Stats.Home : _post;
-        float relief = source != null ? target.Stats.Training(source, _distance) : 0;
+        float trainingBonus = source != null ? target.Stats.Training(source, _distance) : 0;
         float focus = target.Stats.FocusMultiplier(home, source);
-        float damage = target.Health.CalculateDamage(_settings, _distance, relief) *
-            multiplier * _honor * _power * focus;
+        float penetration = _settings.ArmorPenetration;
+        float extra = 0;
+        float boost = source == null ? 1 : source.Stats.StudyShot(target, primary, ref penetration, ref extra);
+        float baseDamage = target.Health.ResolveArmor(_settings.AttackPower, penetration, false) * boost + extra;
+        CGameplayStats.Active?.RangeHit(target, _settings, _distance, baseDamage, trainingBonus);
+        float damage = baseDamage * (1f + trainingBonus) * multiplier * _honor * _power * focus;
 
         if (_post != null && source == null)
         {
@@ -44,6 +48,10 @@ internal readonly struct SUnitHit
         else
         {
             target.Health.ApplyDamage(damage, source);
+            if (!target.IsAlive && source != null && source.IsAlive)
+            {
+                source.Stats.StudySplash(target);
+            }
         }
     }
 
@@ -51,7 +59,7 @@ internal readonly struct SUnitHit
     {
         float radius = AreaRadius;
         Vector3 center = target.transform.position;
-        Damage(target);
+        Damage(target, true);
 
         if (radius <= 0f)
         {
@@ -67,7 +75,7 @@ internal readonly struct SUnitHit
                     unit.isActiveAndEnabled && unit.IsAlive && seen.Add(unit) &&
                     CNavigationScheduler.PlanarDistanceSquared(center, unit.transform.position) <= radius * radius)
                 {
-                    Damage(unit);
+                    Damage(unit, false);
                 }
 
             }

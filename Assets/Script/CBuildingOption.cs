@@ -36,13 +36,7 @@ public sealed class CBossHallOption : CBuildingOption
     [SerializeField] private int _teamId;
     [SerializeField] private List<SBossCandidate> _bossCandidates = new List<SBossCandidate>();
     private SOBuildingProgression.CHall Stats => (SOBuildingProgression.CHall)Progression.Settings;
-    public int BaseCost => Stats.BaseCost;
-    public int CostStep => Stats.CostStep;
-    public int LevelsPerHallLevel => Stats.LevelsPerHallLevel;
-    public float StatPercent => Stats.StatPercent;
-    public float PassivePercent => Stats.PassivePercent;
-    public float SkillPercent => Stats.SkillPercent;
-
+    internal float TownBonusPerLevel => Stats.TownBonusPerLevel;
     internal override int TeamId => _teamId;
     internal IReadOnlyList<SBossCandidate> BossCandidates => _bossCandidates;
 
@@ -60,6 +54,7 @@ public sealed class CBossHallOption : CBuildingOption
 public sealed class CRecruitHouseOption : CBuildingOption
 {
     [SerializeField] private SOUnitDefinition _support;
+    internal SOUnitDefinition Support => _support;
     private SOBuildingProgression.CHouse Stats => (SOBuildingProgression.CHouse)Progression.Settings;
 
     internal override int TeamId => _support.TeamId;
@@ -118,7 +113,7 @@ public sealed class CGreenhouseOption : CServiceOption
 [Serializable]
 public sealed class CClinicOption : CServiceOption
 {
-    private SOBuildingProgression.CClinic Stats => (SOBuildingProgression.CClinic)Progression.Settings;
+    internal SOBuildingProgression.CClinic Stats => (SOBuildingProgression.CClinic)Progression.Settings;
     public float[] HealPerSecond => Stats.HealPerSecond;
     public float[] RegenPercent => Stats.RegenPercent;
 }
@@ -146,8 +141,15 @@ public sealed class CArmoryOption : CServiceOption
     public float PenetrationPerResearch => Stats.PenetrationPerResearch;
     public float DiscountRadius => Stats.DiscountRadius;
     public int MagazinePerResearch => Stats.MagazinePerResearch;
-    public int BaseCost => Stats.BaseCost;
-    public int CostIncrement => Stats.CostIncrement;
+    public int ResearchCost(int completed)
+    {
+        int[] costs = Stats.ResearchCosts;
+        if (costs == null || costs.Length == 0)
+        {
+            return 100;
+        }
+        return Mathf.Max(1, costs[Mathf.Clamp(completed, 0, costs.Length - 1)]);
+    }
     public int ResearchLevelsPerLevel => Stats.ResearchLevelsPerLevel;
     public int DiscountPercent => Stats.DiscountPercent;
 

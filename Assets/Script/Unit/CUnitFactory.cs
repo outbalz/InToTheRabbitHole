@@ -4,6 +4,10 @@
 [RequireComponent(typeof(CUnitObjectPool))]
 public class CUnitFactory : CMultiObjectPoolFactory<CUnitFactory, CUnitObjectPool, CUnitManager, SOUnitDefinition>
 {
+    [SerializeField, Min(0), Tooltip("초과 관통력 전환 효율(%). 100이면 관통력 110%에서 해당 공격 위력의 10%를 추가합니다.")]
+    private float _overflowEfficiency = 100f;
+    internal static float OverflowFactor => HasInstance ? Mathf.Max(0f, Instance._overflowEfficiency) * 0.01f : 1f;
+
     protected override void PoolCheck()
     {
 

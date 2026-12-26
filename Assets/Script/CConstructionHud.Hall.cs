@@ -23,21 +23,11 @@ public sealed partial class CConstructionHud
             return;
         }
 
-        int discount = building.Discount;
-
         for (int i = 0; i < _hallButtons.Length; i++)
         {
-            int level = building.HallLevel(i);
-            int cost = building.HallCost(i, discount);
-            bool capped = level >= building.HallCap;
-            string cap = building.HallCap == int.MaxValue ? "무제한" : building.HallCap.ToString();
-            string label = i == 0 ? $"능력치 +{settings.StatPercent:0.#}%" :
-                i == 1 ? $"패시브 +{settings.PassivePercent:0.#}%" : $"자동시전 +{settings.SkillPercent:0.#}%";
-            string action = ResearchPrice(cost, discount, capped);
-
             Button button = _hallButtons[i];
-            button.interactable = !capped && _wallet.Balance >= cost;
-            button.GetComponentInChildren<TMP_Text>().text = $"{label}   Lv. {level}/{cap}   {action}";
+            button.interactable = true;
+            button.GetComponentInChildren<TMP_Text>().text = "대장 연구  ·  " + CStudyPanel.Branches[i] + "  ›";
         }
     }
 }

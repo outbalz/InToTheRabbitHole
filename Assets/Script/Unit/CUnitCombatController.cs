@@ -21,6 +21,7 @@ public class CUnitCombatController : MonoBehaviour
     private float _nextRepath;
     private float _searchPendingUntil;
     private int _searchTicket;
+    private STargetReview _targetReview;
     private CRecruitmentBuilding _postTarget;
     private float _retryPostAt;
     private const float PursuitRangeMultiplier = 1.5f;
@@ -49,6 +50,7 @@ public class CUnitCombatController : MonoBehaviour
 
     public CUnitManager Target { get; private set; }
     public EUnitCombatState State { get; private set; }
+    private int _reserveRounds;
     public int RoundsRemaining { get; private set; }
     internal bool CanAdvanceObjective => !isActiveAndEnabled || (State == EUnitCombatState.Hold && Target == null && !HasPost);
     private bool SuspendCombat => (_unit.Navigation.Regrouping && !_unit.Navigation.DefendingWhileBlocked) ||
@@ -103,6 +105,7 @@ public class CUnitCombatController : MonoBehaviour
         _weapon = weapon;
         _shotEffects = weapon.UsesMagazine ? GetComponent<CUnitShotEffects>() : null;
         RoundsRemaining = weapon.MagazineSize;
+        _reserveRounds = 0;
         ResetCombat();
         enabled = weapon.Type != EUnitWeaponType.None && weapon.MaximumRange > 0f;
     }
@@ -118,6 +121,7 @@ public class CUnitCombatController : MonoBehaviour
 
     private void ResetCombat()
     {
+        _targetReview = default;
         _shrineTarget = null;
         _alertPost = null;
         _unit?.Navigation.SetEngaged(false);
@@ -150,6 +154,11 @@ public class CUnitCombatController : MonoBehaviour
         if (_unit.Role != EUnitNavigationRole.Enemy)
         {
             _unit.Stats.TickFacilities(now);
+        }
+
+        if (_unit.IsMedic)
+        {
+            return;
         }
 
         // Switching targets can briefly enter Hold. Keep the queue timer across these scans.
@@ -195,6 +204,11 @@ public class CUnitCombatController : MonoBehaviour
         else
         {
             RefreshTarget(now, outpost, _unit.Role != EUnitNavigationRole.Support || !moving || State != EUnitCombatState.Hold);
+
+            if (_unit.Role != EUnitNavigationRole.Enemy && outpost == null && CPathableGridHandler.HasInstance)
+            {
+                ReviewTarget(now, CPathableGridHandler.Instance);
+            }
         }
 
         if (outpost == null || !outpost.IsRecheckingDefenseTarget)
@@ -327,14 +341,26 @@ public class CUnitCombatController : MonoBehaviour
 
         _unit.Health.OnFirstShot(now);
         _unit.Stats.StartAttack(now);
-        RoundsRemaining -= _weapon.UsesMagazine ? 1 : 0;
+
+        if (_unit.Role != EUnitNavigationRole.Enemy && target != null && target.IsAlive)
+        {
+            CGameplayStats.Active?.AllyAttack(_unit, target);
+        }
+        if (_weapon.UsesMagazine && _reserveRounds>0)
+        {
+            _reserveRounds--;
+        }
+        else
+        {
+            RoundsRemaining -= _weapon.UsesMagazine ? 1 : 0;
+        }
         _readyToAttackAt = now + _weapon.Cooldown;
 
         _unit.Animation?.PlayWeaponState(EUnitCombatState.Attack, immediate: _weapon.AutomaticFire);
 
         if (_shrineTarget != null)
         {
-            _shrineTarget.TakeHit(_weapon.AttackPower);
+            _shrineTarget.TakeHit(_weapon.AttackPower, _unit);
             return;
         }
 
@@ -350,6 +376,7 @@ public class CUnitCombatController : MonoBehaviour
         }
 
         float distance = Mathf.Sqrt(CNavigationScheduler.PlanarDistanceSquared(transform.position, target.transform.position));
+        CGameplayStats.Active?.AttackDistance(_unit.Definition, distance, _weapon.MaximumRange);
         SUnitHit hit = new SUnitHit(_weapon, distance, _unit.TeamId, _unit.Stats.Get(EStatType.StatusDamage), _unit);
 
         if (_shotEffects == null || !_shotEffects.QueueShot(target, hit))
@@ -359,15 +386,19 @@ public class CUnitCombatController : MonoBehaviour
 
     }
 
-    internal void Refill(float percent)
+    internal void Refill(float percent, bool bank = false)
     {
         if (!_weapon.UsesMagazine || percent <= 0)
         {
             return;
         }
 
-        RoundsRemaining = Mathf.Min(_weapon.MagazineSize,
-            RoundsRemaining + Mathf.CeilToInt(_weapon.MagazineSize * percent * 0.01f));
+        int total = RoundsRemaining + Mathf.CeilToInt(_weapon.MagazineSize * percent * .01f);
+        if (bank)
+        {
+            _reserveRounds = Mathf.Min(_weapon.MagazineSize,_reserveRounds + Mathf.Max(0,total - _weapon.MagazineSize));
+        }
+        RoundsRemaining = Mathf.Min(_weapon.MagazineSize,total);
 
         if (State == EUnitCombatState.Reload && RoundsRemaining == _weapon.MagazineSize)
         {
@@ -385,6 +416,7 @@ public class CUnitCombatController : MonoBehaviour
         }
 
         RoundsRemaining = _weapon.MagazineSize;
+        _unit.Stats.StudyReload();
         EnterState(EngagementState(), now);
     }
 
@@ -554,6 +586,25 @@ public class CUnitCombatController : MonoBehaviour
         return post.LocalDefender(transform.position, DetectionRange, IgnoredTargetId) ?? candidate;
     }
 
+    private void ReviewTarget(float now, CPathableGridHandler grid)
+    {
+        bool ready = State == EUnitCombatState.Reload ? grid.AllyTargets.Reload :
+            State != EUnitCombatState.Attack || (_weapon.AutomaticFire && now >= _readyToAttackAt);
+        CUnitManager pick = _targetReview.Pick(transform.position, Target, AttackRadius, ready, grid);
+
+        if (pick == null || !IsTargetValid(pick, pick.SpawnVersion, AttackRadius))
+        {
+            return;
+        }
+
+        CGameplayStats.Active?.Retarget(Target, CGameplayStats.ERetarget.Unit);
+        Target = pick;
+        _targetVersion = pick.SpawnVersion;
+        _aimReadyAt = now + _weapon.AimDelay;
+        _unit.Navigation.CancelPursuit();
+        _nextRepath = now;
+    }
+
     private void RefreshTarget(float now, CRecruitmentBuilding outpost, bool canSearch)
     {
         // A post remains the fallback while the next batched unit scan is pending.
@@ -602,6 +653,14 @@ public class CUnitCombatController : MonoBehaviour
         if (outpost != null)
         {
             CUnitManager shared = outpost.DefenseTarget;
+
+            if (_targetVersion == (Target != null ? Target.SpawnVersion : -1) && Target != shared &&
+                IsTargetValid(Target, _targetVersion, AttackRadius) && shared != null &&
+                (State == EUnitCombatState.Attack && (!_weapon.AutomaticFire || now < _readyToAttackAt) ||
+                 State == EUnitCombatState.Reload && CPathableGridHandler.HasInstance && !CPathableGridHandler.Instance.AllyTargets.Reload))
+            {
+                return;
+            }
 
             if (Target != shared || (shared != null && _targetVersion != shared.SpawnVersion))
             {

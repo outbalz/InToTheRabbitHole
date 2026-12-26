@@ -7,7 +7,7 @@ using Unity.Mathematics;
 using Unity.Profiling;
 using UnityEngine;
 
-internal sealed class CCombatTargetSearch : IDisposable
+internal sealed partial class CCombatTargetSearch : IDisposable
 {
     private const int CellsPerBucket = 4;
     private static readonly ProfilerMarker SnapshotMarker = new ProfilerMarker("CombatTargets.SnapshotAndSchedule");
@@ -112,10 +112,12 @@ internal sealed class CCombatTargetSearch : IDisposable
         _grid = grid;
         _columns = (grid.Width + CellsPerBucket - 1) / CellsPerBucket;
         _rows = (grid.Height + CellsPerBucket - 1) / CellsPerBucket;
+        _enemyBuckets = new List<CUnitManager>[_columns * _rows];
     }
 
     public void SetCell(CUnitManager unit, int cell)
     {
+        UpdateEnemyBucket(unit, cell);
 
         if (cell < 0)
         {

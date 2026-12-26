@@ -99,6 +99,15 @@ public sealed partial class CRecruitmentBuilding
                 clinic.Treat(map, elapsed);
             }
         }
+
+        foreach (CUnitManager unit in map.RegisteredUnits)
+        {
+            if (unit.IsAlive && !unit.IsMedic && unit.Role != EUnitNavigationRole.Enemy &&
+                unit.Health.CurrentHealth < unit.Health.MaximumHealth)
+            {
+                MedicOwner(unit)?.TreatSquad(unit, elapsed);
+            }
+        }
     }
 
     private void Treat(CNavigationScheduler map, float elapsed)
@@ -116,6 +125,7 @@ public sealed partial class CRecruitmentBuilding
             float before = hp.CurrentHealth;
             float amount = rate * elapsed;
             hp.Heal(amount);
+            CGameplayStats.Active?.Add("의료소 기본 실회복", Settlement.Name, hp.CurrentHealth - before);
 
             if (hp.CurrentHealth <= before)
             {

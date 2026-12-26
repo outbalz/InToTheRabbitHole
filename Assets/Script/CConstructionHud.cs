@@ -52,6 +52,9 @@ public sealed partial class CConstructionHud : MonoBehaviour
     [SerializeField] private string _waitingForCarrots = CResourceText.Carrot + " 부족";
 
     private Canvas _canvas;
+    private CKeywordTooltips _keywords;
+    private UnityEngine.InputSystem.InputAction _detailAction;
+    private CSettlementHud _management;
     private RectTransform _buildingRect;
     private string _lastHint;
     private CRecruitmentBuilding _shownBuilding;
@@ -61,6 +64,13 @@ public sealed partial class CConstructionHud : MonoBehaviour
     private void Awake()
     {
         _canvas = GetComponent<Canvas>();
+        SOKeywordCatalog catalog = Resources.Load<SOKeywordCatalog>("KeywordTooltips");
+        if (catalog != null && catalog.PortraitSummary != null)
+        {
+            _summary = Instantiate(catalog.PortraitSummary, transform, false);
+            _summary.gameObject.SetActive(false);
+        }
+        _keywords = new CKeywordTooltips(_canvas, catalog, _leaderTip?.Panel);
 
         if (_bossChoicePanel != null)
         {
@@ -83,6 +93,11 @@ public sealed partial class CConstructionHud : MonoBehaviour
 
     private void Start()
     {
+        if (CInputDispatcher.HasInstance)
+        {
+            CInputDispatcher.Instance.TryGetAction("Alt", out _detailAction);
+        }
+
         _income.text = $"{_wallet.NetIncome:+0.##;-0.##;0} / 초";
 
         foreach (SBuildButton entry in _buildButtons)
@@ -95,6 +110,17 @@ public sealed partial class CConstructionHud : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (_construction.StudiesOpen)
+        {
+            return;
+        }
+
+        bool detail = _detailAction?.IsPressed() == true;
+        if (_detailHeld != detail)
+        {
+            _detailHeld = detail;
+            _nextRefresh = 0;
+        }
         UpdateVillageHud();
         string hint = _construction.PlacementMessage;
 
@@ -105,6 +131,18 @@ public sealed partial class CConstructionHud : MonoBehaviour
         }
 
         RefreshBuildingInformation();
+        RectTransform modal = _shrine != null && _shrine.Choosing ? _rewards :
+            _management != null && _construction.PolicyOpen ? (RectTransform)_management.Overlay.transform : null;
+        // World input stops over UI and during modal choices.
+        Vector2 pointer = UnityEngine.InputSystem.Pointer.current?.position.ReadValue() ?? Vector2.negativeInfinity;
+        if (_construction.HasPendingBossChoice || (_shrine != null && _shrine.Choosing))
+        {
+            UpdateChoiceTooltip(pointer, detail);
+        }
+        else
+        {
+            _keywords.Tick(pointer, modal, detail);
+        }
         _selection.VisibleBuilding = _shownBuilding;
         CRecruitmentBuilding.RefreshOutpostBars(_canvas, _selection.SelectionCamera, _shownBuilding);
         _construction.DisplayRanges(_shownBuilding,
@@ -147,14 +185,15 @@ public sealed partial class CConstructionHud : MonoBehaviour
         _buildingLevel.text = $"{_levelLabel} {building.Level}";
         RefreshCultivation(building);
         string status = DescribeRecruitment(building);
-        _buildingStatus.text = building.BossName == null ? status : $"{building.BossName}\n{status}";
+        _buildingStatus.text = _keywords.Format(_buildingStatus, _buildingRect,
+            building.BossName == null ? status : $"{building.BossName}\n{status}", section: building);
         RefreshArmory(building);
         RefreshHall(building);
         _housePanel.gameObject.SetActive(building.IsHouse);
 
         if (building.IsHouse)
         {
-            string details = DescribeHouse(building);
+            string details = _keywords.Format(_houseDetails, _housePanel, DescribeHouse(building), section: building);
 
             if (_houseDetails.text != details)
             {
@@ -220,14 +259,14 @@ public sealed partial class CConstructionHud : MonoBehaviour
         COutpostOption option = building.LookoutSettings;
         SUnitWeaponSettings weapon = building.LookoutWeapon(level);
         string power = Stat(weapon.AttackPower, CServiceOption.At(option.AttackPower, level));
-        string penetration = Stat(weapon.ArmorPenetration, option.LookoutDefinition?.Weapon.ArmorPenetration ?? 0);
-        return $"공격력 {power} x {building.EffectiveRate(level):0.##}rps / AP {penetration}";
+        string penetration = Stat(weapon.ArmorPenetration, option.LookoutDefinition?.Weapon.ArmorPenetration ?? 0, "%", "%p");
+        return $"공격력 {power} × {building.EffectiveRate(level):0.##}/초 · 관통력 {penetration}";
 
-        static string Stat(float value, float baseline)
+        static string Stat(float value, float baseline, string unit = "", string change = "")
         {
             float delta = value - baseline;
-            return Mathf.Approximately(delta, 0) ? $"{value:0.##}" :
-                $"{value:0.##} <color=#A4EBAD>(+{delta:0.##})</color>";
+            return Mathf.Approximately(delta, 0) ? $"{value:0.##}{unit}" :
+                $"{value:0.##}{unit} <color=#A4EBAD>(+{delta:0.##}{change})</color>";
         }
     }
 
@@ -251,7 +290,7 @@ public sealed partial class CConstructionHud : MonoBehaviour
         Add("방어력", bonus.ArmorPercent);
         Add("이동 속도", bonus.MovePercent);
         Add("장탄수", bonus.Magazine, "발");
-        Add("방어 관통력", bonus.Penetration, "");
+        Add("관통력", bonus.Penetration, "%p");
 
         string effects = lines.Count == 0 ? "적용 중인 보너스 없음" : string.Join("\n", lines);
         return $"<color=#FFE5AC>다음 충원 무기  ·  {weapon}</color>\n{effects}";
@@ -271,15 +310,16 @@ public sealed partial class CConstructionHud : MonoBehaviour
 
         if (building.IsOutpost)
         {
-            string status = building.IsRuined ? "파손 · 기존 구역 내 건설·강화 가능" : DescribeLookout(building, building.Level);
-            return $"체력 {Mathf.CeilToInt(building.Durability)}/{building.MaxDurability:0} · {_outpostGarrison} {building.AssignedGuards}/{building.GuardCapacity}\n{status}";
+            string status = building.IsRestoring ? "자력 복구 중 · 완전 복구 시 재가동" :
+                building.IsRuined ? "파손 · 자력 복구 대기 · 구역 내 건설 가능" : DescribeLookout(building, building.Level);
+            return $"내구도 {Mathf.CeilToInt(building.Durability)}/{building.MaxDurability:0} · [K46|{_outpostGarrison}] {building.AssignedGuards}/{building.GuardCapacity}\n{status}";
         }
 
         if (building.IsHouse)
         {
             building.CountResidents(out int followers, out int guards, out int reserves);
             int total = followers + guards + reserves;
-            string status = $"부하 {total}/{building.Capacity}  ·  재충원 {CResourceText.Carrot} {building.RefillCost}";
+            string status = $"부하 {total}/{building.Capacity}  ·  충원 {CResourceText.Carrot} {building.RefillCost}";
 
             int incoming = building.Transfers(true);
             int outgoing = building.Transfers(false);
@@ -292,13 +332,13 @@ public sealed partial class CConstructionHud : MonoBehaviour
             if (total + incoming < building.Capacity)
             {
                 int next = Mathf.CeilToInt(building.ReplacementSeconds);
-                string reason = next > 0 ? $"재충원 {next}초" : building.NeedsCarrots ?
+                string reason = next > 0 ? $"충원 {next}초" : building.NeedsCarrots ?
                     _waitingForCarrots : _waitingForSpace;
                 status += $" · {reason}";
             }
 
             string dispatched = outgoing > 0 ? $"  ·  파견 {outgoing}" : "";
-            return $"{status}\n대장 {followers}  ·  전초기지 {guards}  ·  예비대 {reserves - outgoing}{dispatched}";
+            return $"{status}\n직속 부하 {followers} · 주둔병 {guards}  ·  예비대 {reserves - outgoing}{dispatched}";
         }
 
         if (building.HasLiveUnit)
@@ -342,9 +382,11 @@ public sealed partial class CConstructionHud : MonoBehaviour
         bool picking = _construction.HasPendingBossChoice;
         _bossChoicePanel.SetActive(picking);
         _selectedCandidate = -1;
+        _hoverCandidate = -1;
 
         if (!picking)
         {
+            _candidateTip.Panel.gameObject.SetActive(false);
             return;
         }
 
@@ -412,17 +454,28 @@ public sealed partial class CConstructionHud : MonoBehaviour
         if (_bossLayout != null && transform is RectTransform root)
         {
             Rect area = root.rect;
-            _bossLayout.localScale = Vector3.one * Mathf.Min(1f, area.width / 1220f, area.height / 940f);
+            float scale = Mathf.Min(1f, Mathf.Max(1, area.width - 32) / _bossLayout.rect.width,
+                area.height / 940f);
+            _bossLayout.localScale = Vector3.one * scale;
+            _bossLayout.anchoredPosition = Vector2.zero;
 
             if (_rewardLayout != null)
             {
-                _rewardLayout.localScale = _bossLayout.localScale;
+                _rewardLayout.localScale = Vector3.one * Mathf.Min(1f, (area.width - 32) /
+                    _rewardLayout.rect.width, area.height / 940f);
             }
         }
     }
 
     private void OnDisable()
     {
+        if (_studies != null && _construction != null)
+        {
+            _construction.StudiesOpen = false;
+            _studies.gameObject.SetActive(false);
+        }
+
+        _keywords?.Hide();
         DisableVillageHud();
         _wallet.Changed -= RefreshBalance;
         _construction.BossChoicesChanged -= RefreshBossChoices;

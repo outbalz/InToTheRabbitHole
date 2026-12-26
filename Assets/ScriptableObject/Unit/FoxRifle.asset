@@ -23,6 +23,7 @@ MonoBehaviour:
     width: 1
     height: 1
   _moveSpeed: 5
+  _waveDelay: 1
   _rotationSpeed: 360
   _role: 2
   _pushPriority: 0
@@ -34,7 +35,7 @@ MonoBehaviour:
   _chaseRange: 10
   _weapon:
     _type: 1
-    _attackPower: 26
+    _attackPower: 20.8
     _areaRadius: 0
     _maximumRange: 8.5
     _damageByDistance:
@@ -66,7 +67,7 @@ MonoBehaviour:
     _cooldown: 1
     _automaticFire: 0
     _reloadTime: 1.7
-    _armorPenetration: 14
+    _armorPenetration: 40
   LeaderDefense:
     GuardRadius: 5
     GuardHealthPercent: 50

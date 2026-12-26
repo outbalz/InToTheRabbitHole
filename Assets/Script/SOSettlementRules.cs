@@ -6,7 +6,7 @@ public enum EOfferingTrigger
     [InspectorName("적 보스 등장")] Boss,
     [InspectorName("부상자 비율 이상")] Wounded,
     [InspectorName("전초기지 체력 이하")] Tower,
-    [InspectorName("대장 전사")] Death,
+    [InspectorName("대장이 쓰러졌을 때")] Death,
     [InspectorName("신단 피격")] Shrine,
     [InspectorName("부하 결원 비율 이상")] Vacancy
 }
@@ -34,7 +34,7 @@ public sealed class SOSettlementRules : ScriptableObject
     [Serializable]
     public sealed class CFrontLine
     {
-        [Header("대장 전사 시 임시 방어")]
+        [Header("대장이 쓰러졌을 때 임시 방어")]
         [InspectorName("전초기지 임시 방어")] public bool Defend = true;
         [InspectorName("방어 배치 반경 (m)"), Min(1)] public float Radius = 5;
         [Header("위기 대응")]

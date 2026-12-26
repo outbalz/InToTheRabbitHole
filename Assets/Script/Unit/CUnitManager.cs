@@ -18,6 +18,9 @@ public class CUnitManager : MonoBehaviour
     [SerializeField] private int _pushPriority;
     [SerializeField] private int _teamId;
 
+    internal CRecruitmentBuilding MedicHall { get; set; }
+    internal bool IsMedic => MedicHall != null;
+    internal float SquadResearch => _squadResearch;
     private int _spawnVersion;
     private int _leaderSpawnVersion;
     private HashSet<CUnitManager> _assignedSupports;
@@ -143,6 +146,7 @@ public class CUnitManager : MonoBehaviour
         Stats.Clear();
         ReleaseOutpost();
         Deactivated?.Invoke(this);
+        MedicHall = null;
     }
 
     private void CacheComponents()
@@ -197,6 +201,7 @@ public class CUnitManager : MonoBehaviour
         OffensiveId = 0;
         OffensiveRoute = null;
         AttackLogged = false;
+        MedicHall = null;
         _spawnVersion++;
         SpawnPoint = EntryPoint = transform.position;
         ShrineTarget = null;
@@ -495,6 +500,7 @@ public class CUnitManager : MonoBehaviour
         Stats.SetSquad(_leader, false);
         _leader?._assignedSupports?.Remove(this);
         _leader = leader;
+        Stats.AssignLesson(leader);
         _leaderSpawnVersion = leader != null ? leader._spawnVersion : 0;
 
         if (leader == null && Definition != null)
@@ -503,6 +509,11 @@ public class CUnitManager : MonoBehaviour
         }
 
         RegisterSupport();
+
+        if (Definition != null && IsAlive && _role == EUnitNavigationRole.Support)
+        {
+            Stats.RefreshStudies(false);
+        }
     }
 
     private void RegisterSupport()

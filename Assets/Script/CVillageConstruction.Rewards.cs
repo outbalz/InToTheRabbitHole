@@ -5,7 +5,7 @@ public sealed partial class CVillageConstruction
 {
     private int _special = -1;
     private readonly int[] _researchOrder = new int[3];
-    private int _researchSequence;
+    internal int CompletedArmoryResearch { get; private set; }
     internal float ResearchMultiplier { get; private set; } = 1;
     internal Vector3 ShrineCenter => _protectedObjective != null ? _protectedObjective.position : transform.position;
     private CFacilityRewards Rules => _wallet.Shrine.FacilityValues;
@@ -46,7 +46,7 @@ public sealed partial class CVillageConstruction
     internal void Invest(int index)
     {
         ArmoryResearch[index]++;
-        _researchOrder[index] = ++_researchSequence;
+        _researchOrder[index] = ++CompletedArmoryResearch;
         RefreshServices();
     }
 

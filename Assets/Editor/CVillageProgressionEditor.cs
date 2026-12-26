@@ -99,15 +99,13 @@ public sealed class CBuildingProgressionEditor : Editor
     {
         switch (type)
         {
+            case EFacility.Infirmary:
+                Draw(settings, "MedicSign", "의무병 머리 위 표식");
+                break;
             case EFacility.BossHall:
                 Draw(settings, "SupportCapacity", "기본 부대 정원");
                 Draw(settings, "RespawnDelay", "기본 재소환 시간 (초)");
-                Draw(settings, "LevelsPerHallLevel", "레벨당 연구 상한 증가");
-                Draw(settings, "BaseCost", "기본 연구 비용");
-                Draw(settings, "CostStep", "연구 비용 증가");
-                Draw(settings, "StatPercent", "연구당 능력치 증가 (%)");
-                Draw(settings, "PassivePercent", "연구당 패시브 강화 (%)");
-                Draw(settings, "SkillPercent", "연구당 자동시전 강화 (%)");
+                Draw(settings, "TownBonusPerLevel", "레벨당 정착지 보너스 증가 (%)");
                 break;
             case EFacility.RecruitHouse:
                 Draw(settings, "Limit", "전체 주택 건설 상한");
@@ -134,11 +132,10 @@ public sealed class CBuildingProgressionEditor : Editor
                 break;
             case EFacility.ArmouryForge:
                 Draw(settings, "ResearchLevelsPerLevel", "레벨당 연구 상한 증가");
-                Draw(settings, "BaseCost", "기본 연구 비용");
-                Draw(settings, "CostIncrement", "연구 비용 증가");
+                DrawResearchCosts(settings.FindPropertyRelative("ResearchCosts"));
                 Draw(settings, "AttackPerResearch", "연구당 공격력 증가 (%)");
                 Draw(settings, "MagazinePerResearch", "연구당 장탄수 증가");
-                Draw(settings, "PenetrationPerResearch", "연구당 관통력 증가");
+                Draw(settings, "PenetrationPerResearch", "연구당 관통력 증가 (%p)");
                 Draw(settings, "DiscountRadius", "연구 할인 반경 (m)");
                 Draw(settings, "DiscountPercent", "연구 할인율 (%)");
                 break;
@@ -179,7 +176,12 @@ public sealed class CBuildingProgressionEditor : Editor
                 Value("HealthPercent", "최대 체력 보너스 (%)");
                 break;
             case EFacility.Infirmary:
-                Value("HealPerSecond", "초당 치유량");
+                Value("HealPerSecond", "의료소 초당 체력 회복");
+                Value("MedicCapacity", "대장별 의무병 정원");
+                Value("SquadHealing", "의무병 전체 초당 체력 회복");
+                Value("MedicRadius", "의무병 치료 반경 (m)");
+                Value("MedicDelay", "무료 충원 대기시간 (초)");
+                EditorGUILayout.HelpBox("정착지 최고 레벨 의료소 기준입니다. 각 의무병은 전체 회복량을 정원으로 나눈 만큼 범위 내 소속 대장과 부하 각각의 체력을 회복합니다.", MessageType.Info);
                 Value("RegenPercent", "초당 체력 재생 보너스 (%p)");
                 break;
             case EFacility.ArmouryForge:
@@ -193,6 +195,29 @@ public sealed class CBuildingProgressionEditor : Editor
                 }
 
                 break;
+        }
+    }
+
+    private static void DrawResearchCosts(SerializedProperty costs)
+    {
+        costs.isExpanded = EditorGUILayout.Foldout(costs.isExpanded, "공유 연구 · 누적 횟수별 비용", true);
+        if (!costs.isExpanded)
+        {
+            return;
+        }
+
+        using (new EditorGUI.IndentLevelScope())
+        {
+            EditorGUILayout.HelpBox("모든 무기고의 공격력·장탄수·관통력 연구를 합산합니다. 할인 전 비용이며, 마지막 회차 이후에는 마지막 값을 사용합니다.", MessageType.Info);
+            int count = Mathf.Max(1, EditorGUILayout.DelayedIntField("비용 단계 수", costs.arraySize));
+            if (count != costs.arraySize)
+            {
+                costs.arraySize = count;
+            }
+            for (int i = 0; i < costs.arraySize; i++)
+            {
+                EditorGUILayout.PropertyField(costs.GetArrayElementAtIndex(i), new GUIContent($"{i + 1}번째 연구"));
+            }
         }
     }
 

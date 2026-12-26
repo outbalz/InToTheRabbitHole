@@ -19,6 +19,9 @@ public sealed partial class CRecruitmentBuilding
     private SOUnitDefinition _shotgun;
     private float _shotgunAttack;
     internal CSettlement Settlement { get; set; }
+    internal float HallScale => HallSettings?.Progression == null ? 1 :
+        1 + Mathf.Max(0, Level - 1) * HallSettings.TownBonusPerLevel * .01f;
+    internal int HallDiscount => Mathf.Clamp(Mathf.RoundToInt((Hall?.CostDiscount ?? 0) * HallScale), 0, 100);
     internal SOUnitDefinition.CHallBonus Hall => BossDefinition?.HallBonus;
 
     private SOUnitDefinition NextRecruit()
@@ -56,12 +59,7 @@ public sealed partial class CRecruitmentBuilding
 
         if (HallSettings != null)
         {
-            float percent = HallSettings.StatPercent * _hallLevels[0];
-            total.Health += percent;
-            total.Attack += percent;
-            total.ArmorPercent += percent;
-            total.MovePercent += percent;
-            unit.SetSquadResearch(percent);
+            unit.SetSquadResearch(0);
             unit.Stats.BindHall(this, _wallet.Shrine, _village);
             unit.Stats.SetResearch(PassivePower, SkillPower);
         }
@@ -107,12 +105,14 @@ public sealed partial class CRecruitmentBuilding
         }
     }
 
+    private bool _sponsored;
     internal int Discount
     {
         get
         {
             CArmoryOption settings = Armory ?? _village.ResearchSettings;
             int discount = 0;
+            _sponsored = false;
 
             if (settings?.DiscountLeader != null && CPathableGridHandler.HasInstance &&
                 CPathableGridHandler.Instance.Navigation != null)
@@ -120,10 +120,15 @@ public sealed partial class CRecruitmentBuilding
                 foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
                 {
                     if (unit.IsAlive && unit.TeamId == _teamId && unit.Definition == settings.DiscountLeader &&
-                        CNavigationScheduler.PlanarDistanceSquared(transform.position, unit.transform.position)
-                            <= settings.DiscountRadius * settings.DiscountRadius)
+                        (CNavigationScheduler.PlanarDistanceSquared(transform.position, unit.transform.position)
+                            <= settings.DiscountRadius * settings.DiscountRadius ||
+                            unit.Stats.Home is CRecruitmentBuilding home && home.Settlement == Settlement && home.Rank(18) > 0))
                     {
-                        discount = Mathf.Max(discount, Mathf.RoundToInt(settings.DiscountPercent * unit.Stats.PassivePower));
+                        CRecruitmentBuilding sponsor = unit.Stats.Home;
+                        _sponsored |= sponsor != null && sponsor != this && sponsor.Rank(35)>0;
+                        float extra = sponsor == null ? 0 : Armory != null ? sponsor.Value(19, 5, 9, 13) :
+                            sponsor == this ? sponsor.Value(20, 5, 9, 13) : sponsor.Rank(35) * 10;
+                        discount = Mathf.Max(discount, Mathf.RoundToInt(settings.DiscountPercent + extra));
                     }
                 }
             }
@@ -132,13 +137,13 @@ public sealed partial class CRecruitmentBuilding
         }
     }
 
-    internal int ResearchCost(int index, int discount) => Mathf.CeilToInt(
-        (Armory.BaseCost + ResearchLevels[index] * Armory.CostIncrement) * (100 - discount) / 100f);
+    internal int ResearchCost(int discount) => Mathf.CeilToInt(
+        Armory.ResearchCost(_village.CompletedArmoryResearch) * ((100 - discount) / 100f));
 
     internal void Research(int index)
     {
         if (!isActiveAndEnabled || Armory == null || index < 0 || index >= 3 ||
-            ResearchLevels[index] >= LimitFor(index) || !_wallet.TrySpend(ResearchCost(index, Discount), "무기고 연구"))
+            ResearchLevels[index] >= LimitFor(index) || !_wallet.TrySpend(ResearchCost(Discount), "무기고 연구"))
         {
             return;
         }
@@ -148,6 +153,11 @@ public sealed partial class CRecruitmentBuilding
 
     internal void RefreshProduction(System.Collections.Generic.IReadOnlyList<CRecruitmentBuilding> buildings)
     {
+        if (BossDefinition != null)
+        {
+            SyncMedics(buildings);
+        }
+
         SProductionBonus bonus = default;
         SProductionBonus halls = default;
         SOUnitDefinition shotgun = null;
@@ -176,16 +186,16 @@ public sealed partial class CRecruitmentBuilding
 
             if (IsHouse && source.Hall is SOUnitDefinition.CHallBonus hall)
             {
-                halls.Health = Mathf.Max(halls.Health, hall.HealthPercent);
-                halls.Attack = Mathf.Max(halls.Attack, hall.AttackPercent);
-                halls.ArmorPercent = Mathf.Max(halls.ArmorPercent, hall.ArmorPercent);
-                halls.FlatArmor = Mathf.Max(halls.FlatArmor, hall.FlatArmor);
-                halls.MovePercent = Mathf.Max(halls.MovePercent, hall.MovePercent);
+                halls.Health = Mathf.Max(halls.Health, hall.HealthPercent * source.HallScale);
+                halls.Attack = Mathf.Max(halls.Attack, hall.AttackPercent * source.HallScale);
+                halls.ArmorPercent = Mathf.Max(halls.ArmorPercent, hall.ArmorPercent * source.HallScale);
+                halls.FlatArmor = Mathf.Max(halls.FlatArmor, hall.FlatArmor * source.HallScale);
+                halls.MovePercent = Mathf.Max(halls.MovePercent, hall.MovePercent * source.HallScale);
 
-                if (hall.Shotgun != null && hall.ShotgunAttackPercent >= shotgunAttack)
+                if (hall.Shotgun != null && hall.ShotgunAttackPercent * source.HallScale >= shotgunAttack)
                 {
                     shotgun = hall.Shotgun;
-                    shotgunAttack = hall.ShotgunAttackPercent;
+                    shotgunAttack = hall.ShotgunAttackPercent * source.HallScale;
                 }
 
                 continue;
@@ -200,7 +210,8 @@ public sealed partial class CRecruitmentBuilding
                     bonus.Health = Mathf.Max(bonus.Health, CServiceOption.At(farm.HealthPercent, source.Level));
                     break;
                 case CArmoryOption armory:
-                    bonus.Attack = Mathf.Max(bonus.Attack, source.ArmoryAttack(source.Level));
+                    float leaderBonus = HallSettings != null ? 5 * Mathf.Clamp(source.Level - 1, 0, 4) : 0;
+                    bonus.Attack = Mathf.Max(bonus.Attack, source.ArmoryAttack(source.Level) + leaderBonus);
                     if (IsOutpost && Granted(EFacilityReward.Support))
                     {
                         bonus.Attack += armory.BaseAttackPercent(source.Level) * Rules.SupportRatio * 0.01f;
@@ -254,13 +265,13 @@ public sealed partial class CRecruitmentBuilding
 
     internal string ServiceDescription(int level)
     {
-        string range = $"반경 {CServiceOption.At(Service.Radius, level):0.#}m";
+        string range = $"{CServiceOption.At(Service.Radius, level):0.#}m";
 
         return Service switch
         {
-            CGreenhouseOption farm => $"{range}  ·  {CResourceText.Carrot} +{CServiceOption.At(farm.IncomePerSecond, level) * _wallet.Shrine.GreenhouseMultiplier:0.##}/초\n충원 유닛 최대 체력 +{CServiceOption.At(farm.HealthPercent, level):0.#}%",
-            CClinicOption clinic => $"{range}  ·  치유 {CServiceOption.At(clinic.HealPerSecond, level) * (1 + Settlement.Policy[4] * 0.01f):0.#}/초\n정착지 충원 유닛 재생 +{CServiceOption.At(clinic.RegenPercent, level):0.##}%/초",
-            CArmoryOption armory => $"정착지 공격력 +{ArmoryAttack(level):0.##}% · 연구 상한 Lv.{Mathf.Max(ResearchCap, level * armory.ResearchLevelsPerLevel)}\n" +
+            CGreenhouseOption farm => $"공급 범위 {range}  ·  {CResourceText.Carrot} +{CServiceOption.At(farm.IncomePerSecond, level) * _wallet.Shrine.GreenhouseMultiplier:0.##}/초\n출신 유닛 최대 체력 +{CServiceOption.At(farm.HealthPercent, level):0.#}%",
+            CClinicOption clinic => $"[K54|반경] {range} · 체력 회복 {CServiceOption.At(clinic.HealPerSecond, level) * (1 + Settlement.Policy[4] * 0.01f):0.#}/초\n의무병 {clinic.Stats.MedicsAt(level)}명 · {CServiceOption.At(clinic.Stats.MedicRadius, level):0.#}m · 총 {CServiceOption.At(clinic.Stats.SquadHealing, level):0.##}/초\n무료 충원 {CServiceOption.At(clinic.Stats.MedicDelay, level):0.#}초 · 체력 재생 +{CServiceOption.At(clinic.RegenPercent, level):0.##}%/초",
+            CArmoryOption armory => $"[K52|정착지] 공격력 +{ArmoryAttack(level):0.##}% · 대장 추가 +{5 * Mathf.Clamp(level - 1, 0, 4)}% · 연구 상한 Lv.{Mathf.Max(ResearchCap, level * armory.ResearchLevelsPerLevel)}\n" +
                 $"기본 +{armory.BaseAttackPercent(level):0.##}% · 공유 연구 +{ResearchAttack:0.##}%",
             _ => ""
         };

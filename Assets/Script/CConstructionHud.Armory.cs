@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 public sealed partial class CConstructionHud
 {
-    private static readonly string[] ResearchNames = { "공격력", "장탄수", "관통력" };
+    private static readonly string[] ResearchNames = { "[K02|공격력]", "[K06|장탄수]", "[K14|관통력]" };
 
     private static string ResearchPrice(int cost, int discount, bool capped)
     {
@@ -26,7 +26,7 @@ public sealed partial class CConstructionHud
             {
                 if (_shownBuilding != null && _selection.SelectedBuilding == _shownBuilding)
                 {
-                    _shownBuilding.ResearchHall(index);
+                    OpenStudies(_shownBuilding, index * 18);
                     _nextBuildingRefresh = 0;
                 }
             });
@@ -70,7 +70,8 @@ public sealed partial class CConstructionHud
         }
 
         int discount = building.Discount;
-        _researchTitle.text = "공유 연구";
+        int cost = building.ResearchCost(discount);
+        _researchTitle.text = _keywords.Format(_researchTitle, _armoryPanel, "공유 연구");
 
         for (int i = 0; i < _researchButtons.Length; i++)
         {
@@ -87,13 +88,18 @@ public sealed partial class CConstructionHud
                 new Color32(85, 112, 103, 255) : new Color32(43, 55, 69, 255);
             Button button = _researchButtons[i];
             int level = building.ResearchLevel(i);
-            int cost = building.ResearchCost(i, discount);
             bool capped = level >= building.LimitFor(i);
             string value = i == 0 ? $"{settings.AttackPerResearch * _construction.ResearchMultiplier:0.##}%" :
-                i == 1 ? settings.MagazinePerResearch.ToString() : $"{settings.PenetrationPerResearch:0.#}";
+                i == 1 ? settings.MagazinePerResearch.ToString() : $"{settings.PenetrationPerResearch:0.#}%p";
             string action = ResearchPrice(cost, discount, capped);
             button.interactable = !capped && _wallet.Balance >= cost;
-            button.GetComponentInChildren<TMP_Text>().text = $"{ResearchNames[i]} +{value}   Lv. {level}/{building.LimitFor(i)}   {action}";
+            TMP_Text label = button.GetComponentInChildren<TMP_Text>();
+            string Bonus(int rank) => i == 0 ? $"+{rank * settings.AttackPerResearch * _construction.ResearchMultiplier:0.##}%" :
+                i == 1 ? $"+{rank * settings.MagazinePerResearch}" : $"+{rank * settings.PenetrationPerResearch:0.#}";
+            label.text = _keywords.Format(label, _armoryPanel,
+                $"{ResearchNames[i]} +{value}   Lv. {level}/{building.LimitFor(i)}   {action}",
+                current: Bonus(level), next: Bonus(capped ? level : level + 1),
+                context: capped ? "공유 연구 · 상한 도달" : "공유 연구 · 현재 → 연구 후");
         }
     }
 }

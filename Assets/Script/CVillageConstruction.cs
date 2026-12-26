@@ -84,7 +84,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
     public bool HasPendingBossChoice => _hallAwaitingBoss != null;
     public event Action BossChoicesChanged;
     public int SelectedOption => _selected;
-    public bool BlocksWorldInput => isActiveAndEnabled && (Tool != EBuildingTool.None || PolicyOpen || HasPendingBossChoice || _wallet?.Shrine?.Choosing == true ||
+    public bool BlocksWorldInput => isActiveAndEnabled && (Tool != EBuildingTool.None || StudiesOpen || PolicyOpen || HasPendingBossChoice || _wallet?.Shrine?.Choosing == true ||
         _wallet?.Shrine?.Cleared == true ||
         (_selected >= 0 && _clearanceDeadline == 0f) || _finishedFrame == Time.frameCount);
     public string PlacementMessage { get; private set; } = "";
@@ -216,6 +216,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
     private void Update()
     {
+        TickReservations();
         TickPolicies();
         TickServices();
         _dispatch.Tick(this);

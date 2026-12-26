@@ -25,6 +25,7 @@ public sealed partial class CVillageConstruction
     [Header("범위 표시")]
     [SerializeField] private Transform _buildBoundaryPrefab, _serviceBoundaryPrefab;
 
+    internal CRecruitHouseOption MedicTemplate => _options.Find(option => option is CRecruitHouseOption) as CRecruitHouseOption;
     internal CArmoryOption ResearchSettings => _options.Find(option => option is CArmoryOption) as CArmoryOption;
 
     internal readonly int[] ArmoryResearch = new int[3];
@@ -54,14 +55,14 @@ public sealed partial class CVillageConstruction
         foreach (CRecruitmentBuilding hall in _built)
         {
             if (hall == null || hall == exclude || !hall.isActiveAndEnabled || hall.Hall == null ||
-                hall.Hall.CostDiscount <= discount)
+                hall.HallDiscount <= discount)
             {
                 continue;
             }
 
             if (!position.HasValue || hall.Settlement == (exclude != null ? exclude.Settlement : _placement))
             {
-                discount = hall.Hall.CostDiscount;
+                discount = hall.HallDiscount;
             }
         }
 

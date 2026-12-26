@@ -111,6 +111,12 @@ public class CUnitPathFindingHandler : MonoBehaviour
         if (!goal.HasValue || Time.time >= _joinUntil ||
             CNavigationScheduler.PlanarDistanceSquared(transform.position, goal.Value) <= _joinRules.Arrival * _joinRules.Arrival)
         {
+            if (_unit.Leader != null && !_transferGoal.HasValue && goal.HasValue &&
+                CNavigationScheduler.PlanarDistanceSquared(transform.position, goal.Value) <= _joinRules.Arrival * _joinRules.Arrival)
+            {
+                _unit.Leader.Stats.StudyJoined(_unit);
+            }
+
             EndJoin();
             return;
         }
@@ -165,6 +171,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
     private Vector3? _attackDestination;
     internal bool AttackMoving => _attackDestination.HasValue;
+    internal float HoldStarted { get; private set; }
     internal bool HoldingGround { get; private set; }
     internal bool HasPriorityMove => _leaderOrder.HasValue || _manualMove || _constructionDestination.HasValue;
     internal Vector3? ConstructionDestination => _constructionDestination;
@@ -175,7 +182,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
     {
         CommandPoint = transform.position;
         _encounterOrigin = null;
-        _westLane = default;
+        _westWidth = 0f;
 
 
         foreach (CUnitManager support in _supports)
@@ -285,6 +292,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         _occupiedCell = -1;
         _positionCell = -1;
         _reservedCell = -1;
+        IsBeingPushed = false;
         _straightMoving = false;
         _waypoints.Clear();
         _navigation = null;
@@ -383,6 +391,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         _waypoints.Clear();
         _occupiedCell = here;
         _reservedCell = -1;
+        IsBeingPushed = false;
         _straightMoving = false;
         _positionCell = _navigation.UpdateUnitPosition(_unit, _positionCell);
     }
@@ -396,6 +405,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
         CommandPoint = transform.position;
         _encounterOrigin = null;
+        HoldStarted = Time.time;
         HoldingGround = true;
         _attackDestination = null;
         _leaderOrder = null;
@@ -410,11 +420,12 @@ public class CUnitPathFindingHandler : MonoBehaviour
     internal void RequestMove(Vector3 destination, bool attackMove = false)
     {
 
-        if (!isActiveAndEnabled || (_unit.Role != EUnitNavigationRole.Leader && !_unit.Retreating && !_unit.Rallying) || !BindGrid())
+        if (!isActiveAndEnabled || (_unit.Role != EUnitNavigationRole.Leader && !_unit.Retreating && !_unit.Rallying && !_unit.IsMedic) || !BindGrid())
         {
             return;
         }
 
+        _unit.Stats.AttackOrder(attackMove);
         HoldingGround = false;
         _attackDestination = null;
         _engaged = false;
@@ -431,6 +442,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
             _navigation.ReleaseTransit(_transitClaims);
             _navigation.ReleaseStop(_unit, PathStart);
             _reservedCell = -1;
+            IsBeingPushed = false;
             _straightMoving = false;
             _waypoints.Clear();
             _pendingPush = 0f;
@@ -850,6 +862,12 @@ public class CUnitPathFindingHandler : MonoBehaviour
         }
 
         if (_engaged)
+        {
+            AdvancePath();
+            return;
+        }
+
+        if (_unit.IsMedic)
         {
             AdvancePath();
             return;
@@ -1398,44 +1416,52 @@ public class CUnitPathFindingHandler : MonoBehaviour
         return next;
     }
 
-    private Vector3 _westLane;
+    private float _westWidth, _westOffset;
 
-    internal void SetWestLane(Vector4 corridor, int slot)
+    internal void SetWestLane(float width, int slot)
     {
-        // Alternate across the open shelf even when a reinforcement group has few units.
-        float fraction = (slot * 3 % 7) / 6f;
-        _westLane = new Vector3(corridor.x, corridor.y, Mathf.Lerp(corridor.z, corridor.w, fraction));
+        _westWidth = Mathf.Clamp(width, 0f, 11f);
+        // Alternate slots across seven lanes, including small reinforcement groups.
+        _westOffset = (slot * 3 % 7) / 6f - .5f;
     }
 
+    // BattleMap world X decreases from the west gate towards the shrine.
+    // Each cross section has its own clear width around the cliff.
     private bool TryWestLane()
     {
-        if (_westLane.x <= _westLane.y)
+        if (_westWidth <= 0f)
         {
             return false;
         }
 
-        Vector3 origin = _navigation.Position(_occupiedCell);
-
-        if (origin.x > _westLane.x || origin.x <= _westLane.y)
+        Vector3 p = _navigation.Position(_occupiedCell);
+        if (p.x <= 43f)
         {
             return false;
         }
 
-        // Bias ordinary march only. A blocked lane falls back to the shared field.
-        float stride = ObjectiveLookAhead * _navigation.CellSize;
-        Vector3 end = new Vector3(_westLane.y, origin.y, _westLane.z);
-        int goal = _navigation.Cell(end);
-
-        if (goal < 0 || !_navigation.HasClearLine(_occupiedCell, goal))
+        (float x, float center, float clearance) = p.x switch
         {
-            return false;
+            > 101f => (101f, 23.5f, 9f),
+            > 87f => (87f, 28f, 10f),
+            > 78f => (78f, 33.5f, 9f),
+            > 73f => (73f, 38.5f, 7f),
+            > 68f => (68f, 42.5f, 9f),
+            _ => (p.x > 64f ? 64f : p.x - 3f, 44.5f, 11f)
+        };
+        float z = center + _westOffset * Mathf.Min(clearance, _westWidth);
+        Vector3 direction = new Vector3(-Mathf.Max(1f, p.x - x), 0f, z - p.z).normalized;
+        for (int step = ObjectiveLookAhead; step > 0; step--)
+        {
+            int cell = _navigation.Cell(p + direction * (_navigation.CellSize * step));
+            if (cell >= 0 && _navigation.HasClearLine(_occupiedCell, cell) && TryMoveToStop(cell))
+            {
+                return true;
+            }
         }
 
-        Vector3 step = origin;
-        step.x = Mathf.Max(end.x, origin.x - stride);
-        step.z = Mathf.MoveTowards(origin.z, end.z, stride * .67f);
-        int candidate = _navigation.Cell(step);
-        return candidate >= 0 && _navigation.HasClearLine(_occupiedCell, candidate) && TryMoveToStop(candidate);
+        // Buildings and blocked terrain still force a normal path search.
+        return false;
     }
 
     private void AdvanceObjective()
@@ -1527,7 +1553,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
     internal bool IsCurrent(SNavigationRequest request) => request.Mode == ENavigationSearch.FlowField
         ? _unit.Role == EUnitNavigationRole.Leader && request.Version == _fieldVersion
-        : (_unit.Role != EUnitNavigationRole.Support || _unit.WaitingHall != null || _reserveMove ||
+        : (_unit.IsMedic || _unit.Role != EUnitNavigationRole.Support || _unit.WaitingHall != null || _reserveMove ||
             _unit.AssignedOutpost != null || _constructionDestination.HasValue ||
             (_settledFormationGoal >= 0 && _settledFormationGoal == request.Goal)) &&
             request.Version == _pathVersion;
@@ -1624,6 +1650,28 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
     }
 
+    internal bool PushBlocked(Vector3 origin, float distance)
+    {
+        if (_navigation == null || _occupiedCell < 0)
+        {
+            return false;
+        }
+
+        Vector3 start = transform.position;
+        Vector3 direction = start - origin;
+        direction.y = 0;
+        direction.Normalize();
+        for (float d = _navigation.CellSize * .25f; d <= distance + .001f; d += _navigation.CellSize * .25f)
+        {
+            int cell = _navigation.Cell(start + direction * d);
+            if (cell < 0 || _navigation.WalkableCell(_navigation.Coordinates(cell)) < 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     internal void PushAway(Vector3 origin, float distance)
     {
         if (_unit.Retreating || _navigation == null || _occupiedCell < 0 || distance <= 0)
@@ -1670,6 +1718,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
             _path.Clear();
             _waypoints.Clear();
             _reservedCell = stop;
+            IsBeingPushed = true;
             _straightMoving = true;
             _unitMovementController.MoveTo(_navigation.Position(stop));
         }
@@ -1677,6 +1726,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
     private Vector3 _pushFrom;
     private float _pendingPush;
+    internal bool IsBeingPushed { get; private set; }
 
     private bool TryMoveToStop(int cell, IEnumerable<int> path = null)
     {
@@ -1751,6 +1801,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         _navigation.ReleaseTransit(_transitClaims);
         _occupiedCell = _reservedCell;
         _reservedCell = -1;
+        IsBeingPushed = false;
         _straightMoving = false;
 
         if (_pendingPush > 0)

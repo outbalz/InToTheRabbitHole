@@ -31,15 +31,14 @@ public sealed partial class CEnemyWaveSpawner
         internal int Version;
         internal float MarchAt;
         internal float AttackAt;
-        private readonly List<(CUnitManager Unit, int Version)> _group = new();
+        private readonly List<(CUnitManager Unit, int Version, float Departure)> _group = new();
         private readonly List<(CUnitManager Unit, int Version)> _escort = new();
-        private bool _released;
         internal bool Current => Boss != null && Boss.SpawnVersion == Version && Boss.isActiveAndEnabled;
 
-        internal void Gather(CUnitManager unit)
+        internal void Gather(CUnitManager unit, float delay)
         {
             int index = _group.Count;
-            _group.Add((unit, unit.SpawnVersion));
+            _group.Add((unit, unit.SpawnVersion, MarchAt + delay));
             unit.Rallying = true;
             Vector3 forward = Vector3.ProjectOnPlane(Entry.forward, Vector3.up).normalized;
             Vector3 side = Vector3.Cross(Vector3.up, forward);
@@ -82,24 +81,30 @@ public sealed partial class CEnemyWaveSpawner
             Boss.Movement.MarchMultiplier += .25f * Mathf.InverseLerp(2f, 6f, gap);
         }
 
-        internal void Release()
+        internal void Release(bool force = true)
         {
-            if (!_released)
-            {
-                _released = true;
-                _escort.AddRange(_group);
-            }
+            int waiting = 0;
 
-            foreach ((CUnitManager unit, int version) in _group)
+            for (int i = 0; i < _group.Count; i++)
             {
-                if (unit != null && unit.SpawnVersion == version && unit.isActiveAndEnabled && unit.IsAlive)
+                (CUnitManager unit, int version, float departure) = _group[i];
+
+                if (unit == null || unit.SpawnVersion != version || !unit.isActiveAndEnabled || !unit.IsAlive)
                 {
-                    unit.Navigation.EndRally();
+                    continue;
                 }
 
+                if (!force && Time.time < departure)
+                {
+                    _group[waiting++] = _group[i];
+                    continue;
+                }
+
+                unit.Navigation.EndRally();
+                _escort.Add((unit, version));
             }
 
-            _group.Clear();
+            _group.RemoveRange(waiting, _group.Count - waiting);
         }
     }
 
@@ -303,7 +308,13 @@ public sealed partial class CEnemyWaveSpawner
             float march = Time.time + (_staged ? wave.Rally : _rallySeconds) + _assaults.Count * _assaultSpacing;
             _shrine.GetComponent<CVillageConstruction>()?.RitualEvent(EOfferingTrigger.Boss);
             CGameplayStats.Active?.Record("보스 등장", boss.Definition.DisplayName);
-            CGameplayStats.Active?.TrackEnemy(boss, Direction(entry), true);
+            string bossDirection = Direction(entry);
+            if (bossDirection == "서쪽")
+            {
+                // The west trial placed the boss on the first (inner) lane.
+                boss.Navigation.SetWestLane(_westFormationWidth, 0);
+            }
+            CGameplayStats.Active?.TrackEnemy(boss, bossDirection, true);
             _assaults.Add(new CAssault
             {
                 Boss = boss, Definition = boss.Definition, Version = boss.SpawnVersion, Entry = entry,
@@ -350,7 +361,7 @@ public sealed partial class CEnemyWaveSpawner
 
             if (Time.time >= group.MarchAt)
             {
-                group.Release();
+                group.Release(false);
                 group.Boss.Rallying = Time.time < group.AttackAt;
                 group.FollowFront(_shrine.transform.position);
                 CGameplayStats.Active?.SampleMarch(group.Boss);

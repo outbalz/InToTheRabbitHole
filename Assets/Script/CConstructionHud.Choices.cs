@@ -19,32 +19,52 @@ public sealed partial class CConstructionHud
         [System.NonSerialized] public Vector2 Position;
     }
 
-    private void BindCandidateTips()
-    {
-        for (int i = 0; i < _bossChoicePortraits.Length; i++)
-        {
-            int index = i;
-            GameObject choice = _bossChoicePortraits[i].transform.parent.gameObject;
-            choice.GetComponent<CHudHover>().Hover = over => ShowCandidateTip(index, over);
-        }
-    }
+    private int _hoverCandidate = -1;
 
-    private void ShowCandidateTip(int index, bool over)
+    private void UpdateChoiceTooltip(Vector2 pointer, bool detailed)
     {
-        if (!over || index >= _construction.BossChoices.Count)
+        Camera camera = _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
+        bool Over(RectTransform target) => target.gameObject.activeInHierarchy &&
+            RectTransformUtility.RectangleContainsScreenPoint(target, pointer, camera);
+
+        if (_construction.HasPendingBossChoice)
         {
-            _candidateTip.Panel.gameObject.SetActive(false);
-            return;
+            for (int i = 0; i < _construction.BossChoices.Count; i++)
+            {
+                RectTransform target = (RectTransform)_bossChoiceLabels[i].transform.parent;
+                if (!Over(target))
+                {
+                    continue;
+                }
+
+                if (_hoverCandidate != i || !_candidateTip.Panel.gameObject.activeSelf)
+                {
+                    _hoverCandidate = i;
+                    CBossHallOption.SBossCandidate candidate = _construction.BossChoices[i];
+                    _candidateTip.Show(BossDetails(candidate.Definition, candidate.DisplayName),
+                        ((RectTransform)transform).rect.size, SOKeywordCatalog.EPanel.Appointment);
+                    _candidateTip.Panel.SetAsLastSibling();
+                }
+                _keywords.TickChoice(pointer, target, _candidateTip.Panel, null, detailed);
+                return;
+            }
         }
 
-        CBossHallOption.SBossCandidate candidate = _construction.BossChoices[index];
-        Vector2 bounds = ((RectTransform)transform).rect.size / _bossLayout.localScale.x;
-        Vector2 size = _candidateTip.Show(BossDetails(candidate.Definition, candidate.DisplayName), bounds);
-        float x = ((RectTransform)_bossChoiceLabels[index].transform.parent).anchoredPosition.x;
-        float edge = Mathf.Max(0, (bounds.x - size.x) / 2 - 10);
-        float side = Mathf.Abs(x) < 1 ? Mathf.Min(edge, size.x / 2 + 229) :
-            Mathf.Clamp(x - Mathf.Sign(x) * (size.x / 2 + 196), -edge, edge);
-        _candidateTip.Panel.anchoredPosition = new Vector2(side, Mathf.Max(0, 225 - size.y / 2));
+        _hoverCandidate = -1;
+        _candidateTip.Panel.gameObject.SetActive(false);
+        if (_shrine != null && _shrine.Choosing)
+        {
+            foreach (CRewardView view in _rewardViews)
+            {
+                RectTransform target = (RectTransform)view.Button.transform;
+                if (Over(target))
+                {
+                    _keywords.TickChoice(pointer, target, null, view, detailed);
+                    return;
+                }
+            }
+        }
+        _keywords.Hide();
     }
 
     private string BossDetails(SOUnitDefinition unit, string name, CUnitStats live = null, CRecruitmentBuilding hall = null)
@@ -53,17 +73,17 @@ public sealed partial class CConstructionHud
 
         if (string.IsNullOrWhiteSpace(stats))
         {
-            stats = $"체력  {unit.MaximumHealth:0.#}     방어력  {unit.Armor:0.#}     이동 속도  {unit.MoveSpeed:0.##}";
+            stats = $"최대 체력  {unit.MaximumHealth:0.#}     방어력  {unit.Armor:0.#}     이동 속도  {unit.MoveSpeed:0.##}";
 
-            stats += $"\n공격력  {unit.Weapon.AttackPower:0.#}     관통력  {unit.Weapon.ArmorPenetration:0.#}     사거리  {unit.Weapon.MaximumRange:0.#}";
+            stats += $"\n공격력  {unit.Weapon.AttackPower:0.#}     관통력  {unit.Weapon.ArmorPenetration:0.#}%     사거리  {unit.Weapon.MaximumRange:0.#}m";
         }
 
         return $"<color=#FFE5AC><size=26>{name}</size></color>\n{stats}\n\n" +
             AbilityDetails(unit, live, hall) +
-            HallDetails(unit.HallBonus);
+            HallDetails(unit.HallBonus, hall?.HallScale ?? 1);
     }
 
-    private static string HallDetails(SOUnitDefinition.CHallBonus bonus)
+    private static string HallDetails(SOUnitDefinition.CHallBonus bonus, float scale)
     {
         if (bonus == null || (!bonus.AffectsHouse && bonus.CostDiscount == 0))
         {
@@ -76,11 +96,11 @@ public sealed partial class CConstructionHud
         {
             if (value > 0)
             {
-                effects.Add($"{label} +{value:0.##}{suffix}");
+                effects.Add($"{label} +{value*scale:0.##}{suffix}");
             }
         }
 
-        Add("체력", bonus.HealthPercent);
+        Add("최대 체력", bonus.HealthPercent);
         Add("공격력", bonus.AttackPercent);
         Add("방어력", bonus.ArmorPercent);
         Add("방어력", bonus.FlatArmor, "");
@@ -92,11 +112,11 @@ public sealed partial class CConstructionHud
             Add("산탄총 공격력", bonus.ShotgunAttackPercent);
         }
 
-        string description = bonus.AffectsHouse ? "주택 충원 유닛  " + string.Join(" · ", effects) : "";
+        string description = bonus.AffectsHouse ? "주택 출신 부하  " + string.Join(" · ", effects) : "";
 
         if (bonus.CostDiscount > 0)
         {
-            description += (bonus.AffectsHouse ? "\n" : "") + $"정착지 건설·강화 비용 -{bonus.CostDiscount}%";
+            description += (bonus.AffectsHouse ? "\n" : "") + $"정착지 건설·강화 비용 -{Mathf.Clamp(Mathf.RoundToInt(bonus.CostDiscount*scale),0,100)}%";
         }
 
         return $"\n\n<color=#FFE5AC>보스 홀  ·  소속 정착지</color>\n{description}";
@@ -126,10 +146,17 @@ public sealed partial class CConstructionHud
             column++;
             text.Append(label).Append("  ").Append(value.ToString("0.##"));
 
+            bool penetration = stat == EStatType.ArmorPenetration;
+
+            if (penetration)
+            {
+                text.Append('%');
+            }
+
             if (changed)
             {
                 text.Append(delta > 0 ? " <color=#A4EBAD>" : " <color=#FFA393>");
-                text.Append('(').Append(delta.ToString("+0.##;-0.##")).Append(")</color>");
+                text.Append('(').Append(delta.ToString("+0.##;-0.##")).Append(penetration ? "%p)</color>" : ")</color>");
             }
         }
 
@@ -143,11 +170,11 @@ public sealed partial class CConstructionHud
         Append(EStatType.MagazineSize, "장탄수", true);
         Append(EStatType.AttackSpeed, "공격 속도 배율", true);
         Append(EStatType.ReloadSpeed, "재장전 배율", true);
-        Append(EStatType.HealthRegen, "전투 재생(%)", true);
-        Append(EStatType.DamageReduction, "피해 감소(%)", true);
+        Append(EStatType.HealthRegen, "체력 재생(%/초)", true);
+        Append(EStatType.DamageReduction, "받는 피해 감소(%)", true);
         Append(EStatType.GuardRadius, "호위 거리", true);
-        Append(EStatType.DamageTransfer, "추가 분담(%p)", true);
-        Append(EStatType.SkillCooldownReduction, "쿨다운 감소(%)", true);
+        Append(EStatType.DamageTransfer, "피해 분담(%p)", true);
+        Append(EStatType.SkillCooldownReduction, "재사용 대기시간 감소(%)", true);
         SProductionBonus production = stats.Production;
         bool first = true;
 
@@ -163,19 +190,18 @@ public sealed partial class CConstructionHud
             BuildingEffect("의료소");
         }
 
-        float research = hall?.HallSettings != null ? hall.HallLevel(0) * hall.HallSettings.StatPercent : 0;
 
-        if (research > 0)
+        if (hall != null && hall.Completed > 0)
         {
-            BuildingEffect($"능력치 연구 Lv. {hall.HallLevel(0)}");
+            BuildingEffect($"대장 연구 {hall.Completed}회");
         }
 
-        if (production.Attack > research || production.Magazine > 0 || production.Penetration > 0)
+        if (production.Attack > 0 || production.Magazine > 0 || production.Penetration > 0)
         {
             BuildingEffect("무기고");
         }
 
-        if (production.Health > research)
+        if (production.Health > 0)
         {
             BuildingEffect("온실");
         }
@@ -207,7 +233,7 @@ public sealed partial class CConstructionHud
     {
         if (_shownBuilding != null && _shownBuilding.IsRuined)
         {
-            return $"자동 복구 · {CResourceText.Carrot} {_shownBuilding.RepairCost} · 기본 {_shownBuilding.RestoreSeconds:0.#}초\n반경 {_shownBuilding.RepairRadius:0.#}m 안에 적이 없으면 복구를 시작합니다.\n체력이 가득 차면 재가동하고, 복구 중 체력이 0이 되면 전액 환불합니다.";
+            return $"자력 복구 · {CResourceText.Carrot} {_shownBuilding.RepairCost} · 기본 {_shownBuilding.RestoreSeconds:0.#}초\n반경 {_shownBuilding.RepairRadius:0.#}m 안에 적이 없으면 복구를 시작합니다.\n내구도가 가득 차면 재가동하고, 복구 중 내구도가 0이 되면 전액 환불합니다.";
         }
 
         if (_shownBuilding != null && _shownBuilding.ConstructionLocked)
@@ -224,10 +250,10 @@ public sealed partial class CConstructionHud
 
         string effect = _shownBuilding.Service != null ? _shownBuilding.ServiceDescription(_shownBuilding.Level + 1) :
             _shownBuilding.IsOutpost ?
-            $"정원 +{step.ExtraGuards}   방어 반경 +{step.ExtraDefenseRadius:0.#}   탐지 반경 +{step.ExtraDetectionRadius:0.#}\n" +
+            $"주둔병 정원 +{step.ExtraGuards}   방어 반경 +{step.ExtraDefenseRadius:0.#}   탐지 반경 +{step.ExtraDetectionRadius:0.#}\n" +
             DescribeLookout(_shownBuilding, _shownBuilding.Level + 1) :
             _shownBuilding.IsHouse ? DescribeHouseUpgrade(_shownBuilding) :
-            $"재소환 시간 ×{step.DelayMultiplier:0.##}   정원 +{step.ExtraSupport}";
+            $"부활 대기시간 ×{step.DelayMultiplier:0.##}   정원 +{step.ExtraSupport}";
         string requirement = _shownBuilding.CanUpgrade ? "" : $"\n{_shownBuilding.UnlockHint}";
         return $"{_shownBuilding.DisplayName} Lv. {_shownBuilding.Level + 1}  ·  {CResourceText.Carrot} {_shownBuilding.UpgradeCost}{requirement}\n{effect}";
     }
@@ -236,7 +262,7 @@ public sealed partial class CConstructionHud
     {
         SOBuildingProgression.SHouseStats current = house.HouseStats(house.Level);
         SOBuildingProgression.SHouseStats next = house.HouseStats(house.Level + 1);
-        return $"정원 {current.Residents} → {next.Residents}명   재충원 {CResourceText.Carrot} {current.Cost} → {next.Cost}   {current.Delay:0.##} → {next.Delay:0.##}초\n" +
+        return $"정원 {current.Residents} → {next.Residents}명   충원 {CResourceText.Carrot} {current.Cost} → {next.Cost}   {current.Delay:0.##} → {next.Delay:0.##}초\n" +
             $"최대 체력 +{current.HealthPercent:0.##}% → +{next.HealthPercent:0.##}%   방어력 +{current.Armor:0.##} → +{next.Armor:0.##}";
     }
 
@@ -263,8 +289,9 @@ public sealed partial class CConstructionHud
             SOShrineRewards.CRule rule = _shrine.Reward(i);
             CRewardView view = _rewardViews[i];
             view.Title.text = rule.Title;
-            view.Effect.text = _shrine.Offer(i);
-            view.Detail.text = rule.Description;
+            RectTransform card = _rewardLayout != null ? _rewardLayout : (RectTransform)view.Button.transform;
+            view.Effect.text = _keywords.Format(view.Effect, card, _shrine.Offer(i), kind: SOKeywordCatalog.EPanel.Reward, section: view);
+            view.Detail.text = _keywords.Format(view.Detail, card, rule.Description, kind: SOKeywordCatalog.EPanel.Reward, section: view);
             SOUnitDefinition captain = rule.CaptainDefinition;
             bool portrait = view.Portrait != null && captain != null && captain.Portrait != null;
             view.Icon.gameObject.SetActive(!portrait);

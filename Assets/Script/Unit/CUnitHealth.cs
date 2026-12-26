@@ -27,6 +27,7 @@ public class CUnitHealth : MonoBehaviour
     public bool IsAlive => CurrentHealth > 0f;
 
     private double _born;
+    private double _firstLoss;
     internal bool PaidSlotReplacement;
     private float _charge, _kitTime, _kitRate;
     private bool _packed;
@@ -83,6 +84,7 @@ public class CUnitHealth : MonoBehaviour
         _packed = false;
         _charge = _kitTime = _kitRate = 0;
         _born = Time.timeAsDouble;
+        _firstLoss = -1;
         MaximumHealth = definition != null ? definition.MaximumHealth : 100f;
         CurrentHealth = MaximumHealth;
         Armor = definition != null ? definition.Armor : 0f;
@@ -142,29 +144,28 @@ public class CUnitHealth : MonoBehaviour
         }
     }
 
-    internal float CalculateDamage(SUnitWeaponSettings weapon, float distance, float falloffRelief = 0)
+    // Armor already includes flat debuffs for display. Only the pre-debuff armor is penetrated.
+    internal float ResolveArmor(float power, float penetration, bool skill)
     {
-        float penetration = weapon.ArmorPenetration;
-        float effectiveArmor = Mathf.Max(0f, Armor - penetration);
-        float damage = Mathf.Max(penetration, weapon.AttackPower - effectiveArmor);
-        float normalizedDistance = weapon.MaximumRange > 0f ? Mathf.Clamp01(distance / weapon.MaximumRange) : 0f;
-        float multiplier = weapon.DamageByDistance?.Evaluate(normalizedDistance) ?? 1f;
-        if (multiplier < 1)
-        {
-            multiplier = Mathf.Lerp(multiplier, 1, falloffRelief);
-        }
-
-        return damage * Mathf.Max(0f, multiplier);
+        float reduction = _unit.Stats.ArmorReduction;
+        float remaining = (Armor + reduction) * Mathf.Max(0f, 100f - penetration) * 0.01f - reduction;
+        float extra = penetration > 100f ? power * (penetration - 100f) * 0.01f * CUnitFactory.OverflowFactor : 0f;
+        float damage = Mathf.Max(1f, power - remaining + extra);
+        CGameplayStats.Active?.ArmorHit(_unit.Role == EUnitNavigationRole.Enemy, skill, penetration, damage,
+            extra > 0f ? damage - Mathf.Max(1f, power - remaining) : 0f);
+        return damage;
     }
 
     public void ApplyDamage(float damage, CUnitManager source = null) => ReceiveDamage(damage, false, source);
+
+    internal void KeepHealth(float value) => CurrentHealth = Mathf.Min(value, MaximumHealth);
 
     internal void Heal(float amount)
     {
         if (IsAlive && amount > 0)
         {
             float previous = CurrentHealth;
-            CurrentHealth = Mathf.Min(MaximumHealth, CurrentHealth + amount);
+            CurrentHealth = Mathf.Min(MaximumHealth, CurrentHealth + amount * _unit.Stats.HealingFactor);
             TrackHealing(previous);
             _unit.Stats.CheckEscort();
         }
@@ -190,6 +191,7 @@ public class CUnitHealth : MonoBehaviour
 
         if (!transferred && _unit.Definition != null)
         {
+            damage = _unit.Stats.StudyHit(damage, source);
             damage = _unit.Stats.DirectHit(damage, source);
             damage *= 1 - _unit.Stats.Get(EStatType.DamageReduction) * 0.01f;
 
@@ -223,6 +225,14 @@ public class CUnitHealth : MonoBehaviour
             damage = hall.CrisisDamage(damage, CurrentHealth, MaximumHealth);
         }
 
+        damage = _unit.Stats.StudyGuard(damage, CurrentHealth);
+        if (damage >= CurrentHealth && _unit.Stats.TryResearchSave(CurrentHealth, out float restore))
+        {
+            CurrentHealth = 1;
+            Heal(restore);
+            damage = 0;
+        }
+
         if (!transferred && damage >= CurrentHealth && _unit.Role != EUnitNavigationRole.Enemy &&
             Time.time >= _rescueReady && CRecruitmentBuilding.Rescue(_unit) is CFacilityRewards rules)
         {
@@ -235,9 +245,24 @@ public class CUnitHealth : MonoBehaviour
             CurrentHealth = Mathf.Max(0f, CurrentHealth - damage);
         }
         float loss = Mathf.Max(0, beforeHit - CurrentHealth);
+
+        if (loss > 0 && CurrentHealth > 0)
+        {
+            _unit.Stats.StudyWounded();
+        }
+        if (loss > 0 && _firstLoss < 0)
+        {
+            _firstLoss = Time.timeAsDouble;
+        }
+
         CGameplayStats.Active?.Hit(_unit, source, loss, post, town, sharedSource);
 
-        if (_unit.Role == EUnitNavigationRole.Support && _unit.Definition != null)
+        if (loss > 0 && !IsAlive)
+        {
+            CGameplayStats.Active?.LifeEnded(_unit, Time.timeAsDouble - _born, Time.timeAsDouble - _firstLoss);
+        }
+
+        if (!_unit.IsMedic && _unit.Role == EUnitNavigationRole.Support && _unit.Definition != null)
         {
             CGameplayStats.Active?.Add(transferred ? "부하 분담 체력 손실" : "부하 직접 체력 손실",
                 _unit.Definition.DisplayName, loss);
@@ -251,12 +276,13 @@ public class CUnitHealth : MonoBehaviour
             return;
         }
 
-        if (_unit.Role == EUnitNavigationRole.Support && _unit.Definition != null)
+        if (!_unit.IsMedic && _unit.Role == EUnitNavigationRole.Support && _unit.Definition != null)
         {
             CGameplayStats.Active?.SupportDeath(_unit, Time.timeAsDouble - _born, PaidSlotReplacement);
             CGameplayStats.Active?.Add("전사 부하 생존초 합계", _unit.Definition.DisplayName, Time.timeAsDouble - _born);
         }
 
+        _unit.Stats.StudyLoss(source);
         StopRegeneration();
 
         if (_unit.Role == EUnitNavigationRole.Enemy)
@@ -348,7 +374,7 @@ public class CUnitHealth : MonoBehaviour
             (_restRegen > 0 || _unit.Stats.Get(EStatType.HealthRegen) > 0))
         {
             yield return null;
-            float rate = _defense != null && Time.time - _lastHitTime >= _defense.RestDelaySeconds
+            float rate = _defense != null && (_unit.Stats.RestStudy || Time.time - _lastHitTime >= _defense.RestDelaySeconds)
                 ? _restRegen : _unit.Stats.Get(EStatType.HealthRegen);
             float previous = CurrentHealth;
             CurrentHealth = Mathf.Min(MaximumHealth, CurrentHealth + MaximumHealth * rate * 0.01f * Time.deltaTime);
