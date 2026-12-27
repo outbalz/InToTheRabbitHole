@@ -184,7 +184,8 @@ public sealed partial class CVillageConstruction
     private readonly List<SZone> _exclusions = new();
     private readonly Dictionary<CSettlement, int> _hallCounts = new();
     private readonly HashSet<CSettlement> _armoryOwners = new();
-    private SSettlementPlot _candidatePlot;
+    private SSettlementPlot _candidatePlot, _localPlot;
+    private bool _townOverlay;
     private float Expansion(int type) => type switch
     {
         0 => _hallBuildRadius,
@@ -205,19 +206,15 @@ public sealed partial class CVillageConstruction
         Vector2 offset = default;
         _candidatePlot = default;
 
-        if (_previewPlot != null)
+        if (radialMap)
+        {
+            _candidatePlot = _localPlot;
+        }
+        else if (_previewPlot != null)
         {
             _candidatePlot = new SSettlementPlot(_previewPlot.transform, _previewPlot.center, _previewPlot.size);
             Vector3 pivot = _preview.transform.position;
             offset = _candidatePlot.Center - new Vector2(pivot.x, pivot.z);
-
-            if (radialMap)
-            {
-                Vector3 axis = _preview.transform.forward;
-                Vector2 inverse = new(-axis.x, axis.z);
-                _candidatePlot = new SSettlementPlot(_candidatePlot, offset, inverse);
-                offset = default;
-            }
         }
 
         if (_protectedObjective != null)
@@ -370,7 +367,7 @@ public sealed partial class CVillageConstruction
 
         if (_options[option] is CBossHallOption && HallFull(_placement))
         {
-            _zoneMessage = $"{_placement.Name} · 정착지당 보스 홀 {_hallsPerSettlement}채 한도";
+            _zoneMessage = $"{_placement.Name} · 정착지당 대장 관저 {_hallsPerSettlement}채 한도";
             return false;
         }
 
@@ -414,7 +411,7 @@ public sealed partial class CVillageConstruction
     private void PaintZone(CGrid<bool> grid, SZone zone, bool exclude, bool hall)
     {
         float reach = zone.Radius + (zone.Extension ? zone.Plot.Reach + _candidatePlot.Reach : 0);
-        bool radial = _faceAwayFromShrine && (zone.Extension || zone.Owner != null && zone.Owner != _central);
+        bool radial = !_townOverlay && _faceAwayFromShrine && (zone.Extension || zone.Owner != null && zone.Owner != _central);
         Vector2 shrine = new(ShrineCenter.x, ShrineCenter.z);
 
         if (radial && zone.Extension)
@@ -429,8 +426,8 @@ public sealed partial class CVillageConstruction
         int top = Mathf.Min(grid.Height - 1, Mathf.CeilToInt(cell.y + reach / step));
         int owner = zone.Owner == null ? 1 : zone.Owner.Number + SettlementOffset;
 
-        if (exclude || (zone.Owner?.Disabled == true && _options[_selected] is COutpostOption) || (hall && HallFull(zone.Owner)) ||
-            (_options[_selected] is CArmoryOption && _armoryOwners.Contains(zone.Owner)))
+        if (!_townOverlay && (exclude || (zone.Owner?.Disabled == true && _options[_selected] is COutpostOption) ||
+            (hall && HallFull(zone.Owner)) || (_options[_selected] is CArmoryOption && _armoryOwners.Contains(zone.Owner))))
         {
             owner = 0;
         }
@@ -481,7 +478,7 @@ public sealed partial class CVillageConstruction
             for (int x = left; x <= right; x++)
             {
                 int index = y * grid.Width + x;
-                if (_options[_selected] is COutpostOption && _territory[index] == 0 && float.IsInfinity(_nearest[index]))
+                if (!_townOverlay && _options[_selected] is COutpostOption && _territory[index] == 0 && float.IsInfinity(_nearest[index]))
                 {
                     continue;
                 }
@@ -572,7 +569,7 @@ public sealed partial class CVillageConstruction
 
         System.Array.Clear(_territory, 0, length);
         System.Array.Fill(_nearest, float.PositiveInfinity);
-        bool hall = _options[_selected] is CBossHallOption;
+        bool hall = !_townOverlay && _options[_selected] is CBossHallOption;
 
         // Paint allied reach first, then assign eligible cells to existing settlements.
         foreach (SZone zone in _zones)
@@ -596,7 +593,10 @@ public sealed partial class CVillageConstruction
             PaintZone(grid, zone, true, false);
         }
 
-        ExcludeSunpatches(grid);
+        if (!_townOverlay)
+        {
+            ExcludeSunpatches(grid);
+        }
 
         _usedArcs = 0;
         _edgeStarts.Clear();
@@ -719,7 +719,30 @@ public sealed partial class CVillageConstruction
         bool house = building && _options[_selected] is CRecruitHouseOption;
         _usedRings = 0;
 
-        if (building && _buildBoundaryPrefab != null)
+        bool overlay = _buildBoundaryPrefab != null && Application.isFocused && !StudiesOpen && !PolicyOpen &&
+            !HasPendingBossChoice && !_wallet.Shrine.Choosing && !_wallet.Shrine.Cleared &&
+            !CTutorial.Blocking && CInputDispatcher.Held("Tab") && CPathableGridHandler.HasInstance;
+        if (_townOverlay != overlay)
+        {
+            _townOverlay = overlay;
+            _boundaryCount = -1;
+            HideUnused(_arcs, 0);
+        }
+
+        if (_townOverlay)
+        {
+            if (_boundaryCount != _built.Count || Time.unscaledTime >= _nextBoundary)
+            {
+                _boundaryCount = _built.Count;
+                _nextBoundary = Time.unscaledTime + 1f;
+                _zones.Clear();
+                _exclusions.Clear();
+                _candidatePlot = default;
+                CollectTownZones(_zones);
+                DrawBoundary(CPathableGridHandler.Grid);
+            }
+        }
+        else if (building && _buildBoundaryPrefab != null)
         {
             UpdateBoundary();
         }
@@ -783,7 +806,16 @@ public sealed partial class CVillageConstruction
             bool affected = false;
             bool shortfall = false;
 
-            if (showBatch)
+            if (Tool == EBuildingTool.Exchange)
+            {
+                affected = IsExchangeTarget(b);
+
+                if (affected)
+                {
+                    Ring(b.LiveBoss.transform.position, 1.1f, true);
+                }
+            }
+            else if (showBatch)
             {
                 affected = _upgradeBatch.Contains(b);
                 shortfall = affected && _upgradeShortfall;
@@ -817,13 +849,14 @@ public sealed partial class CVillageConstruction
             {
                 affected = same && service is CArmoryOption;
             }
-            else if (owner != null && (b.IsHouse || b.TypeIndex == 0))
+            else if (owner != null && (b.IsHouse || b.TypeIndex == 0 || b.Service is CClinicOption))
             {
                 affected = service switch
                 {
                     CGreenhouseOption => distance <= radius * radius,
                     CClinicOption or CArmoryOption => same,
-                    _ => same && hall && b.IsHouse
+                    _ => same && hall && (b.IsHouse || b.Service is CClinicOption &&
+                        (target == null || target.Hall?.AffectsMedics == true))
                 };
             }
 

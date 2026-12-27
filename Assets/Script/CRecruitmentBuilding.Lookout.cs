@@ -191,6 +191,7 @@ public sealed partial class CRecruitmentBuilding
         }
 
         TrackPartner();
+        (automatic ? CSoundManager.Bank?.Automatic : CSoundManager.Bank?.Rifle)?.PlayAt(transform.position);
         _lookoutPose.AlignForShot();
         float distance = Mathf.Sqrt(CNavigationScheduler.PlanarDistanceSquared(transform.position, _lookoutTarget.transform.position));
         SUnitWeaponSettings settings = LookoutWeapon(Level);

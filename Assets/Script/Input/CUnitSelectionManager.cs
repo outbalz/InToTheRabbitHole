@@ -143,6 +143,11 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
     private void LateUpdate()
     {
+        if (CTutorial.Blocking)
+        {
+            return;
+        }
+
         HoveredPost = null;
 
         if (_hoverFlag != null)
@@ -184,7 +189,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             SelectionChanged?.Invoke();
         }
 
-        if (_selection.Count == 0 || Keyboard.current?.escapeKey.wasPressedThisFrame == true)
+        if (_selection.Count == 0 || CInputDispatcher.Pressed("Escape"))
         {
             _attackPending = false;
         }
@@ -217,6 +222,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
             foreach (CUnitManager leader in _selection)
             {
+                CSoundManager.Bank?.Hold.Play();
                 leader.Navigation.HoldGround();
             }
 
@@ -431,6 +437,7 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
     private void AddSelection(CUnitManager unit)
     {
+        CSoundManager.Bank?.Select.Play();
         _selection.Add(unit);
         unit.Deactivated += OnUnitDeactivated;
 
@@ -551,6 +558,8 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
         return _construction != null ? _construction.PickBuilding(ray, distance) : null;
     }
 
+    internal event Action<Vector3> Ordered;
+
     private void MoveSelection(Ray ray, CRecruitmentBuilding building, bool attackMove = false)
     {
         if (_selection.Count == 0 || !CPathableGridHandler.HasInstance)
@@ -592,7 +601,9 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
 
         if (_selection.Count == 1)
         {
+            (attackMove ? CSoundManager.Bank?.AttackMove : CSoundManager.Bank?.Move)?.Play();
             _selection[0].RequestMove(destination, attackMove);
+            Ordered?.Invoke(destination);
             return;
         }
 
@@ -617,7 +628,9 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             }
 
             assigned.Add(nearest);
+            (attackMove ? CSoundManager.Bank?.AttackMove : CSoundManager.Bank?.Move)?.Play();
             nearest.RequestMove(goal, attackMove);
+            Ordered?.Invoke(goal);
         }
 
     }
@@ -666,13 +679,10 @@ public class CUnitSelectionManager : CSingleton<CUnitSelectionManager>
             if (best >= 0)
             {
                 assigned.Add(best);
+                (attackMove ? CSoundManager.Bank?.AttackMove : CSoundManager.Bank?.Move)?.Play();
                 leader.RequestMove(navigation.Position(best), attackMove);
+                Ordered?.Invoke(navigation.Position(best));
             }
-        }
-
-        if (!attackMove && building != null && building.IsOutpost && assigned.Count > 0)
-        {
-            building.TransferGuards(_selection, navigation, true);
         }
     }
 

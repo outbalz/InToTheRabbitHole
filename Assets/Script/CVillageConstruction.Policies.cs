@@ -164,21 +164,24 @@ public sealed partial class CVillageConstruction
 
         if (spatial || _defenseAlert || CGameplayStats.Active != null)
         {
-            _policyZones.Add(new SZone(ShrineCenter, _shrineBuildRadius, _central));
+            CollectTownZones(_policyZones);
+        }
+    }
 
-            foreach (CRecruitmentBuilding b in _built)
+    private void CollectTownZones(List<SZone> zones)
+    {
+        zones.Add(new SZone(ShrineCenter, _shrineBuildRadius, _central));
+        foreach (CRecruitmentBuilding b in _built)
+        {
+            if (b == null || !b.isActiveAndEnabled || b.Settlement == _central || !b.ExpansionEnabled)
             {
-                if (b == null || !b.isActiveAndEnabled || b.Settlement == _central || !b.ExpansionEnabled)
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                float radius = b.IsOutpost ? _outpostBuildRadius : Expansion(b.TypeIndex);
-
-                if (radius > 0)
-                {
-                    _policyZones.Add(new SZone(b, radius, Vector2.zero));
-                }
+            float radius = b.IsOutpost ? _outpostBuildRadius : Expansion(b.TypeIndex);
+            if (radius > 0)
+            {
+                zones.Add(new SZone(b, radius, Vector2.zero));
             }
         }
     }

@@ -98,7 +98,7 @@ public sealed class CSelectionFlagTheme : MonoBehaviour
     {
         SOUnitDefinition current = _owner != null ? _owner.Definition : null;
         bool visible = _manager == null || (_owner != null && _owner.IsAlive && _owner.isActiveAndEnabled);
-        bool selected = visible && Selected;
+        bool selected = visible && (Selected || _owner != null && _owner.Stats.Home != null && _owner.Stats.Home.ExchangeTarget);
         float alpha = _manager == null || selected ? 1f : Hovered ? _manager.HoverFlagAlpha : _manager.IdleFlagAlpha;
         int ground = _manager == null ? -1 : selected ? (int)_manager.GroundStyle : 0;
         bool showLight = ground == (int)ELeaderGroundStyle.TacticalLight;

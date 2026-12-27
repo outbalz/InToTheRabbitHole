@@ -29,7 +29,7 @@ public sealed partial class CUnitStats
             {
                 stun.Until += .8f;
             }
-            unit.Health.ApplyDamage(65, _owner);
+            unit.Health.ApplyStudyDamage(65, _owner, Tag(53));
         }
         _suppressed.Clear();
     }
@@ -79,11 +79,11 @@ public sealed partial class CUnitStats
         {
             yield break;
         }
-        _owner.Health.ApplyDamage(45+7*leader.Stats._hall.Rank(51),leader);
+        _owner.Health.ApplyStudyDamage(45+7*leader.Stats._hall.Rank(51),leader, Tag(leader.Stats._hall, 49));
         yield return new WaitForSeconds(seconds);
         if (Valid(leader) && leader.SpawnVersion==version && Valid(_owner) && _owner.SpawnVersion==own && Distance(leader.transform.position,_owner)<=25)
         {
-            _owner.Health.ApplyDamage(45,leader);
+            _owner.Health.ApplyStudyDamage(45,leader, Tag(leader.Stats._hall, 49));
         }
     }
 
@@ -128,7 +128,7 @@ public sealed partial class CUnitStats
                 float expanded = Settings.ChainRadius + _hall.Rank(45);
                 if (_hall.Rank(46)>0)
                 {
-                    _owner.StartCoroutine(Embers(center,expanded,_owner.SpawnVersion));
+                    _owner.StartCoroutine(Embers(center,expanded,_owner.SpawnVersion, 46));
                 }
                 _owner.StartCoroutine(Blast(map, skill, center, expanded, damage * Settings.ChainPower * 0.01f * (1+.25f*_hall.Rank(45)),
                     Settings.ChainDelay, false, _owner.SpawnVersion));
@@ -208,14 +208,15 @@ public sealed partial class CUnitStats
 
         foreach (CUnitManager enemy in _targets)
         {
-            Deal(enemy, damage, enemy.Stats.StatusMultiplier(Get(EStatType.StatusDamage)));
+            Deal(enemy, damage, enemy.Stats.StatusMultiplier(Get(EStatType.StatusDamage)),
+                Tag(RewardStudies[(int)(launch ? R.Extra : R.Chain)]));
         }
     }
 
-    private void Deal(CUnitManager enemy, float attack, float statusMultiplier)
+    private void Deal(CUnitManager enemy, float attack, float statusMultiplier, SStudyTag study = default)
     {
         float damage = enemy.Health.ResolveArmor(attack, Get(EStatType.ArmorPenetration), true);
-        enemy.Health.ApplyDamage(damage * statusMultiplier *
-            enemy.Stats.FocusMultiplier(Home, _owner), _owner);
+        enemy.Health.ApplyStudyDamage(damage * statusMultiplier *
+            enemy.Stats.FocusMultiplier(Home, _owner), _owner, study);
     }
 }

@@ -229,6 +229,7 @@ public sealed partial class CEnemyWaveSpawner
 
         for (int i = 0; i < _forecast.Count; i++)
         {
+            CSoundManager.Bank?.BossWarning.Play();
             CGameplayStats.Active?.Record("보스 예고", _forecast[i].DisplayName + " · " + Direction(_routes[i]));
         }
     }
@@ -307,6 +308,7 @@ public sealed partial class CEnemyWaveSpawner
             boss.Rallying = true;
             float march = Time.time + (_staged ? wave.Rally : _rallySeconds) + _assaults.Count * _assaultSpacing;
             _shrine.GetComponent<CVillageConstruction>()?.RitualEvent(EOfferingTrigger.Boss);
+            CSoundManager.Bank?.BossArrival.Play();
             CGameplayStats.Active?.Record("보스 등장", boss.Definition.DisplayName);
             string bossDirection = Direction(entry);
             if (bossDirection == "서쪽")

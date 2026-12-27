@@ -10,6 +10,7 @@ public class CUnitHealth : MonoBehaviour
     [SerializeField, Min(0.01f)] private float _sinkDepth = 2.5f;
 
     private CUnitManager _unit;
+    private float _nextHealingVisual;
     private Coroutine _corpseRoutine;
     private Coroutine _regeneration;
     private float _lastHitTime;
@@ -91,6 +92,7 @@ public class CUnitHealth : MonoBehaviour
         _lastHitTime = float.NegativeInfinity;
         _rescueReady = 0;
         _protectionEnd = 0f;
+        _nextHealingVisual = 0;
         _fadeStart = float.PositiveInfinity;
         _restRegen = _defense?.RestRegenPercentPerSecond ?? 0;
     }
@@ -147,12 +149,19 @@ public class CUnitHealth : MonoBehaviour
     // Armor already includes flat debuffs for display. Only the pre-debuff armor is penetrated.
     internal float ResolveArmor(float power, float penetration, bool skill)
     {
+        float damage = ArmorDamage(power, penetration, out float extra);
+        CGameplayStats.Active?.ArmorHit(_unit.Role == EUnitNavigationRole.Enemy, skill, penetration, damage,
+            extra);
+        return damage;
+    }
+
+    internal float ArmorDamage(float power, float penetration, out float extra)
+    {
         float reduction = _unit.Stats.ArmorReduction;
         float remaining = (Armor + reduction) * Mathf.Max(0f, 100f - penetration) * 0.01f - reduction;
-        float extra = penetration > 100f ? power * (penetration - 100f) * 0.01f * CUnitFactory.OverflowFactor : 0f;
-        float damage = Mathf.Max(1f, power - remaining + extra);
-        CGameplayStats.Active?.ArmorHit(_unit.Role == EUnitNavigationRole.Enemy, skill, penetration, damage,
-            extra > 0f ? damage - Mathf.Max(1f, power - remaining) : 0f);
+        float overflow = penetration > 100f ? power * (penetration - 100f) * 0.01f * CUnitFactory.OverflowFactor : 0f;
+        float damage = Mathf.Max(1f, power - remaining + overflow);
+        extra = overflow > 0f ? damage - Mathf.Max(1f, power - remaining) : 0f;
         return damage;
     }
 
@@ -160,12 +169,20 @@ public class CUnitHealth : MonoBehaviour
 
     internal void KeepHealth(float value) => CurrentHealth = Mathf.Min(value, MaximumHealth);
 
-    internal void Heal(float amount)
+    internal void ApplyStudyDamage(float damage, CUnitManager source, SStudyTag study) =>
+        ReceiveDamage(damage, false, source, study: study);
+
+    internal void ApplyShot(float damage, CUnitManager source, float bonusShare) =>
+        ReceiveDamage(damage, false, source, shotShare: bonusShare);
+
+    internal void Heal(float amount, SStudyTag study = default)
     {
         if (IsAlive && amount > 0)
         {
             float previous = CurrentHealth;
-            CurrentHealth = Mathf.Min(MaximumHealth, CurrentHealth + amount * _unit.Stats.HealingFactor);
+            float offered = amount * _unit.Stats.HealingFactor;
+            CurrentHealth = Mathf.Min(MaximumHealth, CurrentHealth + offered);
+            CGameplayStats.Active?.StudyHealing(study, offered, CurrentHealth - previous);
             TrackHealing(previous);
             _unit.Stats.CheckEscort();
         }
@@ -175,13 +192,20 @@ public class CUnitHealth : MonoBehaviour
     {
         if (CurrentHealth > previous && _unit.Definition != null)
         {
+            if (Time.time >= _nextHealingVisual)
+            {
+                _nextHealingVisual = Time.time + 1.35f + (GetInstanceID() & 7) * .08f;
+                CCombatParticles.Heal(_unit);
+            }
+
             CGameplayStats.Active?.Add("받은 회복", _unit.Definition.DisplayName, CurrentHealth - previous);
         }
     }
 
     internal void ApplyPostDamage(float damage, CSettlement town) => ReceiveDamage(damage, false, null, true, town);
 
-    private void ReceiveDamage(float damage, bool transferred, CUnitManager source = null, bool post = false, CSettlement town = null, CUnitManager sharedSource = null)
+    private void ReceiveDamage(float damage, bool transferred, CUnitManager source = null, bool post = false, CSettlement town = null, CUnitManager sharedSource = null,
+        SStudyTag study = default, float shotShare = 0)
     {
 
         if (!IsAlive || _unit == null || !_unit.isActiveAndEnabled || !(damage > 0f))
@@ -198,6 +222,17 @@ public class CUnitHealth : MonoBehaviour
             if (_unit.Role != EUnitNavigationRole.Enemy)
             {
                 damage *= 1 - CRecruitmentBuilding.FortReduction(_unit);
+
+                if (_unit.Stats.Production.UnattendedReduction > 0)
+                {
+                    float prevented = damage * _unit.Stats.UnattendedProtection();
+                    damage -= prevented;
+
+                    if (prevented > 0)
+                    {
+                        CGameplayStats.Active?.Add("내가 없더라도 경감량", _unit.IsMedic ? "의무병" : "주택 부하", prevented);
+                    }
+                }
             }
 
             if (_defense != null && _unit.Role == EUnitNavigationRole.Leader)
@@ -226,10 +261,11 @@ public class CUnitHealth : MonoBehaviour
         }
 
         damage = _unit.Stats.StudyGuard(damage, CurrentHealth);
-        if (damage >= CurrentHealth && _unit.Stats.TryResearchSave(CurrentHealth, out float restore))
+        if (damage >= CurrentHealth && _unit.Stats.TryResearchSave(CurrentHealth, out float restore, out SStudyTag rescue))
         {
             CurrentHealth = 1;
-            Heal(restore);
+            CGameplayStats.Active?.StudySaved(rescue);
+            Heal(restore, rescue);
             damage = 0;
         }
 
@@ -245,6 +281,11 @@ public class CUnitHealth : MonoBehaviour
             CurrentHealth = Mathf.Max(0f, CurrentHealth - damage);
         }
         float loss = Mathf.Max(0, beforeHit - CurrentHealth);
+
+        if (loss > 0)
+        {
+            CGameplayStats.Active?.SquadHit(_unit, source, loss, study, shotShare);
+        }
 
         if (loss > 0 && CurrentHealth > 0)
         {
@@ -295,9 +336,13 @@ public class CUnitHealth : MonoBehaviour
             EnemyDefeated?.Invoke(_unit);
         }
 
+        // Release occupancy and combat immediately. Only the visible fall waits for the impact.
+        CUnitMovementCotroller movement = _unit.Movement;
+        bool pushed = movement != null && movement.Pushing;
+        Vector3 end = pushed ? movement.PushDestination : transform.position;
+        float delay = pushed ? movement.PushRemaining : _unit.Animation != null ? _unit.Animation.RecoilRemaining : 0;
         _unit.DisableForDeath();
-        int deathState = _unit.Animation != null ? _unit.Animation.PlayDeath() : 0;
-        _corpseRoutine = StartCoroutine(WaitThenSink(deathState));
+        _corpseRoutine = StartCoroutine(WaitThenSink(end, delay));
 
         if (CPathableGridHandler.HasInstance)
         {
@@ -411,8 +456,24 @@ public class CUnitHealth : MonoBehaviour
         _corpseRoutine = StartCoroutine(Sink(Mathf.Min(_sinkDuration, 0.25f)));
     }
 
-    private IEnumerator WaitThenSink(int deathState)
+    private IEnumerator WaitThenSink(Vector3 end, float delay)
     {
+        if (delay > 0)
+        {
+            Vector3 start = transform.position;
+            float until = Time.time + delay;
+
+            while (Time.time < until)
+            {
+                float t = Mathf.Clamp01((until - Time.time) / delay);
+                transform.position = Vector3.Lerp(end, start, t * t);
+                yield return null;
+            }
+
+            transform.position = end;
+        }
+
+        int deathState = _unit.Animation != null ? _unit.Animation.PlayDeath() : 0;
         yield return null;
 
         while (deathState != 0 && _unit.Animation.IsDeathAnimationPlaying(deathState))

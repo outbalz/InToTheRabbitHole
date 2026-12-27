@@ -190,11 +190,8 @@ public sealed partial class CUnitStats
         }
     }
 
-    private void YieldSquad(CNavigationScheduler map, SOBossSkill skill)
+    private bool HasNearbyLeader(CNavigationScheduler map, float radius)
     {
-        float radius = skill.IsolationRadius;
-        bool alone = true;
-
         foreach (CUnitManager ally in map.RegisteredUnits)
         {
             if (ally == _owner || !ally.CanBeSelected || ally.TeamId != _owner.TeamId ||
@@ -203,10 +200,27 @@ public sealed partial class CUnitStats
                 continue;
             }
 
-            alone = false;
-            break;
+            return true;
         }
 
+        return false;
+    }
+
+    internal float UnattendedProtection()
+    {
+        if (Production.UnattendedReduction <= 0 || !CPathableGridHandler.HasInstance ||
+            CPathableGridHandler.Instance.Navigation is not CNavigationScheduler map || HasNearbyLeader(map, 10f))
+        {
+            return 0;
+        }
+
+        return Production.UnattendedReduction * .01f;
+    }
+
+    private void YieldSquad(CNavigationScheduler map, SOBossSkill skill)
+    {
+        float radius = skill.IsolationRadius;
+        bool alone = !HasNearbyLeader(map, radius);
         bool post = CRecruitmentBuilding.HasOutpost(_owner, radius);
 
         if (_team.Alone != alone || _team.Holding != post)
@@ -271,28 +285,36 @@ public sealed partial class CUnitStats
                 continue;
             }
 
-            if (!_training.Free && !wallet.TrySpend(Mathf.Max(0, skill.CarrotCost - (_hall?.Rank(21) ?? 0)), "스킬"))
+            int price = _training.Free ? 0 : Mathf.Max(0, skill.CarrotCost - (_hall?.Rank(21) ?? 0));
+            if (price > 0 && !wallet.TrySpend(price, "스킬"))
             {
                 return false;
             }
 
             if (_hall != null && _hall.Rank(40) > 0)
             {
-                unit.Stats.HealWithOverflow(40, 8);
+                unit.Stats.HealWithOverflow(40, 8, Tag(40));
             }
 
             if (guest && unit.Leader != _owner)
             {
-                unit.Stats.ResearchBarrier(8, 50, 6);
+                unit.Stats.ResearchBarrier(8, 50, 6, Tag(RewardStudies[(int)ELeaderReward.Everyone]));
             }
 
             unit.Stats.ApplyEffect(skill.Effect, _owner);
+            CEffect promotion = unit.Stats.Find(skill.Effect, unit);
+
+            if (promotion != null)
+            {
+                promotion.PromotionCost = price;
+            }
+
             if (_hall != null)
             {
                 _training.Free = false;
                 if (unit.Stats._training.Until > Time.time)
                 {
-                    unit.Stats.ResearchBarrier(7,35,6);
+                    unit.Stats.ResearchBarrier(7,35,6, Tag(46));
                 }
                 EscortCall();
                 GuardRoll();
@@ -303,7 +325,7 @@ public sealed partial class CUnitStats
                 Spark(unit.transform.position, 0.7f, 24);
             }
 
-            Emblem(unit.transform.position, EBossSkill.Escort);
+            Emblem(unit.transform.position);
             return true;
         }
 
@@ -312,6 +334,8 @@ public sealed partial class CUnitStats
 
     private bool PlayCast(SOBossSkill skill, Vector3 point, float scale = 1)
     {
+        (skill.Kind == EBossSkill.Treatment ? CSoundManager.Bank?.Heal : CSoundManager.Bank?.Skill)?.PlayAt(point);
+
         if (skill.CastEffect == null)
         {
             return false;
@@ -359,7 +383,7 @@ public sealed partial class CUnitStats
         }
     }
 
-    private void Emblem(Vector3 point, EBossSkill kind)
+    private void Emblem(Vector3 point)
     {
         if (_particles == null)
         {
@@ -380,19 +404,9 @@ public sealed partial class CUnitStats
                 startLifetime = 0.85f
             };
 
-            if (kind == EBossSkill.Treatment || kind == EBossSkill.Survival)
-            {
-                mark.position = top + offset;
-                _particles.Emit(mark, 1);
-                mark.position = top + Vector3.up * x;
-            }
-            else
-            {
-                mark.position = top + offset + Vector3.up * (0.5f - Mathf.Abs(x));
-                _particles.Emit(mark, 1);
-                mark.position -= Vector3.up * 0.32f;
-            }
-
+            mark.position = top + offset + Vector3.up * (0.5f - Mathf.Abs(x));
+            _particles.Emit(mark, 1);
+            mark.position -= Vector3.up * 0.32f;
             _particles.Emit(mark, 1);
         }
     }
@@ -437,6 +451,7 @@ public sealed partial class CUnitStats
             if (skill.HealAmount > 0)
             {
                 float amount = skill.HealAmount * SkillPower;
+                float baseHeal = amount;
 
                 if (skill.Kind == EBossSkill.Treatment && _hall != null)
                 {
@@ -451,23 +466,31 @@ public sealed partial class CUnitStats
                 if (skill.Kind == EBossSkill.Survival && _hall != null && _hall.Rank(39) > 0)
                 {
                     amount = _hall.Value(39, 70, 85, 100) + _hall.Rank(51) * 8;
-                    unit.Stats.ResearchBarrier(7, Mathf.Max(0, amount * unit.Stats.HealingFactor - unit.Health.MaximumHealth + unit.Health.CurrentHealth), 5);
+                    unit.Stats.ResearchBarrier(7, Mathf.Max(0, amount * unit.Stats.HealingFactor - unit.Health.MaximumHealth + unit.Health.CurrentHealth), 5, Tag(39));
                 }
 
                 float previousHealth = unit.Health.CurrentHealth;
+                if (CGameplayStats.Active != null && amount > baseHeal)
+                {
+                    float factor = unit.Stats.HealingFactor;
+                    float bonus = (amount - baseHeal) * factor;
+                    float room = Mathf.Max(0, unit.Health.MaximumHealth - previousHealth - baseHeal * factor);
+                    CGameplayStats.Active.StudyHealing(Tag(skill.Kind == EBossSkill.Treatment ? 37 : 39),
+                        bonus, Mathf.Min(room, bonus));
+                }
                 unit.Health.Heal(amount);
                 CGameplayStats.Active?.Add("스킬로 준 회복", _owner.Definition.DisplayName, unit.Health.CurrentHealth - previousHealth);
 
                 if (unit == patient)
                 {
                     unit.Stats._training.Triage = _hall.Rank(45)>0 ? Time.time+3 : 0;
-                    unit.Stats.HealWithOverflow(_hall.Value(39, 30, 45, 60), 6);
+                    unit.Stats.HealWithOverflow(_hall.Value(39, 30, 45, 60), 6, Tag(39));
                 }
             }
 
             if (skill.Kind == EBossSkill.Adaptation && _hall != null)
             {
-                unit.Health.Heal(_hall.Value(36, 3, 5, 7, 1) + _hall.Value(41, 10, 16, 22, 2));
+                unit.Health.Heal(_hall.Value(36, 3, 5, 7, 1) + _hall.Value(41, 10, 16, 22, 2), Combined("현장 적용 회복"));
             }
 
             unit.Stats.ApplyEffect(skill.Effect, _owner);
@@ -478,19 +501,23 @@ public sealed partial class CUnitStats
                 ProtectUnit(unit, skill.Effect.Duration + (_hall?.Value(39,1,1.5f,2) ?? 0));
             }
 
-            if (skill.CastEffect == null)
+            if (skill.Kind is not (EBossSkill.Treatment or EBossSkill.Survival))
             {
-                Spark(unit.transform.position, 0.45f, 10);
+                if (skill.CastEffect == null)
+                {
+                    Spark(unit.transform.position, 0.45f, 10);
+                }
+
+                Emblem(unit.transform.position);
             }
 
-            Emblem(unit.transform.position, skill.Kind);
             used = true;
         }
 
         if (used && _hall != null && skill.Kind is EBossSkill.Treatment or EBossSkill.Survival)
         {
             ResearchBarrier(4, skill.Kind == EBossSkill.Treatment ? _hall.Value(36, 25, 40, 55) : _hall.Value(36, 30, 45, 60) + 8*_hall.Rank(51),
-                skill.Kind == EBossSkill.Treatment ? 6 : 5);
+                skill.Kind == EBossSkill.Treatment ? 6 : 5, Tag(36));
         }
 
         if (used && (Has(ELeaderReward.Clinic) || Has(ELeaderReward.Tower)))
@@ -601,12 +628,12 @@ public sealed partial class CUnitStats
                     attack *= 1 + (enemy.Stats.Milestone ? Settings.FinishBoss : Settings.FinishDamage) * 0.01f + .03f * _hall.Rank(51);
                 }
 
-                Deal(enemy, attack, statusMultiplier);
-
                 if (_lastPulse && Has(R.Push) && !enemy.Stats.Milestone && enemy.IsAlive)
                 {
-                    enemy.Navigation.PushAway(_owner.transform.position, _hall.Value(41, 1, 1.5f, 2));
+                    enemy.Navigation.PushAway(_owner.transform.position, _hall.Value(41, 1, 1.5f, 2), true);
                 }
+
+                Deal(enemy, attack, statusMultiplier);
             }
         }
     }

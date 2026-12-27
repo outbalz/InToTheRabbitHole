@@ -19,17 +19,24 @@ public sealed partial class CConstructionHud
 
     private void BindArmory()
     {
-        for (int i = 0; i < _hallButtons.Length; i++)
+        BindExchange();
+
+        if (_hallStudy != null)
         {
-            int index = i;
-            _hallButtons[i].onClick.AddListener(() =>
+            _hallStudy.onClick.AddListener(() =>
             {
                 if (_shownBuilding != null && _selection.SelectedBuilding == _shownBuilding)
                 {
-                    OpenStudies(_shownBuilding, index * 18);
-                    _nextBuildingRefresh = 0;
+                    OpenStudies(_shownBuilding, 0);
                 }
             });
+        }
+
+        if (_studyShortcut != null)
+        {
+            _studyShortcut.onClick.AddListener(() => OpenStudies(StudyTarget(), 0));
+            Bind((RectTransform)_studyShortcut.transform, () => StudyTarget() == null ?
+                "대장을 임명하면 연구할 수 있습니다." : "대장 연구 트리 열기");
         }
 
         for (int i = 0; i < _equipmentButtons.Length; i++)

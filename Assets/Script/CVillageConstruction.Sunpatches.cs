@@ -143,7 +143,9 @@ public sealed partial class CVillageConstruction
     {
         Vector2 origin = new(grid.OriginPosition.x, grid.OriginPosition.z);
         Vector3 pivot = _preview.transform.position;
-        Vector2 offset = _candidatePlot.Center - new Vector2(pivot.x, pivot.z);
+        bool radial = _faceAwayFromShrine;
+        Vector2 offset = radial ? Vector2.zero : _candidatePlot.Center - new Vector2(pivot.x, pivot.z);
+        Vector2 shrine = new(ShrineCenter.x, ShrineCenter.z);
         float step = grid.CellSize;
 
         foreach (CSunpatch patch in _sunpatches)
@@ -155,7 +157,7 @@ public sealed partial class CVillageConstruction
 
             SSettlementPlot field = patch.Plot;
             Vector2 center = (field.Center - origin - offset) / step;
-            float radius = (field.Reach + _candidatePlot.Reach) / step;
+            float radius = (field.Reach + _candidatePlot.Reach + (radial ? _candidatePlot.Center.magnitude : 0)) / step;
             int left = Mathf.Max(0, Mathf.FloorToInt(center.x - radius));
             int right = Mathf.Min(grid.Width - 1, Mathf.CeilToInt(center.x + radius));
             int bottom = Mathf.Max(0, Mathf.FloorToInt(center.y - radius));
@@ -167,7 +169,20 @@ public sealed partial class CVillageConstruction
                 {
                     int index = y * grid.Width + x;
 
-                    if (_territory[index] != 0 && field.Overlaps(_candidatePlot, (new Vector2(x, y) - center) * step))
+                    if (_territory[index] == 0)
+                    {
+                        continue;
+                    }
+
+                    Vector2 point = origin + new Vector2(x, y) * step;
+                    SSettlementPlot plot = _candidatePlot;
+                    if (radial)
+                    {
+                        Vector2 inward = shrine - point;
+                        plot = new SSettlementPlot(plot, plot.Center, inward.sqrMagnitude > .0001f ? inward.normalized : Vector2.up);
+                    }
+
+                    if (field.Overlaps(plot, point + (radial ? plot.Center : offset) - field.Center))
                     {
                         _territory[index] = 0;
                     }

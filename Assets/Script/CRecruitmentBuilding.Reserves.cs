@@ -161,6 +161,32 @@ public sealed partial class CRecruitmentBuilding
         }
     }
 
+    internal bool HasGatheredReserve(CNavigationScheduler map)
+    {
+        if (LiveBoss == null || FreePlaces(map) > 0)
+        {
+            return false;
+        }
+
+        foreach (CRecruitmentBuilding house in _village.Buildings)
+        {
+            if (house == null || !house.IsHouse || house.Settlement != Settlement)
+            {
+                continue;
+            }
+
+            foreach (CRecruit slot in house._recruits)
+            {
+                if (slot.Transfer == null && slot.Idle && slot.Unit.Leader == null &&
+                    slot.Unit.Navigation != null && slot.Unit.Navigation.AtReservePoint)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private int FreePlaces(CNavigationScheduler map)
     {
 

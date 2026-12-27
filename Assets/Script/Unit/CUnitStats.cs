@@ -10,6 +10,7 @@ public sealed partial class CUnitStats
         internal CUnitManager Source;
         internal CRecruitmentBuilding PromotionHall;
         internal float? PromotionPower;
+        internal int PromotionCost;
         internal int Version;
         internal int Stacks = 1;
         internal float Until;
@@ -346,7 +347,7 @@ public sealed partial class CUnitStats
             if (effect.CatchUp)
             {
                 stacks = Mathf.Max(stacks, 5);
-                ResearchBarrier(8, 60, 6);
+                ResearchBarrier(8, 60, 6, Tag(teacher, 53));
             }
             effect.Stacks = Mathf.Min(limit, stacks);
         }

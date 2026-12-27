@@ -6,9 +6,9 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     [SerializeField] private CUnitManager _prefab;
     [SerializeField] private string _displayName;
     [SerializeField] private Texture2D _portrait;
-    [SerializeField, ColorUsage(false), Tooltip("보스 초상화 및 오라 테마색")]
+    [SerializeField, ColorUsage(false), Tooltip("대장·적 보스 초상화 및 오라 테마색")]
     private Color _portraitTheme = Color.white;
-    [SerializeField, InspectorName("보스 테마색 오라")] private MeshRenderer _bossAura;
+    [SerializeField, InspectorName("대장·적 보스 테마색 오라")] private MeshRenderer _bossAura;
     internal MeshRenderer BossAura => _bossAura;
     [SerializeField] private Rect _portraitUV = new Rect(0f, 0f, 1f, 1f);
     [SerializeField, Min(0.01f)] private float _moveSpeed = 5f;
@@ -56,14 +56,17 @@ public class SOUnitDefinition : ScriptableObject, IPoolabeSO<CUnitManager>
     {
         [Min(0)] public float Radius = 8;
         [Min(0)] public float HealthPercent, AttackPercent, ArmorPercent, MovePercent, FlatArmor;
+        [Range(0, 100), Tooltip("10m 안에 아군 대장이 없을 때 주택 부하·의무병이 받는 피해 감소율(%)")]
+        public float UnattendedReduction;
         public SOUnitDefinition Shotgun;
         [Min(0)] public float ShotgunAttackPercent;
         [Range(0, 100)] public int CostDiscount;
-        internal bool AffectsHouse => Radius > 0 && (HealthPercent > 0 || AttackPercent > 0 ||
-            ArmorPercent > 0 || MovePercent > 0 || FlatArmor > 0 || Shotgun != null);
+        internal bool AffectsMedics => HealthPercent > 0 || AttackPercent > 0 || ArmorPercent > 0 ||
+            MovePercent > 0 || FlatArmor > 0 || UnattendedReduction > 0;
+        internal bool AffectsHouse => AffectsMedics || Shotgun != null;
     }
 
-    [Header("보스 홀 주변 주택과 건물")]
+    [Header("대장 관저 소속 정착지 · 주택과 의료소")]
     public CHallBonus HallBonus = new();
 
     [Header("대장 선택창 · 툴팁")]

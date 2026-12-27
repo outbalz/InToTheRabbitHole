@@ -16,6 +16,11 @@
 - 반복 연산은 가능한 한 값 데이터와 유닛 식별자로 처리하고, Unity 객체 참조와 Transform 동기화는 입출력 경계에 모은다. Inspector와 ScriptableObject의 조정 항목은 유지한다. 이 원칙만으로 기존 코드 전면 개편이나 ECS 패키지 도입을 요구하지 않는다.
 - 연산과 표현 양쪽에 걸친 변경은 근접·원거리·화면 밖에서 동일한 명령과 조건으로 판정이 일치하는지 확인하고, 근접 모션과 파지, 원거리 전환도 점검한다.
 
+## 플레이어 키 입력
+
+- 새 키 조작은 먼저 `Assets/InputActions/InputSystem_Actions.inputactions`에 액션과 바인딩을 만들고 `Assets/Prefab/Input/InputDispatcher.prefab`의 입력 목록에 참조와 액션 이름을 등록한다.
+- 게임과 비교 씬의 키보드 입력은 `CInputDispatcher.Pressed`(누른 순간), `Held`(누르는 동안), 또는 디스패처가 제공하는 액션을 사용한다. 개별 컴포넌트에서 키보드 장치나 키 코드를 직접 읽지 않는다. 새 씬에서도 디스패처 프리팹 연결을 확인한다.
+
 ## Unity UI 제작
 
 - 고정 UI는 씬의 Canvas 아래에 미리 배치해 플레이 모드 밖에서도 수정할 수 있게 한다. 평소 숨겨지는 패널과 툴팁도 포함한다.

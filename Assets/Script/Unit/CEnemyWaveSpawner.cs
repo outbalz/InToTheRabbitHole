@@ -68,6 +68,18 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
 
     private readonly List<(SOUnitDefinition Enemy, int Index, int Offset, double At)> _pending = new();
     private readonly CEnemyGroup _legacy = new();
+    internal event System.Action<CUnitManager> OpeningSpawned;
+    internal bool HoldOpening;
+    internal int OpeningWave { get; private set; } = 1;
+    internal bool Sending => _pending.Count > 0 || _series != null;
+    internal Transform OpeningEntry => _entries is { Length: > 0 } ? _entries[0] : null;
+
+    internal void BeginOpening(float delay)
+    {
+        HoldOpening = false;
+        _nextWaveAt = Time.timeAsDouble + delay;
+    }
+
     private double _nextWaveAt;
     private int _directions;
     private int _scheduled;
@@ -79,6 +91,12 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
 
     internal void DelayUntil(double time)
     {
+        // A failed defense does not count as the first victory. Track the next attempt.
+        if (OpeningSpawned != null && _shrine != null)
+        {
+            OpeningWave = _shrine.WavesStarted + 1;
+        }
+
         // A shrine retreat also withdraws enemies that have not yet entered the map.
         _pending.Clear();
         _series = null;
@@ -103,7 +121,7 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
     private void Update()
     {
 
-        if (_factory == null || _entries == null || Time.timeScale <= 0f ||
+        if (HoldOpening || _factory == null || _entries == null || Time.timeScale <= 0f ||
             (_shrine != null && (_shrine.Withdrawing || _shrine.Respite > 0 || _shrine.Cleared || _shrine.Choosing)))
         {
             return;
@@ -466,10 +484,16 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
                     spawned.Navigation.SetWestLane(_westFormationWidth, slot);
                 }
 
+                if (_shrine != null && _waveLevel == 1 && _shrine.WavesStarted == OpeningWave - (_recorded ? 0 : 1))
+                {
+                    OpeningSpawned?.Invoke(spawned);
+                }
+
                 CGameplayStats.Active?.TrackEnemy(spawned, direction);
 
                 if (!_recorded)
                 {
+                    CSoundManager.Bank?.Wave.Play();
                     CGameplayStats.Active?.Record("웨이브 시작", "", _waveLevel);
                     _recorded = true;
                     _shrine?.WaveStarted(_waveLevel);

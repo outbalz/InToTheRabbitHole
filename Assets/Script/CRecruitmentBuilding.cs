@@ -318,6 +318,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         Refund += paid;
         float previousMaximum = IsOutpost ? MaxDurability : 0;
         Level++;
+        CSoundManager.Bank?.Upgrade.Play();
         CGameplayStats.Active?.Record("강화", ((SOShrineRewards.EBuilding)TypeIndex).ToString(), Level);
         RefreshRoof();
         _village.InvalidateDecorations();
@@ -368,6 +369,11 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
                 {
                     LiveBoss.SupportCapacity = _leaderCapacity;
                 }
+
+                if (Hall?.AffectsHouse == true)
+                {
+                    _village.RefreshServices();
+                }
             }
         }
     }
@@ -388,11 +394,12 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         if (TypeIndex == 0 && _recruits.Count > 0 && _recruits[0].Unit == leader &&
             _recruits[0].Version == leader.SpawnVersion)
         {
-            if (!_manualRally)
+            if (!_manualRally && _orderAtExchange != leader.Navigation.CommandPoint)
             {
                 RallyPoint = leader.Navigation.CommandPoint;
             }
 
+            _orderAtExchange = null;
             _crisisEnd = 0;
             _waitingSquad.Clear();
             leader.CollectSquad(_waitingSquad);
@@ -482,7 +489,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     {
         for (int i = 0; i < count; i++)
         {
-            _recruits.Add(new CRecruit());
+            _recruits.Add(new CRecruit { House = this });
         }
     }
 
@@ -592,91 +599,6 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         }
 
         return remaining;
-    }
-
-    internal (int ToSquad, int ToPost) TransferGuards(IReadOnlyList<CUnitManager> leaders,
-        CNavigationScheduler navigation, bool apply)
-    {
-        if (!IsOutpost || !isActiveAndEnabled || ConstructionLocked || navigation == null)
-        {
-            return default;
-        }
-
-        // Advance through the same slots in preview and execution, even when several leaders are selected.
-        int guardIndex = 0;
-        int toSquad = 0;
-        int vacancies = GuardCapacity - AssignedGuards;
-
-        for (int i = 0; i < leaders.Count && AssignedGuards > 0 && guardIndex < GuardCapacity; i++)
-        {
-            CUnitManager leader = leaders[i];
-
-            if (leader == null || !leader.CanBeSelected || !leader.IsRegistered || leader.TeamId != DefenseTeam)
-            {
-                continue;
-            }
-
-            int free = FreeSupportSlots(navigation, leader);
-
-            while (free > 0 && guardIndex < GuardCapacity)
-            {
-                CUnitManager guard = _guards[guardIndex++];
-
-                if (guard == null || !guard.IsAlive || guard.AssignedOutpost != this)
-                {
-                    continue;
-                }
-
-                if (apply)
-                {
-                    guard.Follow(leader);
-                }
-
-                toSquad++;
-                free--;
-            }
-
-        }
-
-        if (guardIndex > 0 || vacancies <= 0)
-        {
-            return (toSquad, 0);
-        }
-
-        int toPost = 0;
-
-        foreach (CUnitManager unit in navigation.RegisteredUnits)
-        {
-            if (!unit.IsAlive || unit.TeamId != DefenseTeam || unit.Leader == null)
-            {
-                continue;
-            }
-
-            for (int i = 0; i < leaders.Count; i++)
-            {
-                CUnitManager leader = leaders[i];
-
-                if (leader != null && leader.IsRegistered && leader.TeamId == DefenseTeam && unit.IsSupportOf(leader))
-                {
-                    if (apply)
-                    {
-                        unit.Guard(this);
-                    }
-
-                    toPost++;
-
-                    if (toPost >= vacancies)
-                    {
-                        return (0, toPost);
-                    }
-
-                    break;
-                }
-            }
-
-        }
-
-        return (0, toPost);
     }
 
     internal bool TryReserveGuard(CUnitManager unit)
@@ -933,6 +855,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         {
             if (returningLeader)
             {
+                CSoundManager.Bank?.LeaderReturn.Play();
                 spawned.Health.ProtectOnRespawn();
             }
 

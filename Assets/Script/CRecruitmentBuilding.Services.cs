@@ -3,12 +3,13 @@ using UnityEngine;
 internal struct SProductionBonus
 {
     internal float Health, Regen, Attack, Penetration;
-    internal float ArmorPercent, FlatArmor, MovePercent;
+    internal float ArmorPercent, FlatArmor, MovePercent, UnattendedReduction;
     internal int Magazine;
 
     internal bool Matches(SProductionBonus other) => Health == other.Health && Regen == other.Regen &&
         Attack == other.Attack && Penetration == other.Penetration && Magazine == other.Magazine &&
-        ArmorPercent == other.ArmorPercent && FlatArmor == other.FlatArmor && MovePercent == other.MovePercent;
+        ArmorPercent == other.ArmorPercent && FlatArmor == other.FlatArmor && MovePercent == other.MovePercent &&
+        UnattendedReduction == other.UnattendedReduction;
 }
 
 public sealed partial class CRecruitmentBuilding
@@ -19,8 +20,9 @@ public sealed partial class CRecruitmentBuilding
     private SOUnitDefinition _shotgun;
     private float _shotgunAttack;
     internal CSettlement Settlement { get; set; }
-    internal float HallScale => HallSettings?.Progression == null ? 1 :
-        1 + Mathf.Max(0, Level - 1) * HallSettings.TownBonusPerLevel * .01f;
+    internal float HallScale => HallScaleAt(Level);
+    internal float HallScaleAt(int level) => HallSettings?.Progression == null ? 1 :
+        1 + Mathf.Max(0, level - 1) * HallSettings.TownBonusPerLevel * .01f;
     internal int HallDiscount => Mathf.Clamp(Mathf.RoundToInt((Hall?.CostDiscount ?? 0) * HallScale), 0, 100);
     internal SOUnitDefinition.CHallBonus Hall => BossDefinition?.HallBonus;
 
@@ -106,6 +108,7 @@ public sealed partial class CRecruitmentBuilding
     }
 
     private bool _sponsored;
+    private SStudyTag _sponsorTag;
     internal int Discount
     {
         get
@@ -113,6 +116,7 @@ public sealed partial class CRecruitmentBuilding
             CArmoryOption settings = Armory ?? _village.ResearchSettings;
             int discount = 0;
             _sponsored = false;
+            _sponsorTag = default;
 
             if (settings?.DiscountLeader != null && CPathableGridHandler.HasInstance &&
                 CPathableGridHandler.Instance.Navigation != null)
@@ -125,7 +129,11 @@ public sealed partial class CRecruitmentBuilding
                             unit.Stats.Home is CRecruitmentBuilding home && home.Settlement == Settlement && home.Rank(18) > 0))
                     {
                         CRecruitmentBuilding sponsor = unit.Stats.Home;
-                        _sponsored |= sponsor != null && sponsor != this && sponsor.Rank(35)>0;
+                        if (sponsor != null && sponsor != this && sponsor.Rank(35) > 0)
+                        {
+                            _sponsored = true;
+                            _sponsorTag = new SStudyTag(sponsor, 35);
+                        }
                         float extra = sponsor == null ? 0 : Armory != null ? sponsor.Value(19, 5, 9, 13) :
                             sponsor == this ? sponsor.Value(20, 5, 9, 13) : sponsor.Rank(35) * 10;
                         discount = Mathf.Max(discount, Mathf.RoundToInt(settings.DiscountPercent + extra));
@@ -184,7 +192,7 @@ public sealed partial class CRecruitmentBuilding
                 continue;
             }
 
-            if (IsHouse && source.Hall is SOUnitDefinition.CHallBonus hall)
+            if ((IsHouse || Service is CClinicOption) && source.Hall is SOUnitDefinition.CHallBonus hall)
             {
                 halls.Health = Mathf.Max(halls.Health, hall.HealthPercent * source.HallScale);
                 halls.Attack = Mathf.Max(halls.Attack, hall.AttackPercent * source.HallScale);
@@ -192,7 +200,10 @@ public sealed partial class CRecruitmentBuilding
                 halls.FlatArmor = Mathf.Max(halls.FlatArmor, hall.FlatArmor * source.HallScale);
                 halls.MovePercent = Mathf.Max(halls.MovePercent, hall.MovePercent * source.HallScale);
 
-                if (hall.Shotgun != null && hall.ShotgunAttackPercent * source.HallScale >= shotgunAttack)
+                halls.UnattendedReduction = Mathf.Max(halls.UnattendedReduction,
+                    Mathf.Min(100, hall.UnattendedReduction * source.HallScale));
+
+                if (IsHouse && hall.Shotgun != null && hall.ShotgunAttackPercent * source.HallScale >= shotgunAttack)
                 {
                     shotgun = hall.Shotgun;
                     shotgunAttack = hall.ShotgunAttackPercent * source.HallScale;
@@ -235,6 +246,7 @@ public sealed partial class CRecruitmentBuilding
         bonus.ArmorPercent = halls.ArmorPercent;
         bonus.FlatArmor = halls.FlatArmor;
         bonus.MovePercent = halls.MovePercent;
+        bonus.UnattendedReduction = halls.UnattendedReduction;
 
         if (IsHouse)
         {

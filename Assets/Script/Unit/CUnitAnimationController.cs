@@ -50,6 +50,7 @@ public class CUnitAnimationController : MonoBehaviour
     private RuntimeAnimatorController _validatedController;
     private bool _hasSpeedParameter;
     private bool _hasReloadProgressParameter;
+    [SerializeField] private bool _unarmed;
     private int _weaponLayer = -1;
     private int _weaponArmsLayer = -1;
     private float _defaultWeaponWeight;
@@ -87,7 +88,50 @@ public class CUnitAnimationController : MonoBehaviour
 
     private void OnEnable() => ResetLocomotion();
 
-    private void OnDisable() => RestoreAutomaticAnimation(false);
+    private Transform _recoilBone;
+    private Vector3 _recoilOffset, _appliedOffset;
+    private float _recoilUntil;
+    internal float RecoilRemaining => Mathf.Max(0, _recoilUntil - Time.time);
+
+    internal void Recoil(Vector3 offset)
+    {
+        _recoilOffset = offset;
+        _recoilUntil = Time.time + .16f;
+    }
+
+    private void RestoreRecoil()
+    {
+        if (_appliedOffset != Vector3.zero && _recoilBone != null)
+        {
+            _recoilBone.localPosition -= _appliedOffset;
+            _appliedOffset = Vector3.zero;
+        }
+    }
+
+    private void LateUpdate()
+    {
+        if (_recoilUntil <= Time.time || _animator == null || !_animator.isHuman || !_animator.isInitialized)
+        {
+            return;
+        }
+
+        _recoilBone = _animator.GetBoneTransform(HumanBodyBones.Hips);
+
+        if (_recoilBone != null)
+        {
+            float t = Mathf.Clamp01(1 - RecoilRemaining / .16f);
+            float amount = t < .3f ? t / .3f : (1 - t) / .7f;
+            _appliedOffset = _recoilBone.parent.InverseTransformVector(_recoilOffset * amount);
+            _recoilBone.localPosition += _appliedOffset;
+        }
+    }
+
+    private void OnDisable()
+    {
+        RestoreRecoil();
+        _recoilUntil = 0;
+        RestoreAutomaticAnimation(false);
+    }
 
     internal bool ShouldUpdateGrip(Animator animator) =>
         _heldPoseFrame != Time.frameCount || animator != _animator;
@@ -277,6 +321,7 @@ public class CUnitAnimationController : MonoBehaviour
 
     private void Update()
     {
+        RestoreRecoil();
 
         if (_animator == null || !_animator.isActiveAndEnabled || !_animator.isInitialized)
         {
@@ -579,7 +624,11 @@ public class CUnitAnimationController : MonoBehaviour
 
         if (_weaponLayer >= 0)
         {
-            _defaultWeaponWeight = _animator.GetLayerWeight(_weaponLayer);
+            _defaultWeaponWeight = _unarmed ? 0f : _animator.GetLayerWeight(_weaponLayer);
+            if (_unarmed)
+            {
+                _animator.SetLayerWeight(_weaponLayer, 0f);
+            }
         }
 
         foreach (AnimatorControllerParameter parameter in _animator.parameters)

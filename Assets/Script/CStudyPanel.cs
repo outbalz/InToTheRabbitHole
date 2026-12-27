@@ -10,22 +10,32 @@ public sealed class CStudyPanel : MonoBehaviour
     internal static readonly string[] Branches = { "공용 생존", "고유 패시브", "자동시전" };
     public Button[] Nodes, Leaders;
     public Image[] Paths;
+    public Image PassiveBranch;
+    [SerializeField] private Vector2 _escortBend = new(-50, -75);
+    [SerializeField] private Vector2 _survivalBend = new(-105, 55);
     public int[] From, To;
     public Button Buy, Close, Reserve;
-    public TMP_Text Name, Title, Body, Price, Balance, Hint, Goal;
+    public TMP_Text Name, Title, Body, Price, DetailIcon, Hint, Goal;
+    public Button Choose;
+    public GameObject Menu;
+    public TMP_Text[] LeaderNames;
+    public RawImage Head;
+    public Button Dismiss;
     public RawImage Portrait;
     public ScrollRect Scroll;
     private readonly List<CRecruitmentBuilding> _halls = new();
     private CRecruitmentBuilding _hall;
     private CCarrotWallet _wallet;
-    private int _selected;
+    private int _selected, _hovered = -1;
     private System.Action _close;
-    private static readonly Color Gold = new(1, .84f, .52f), Ink = new(.08f,.17f,.27f), Muted = new(.54f,.67f,.8f);
+    private static readonly Color Gold = new(1, .84f, .52f), Ink = new(.08f,.17f,.27f);
 
     internal void Setup(System.Action close)
     {
         _close = close;
         Close.onClick.AddListener(close.Invoke);
+        Choose.onClick.AddListener(() => Menu.SetActive(!Menu.activeSelf));
+        Dismiss.onClick.AddListener(() => Menu.SetActive(false));
         Buy.onClick.AddListener(() =>
         {
             _hall.BuyStudy(_selected);
@@ -38,9 +48,22 @@ public sealed class CStudyPanel : MonoBehaviour
             int index = i;
             Nodes[i].onClick.AddListener(() => Select(index));
             CStudyPointer pointer = Nodes[i].GetComponent<CStudyPointer>();
+            pointer.DoubleClick = () =>
+            {
+                if (_hall != null && Nodes[index].IsInteractable() && _hall.BuyStudy(index))
+                {
+                    Paint();
+                }
+            };
             pointer.Right = () => Toggle(index);
-            pointer.Enter = () => Hint.text = _hall.Node(index).id + "   " + _hall.Node(index).title;
-            pointer.Exit = Guide;
+            pointer.Enter = () => Hover(index);
+            pointer.Exit = () =>
+            {
+                if (_hovered == index)
+                {
+                    Hover(-1);
+                }
+            };
         }
 
         for (int i = 0; i < Leaders.Length; i++)
@@ -48,13 +71,30 @@ public sealed class CStudyPanel : MonoBehaviour
             int index = i;
             Leaders[i].onClick.AddListener(() =>
             {
+                Menu.SetActive(false);
                 _hall = _halls[index];
                 Select(_selected);
             });
         }
     }
 
-    private void Guide() => Hint.text = "좌클릭   연구 정보      ·      우클릭   예약 / 취소      ·      Esc   닫기";
+    private void Hover(int index)
+    {
+        if (_hovered >= 0)
+        {
+            Nodes[_hovered].transform.Find("Name").GetComponent<TMP_Text>().text = "";
+        }
+
+        _hovered = index;
+
+        if (index >= 0)
+        {
+            Nodes[index].transform.Find("Name").GetComponent<TMP_Text>().text = _hall.Node(index).title;
+            Nodes[index].transform.SetAsLastSibling();
+        }
+    }
+
+    private void Guide() => Hint.text = "좌클릭 정보  ·  더블클릭 연구  ·  우클릭 예약 / 취소  ·  Esc 닫기";
 
     private void Toggle(int index)
     {
@@ -87,7 +127,7 @@ public sealed class CStudyPanel : MonoBehaviour
 
     private void Update()
     {
-        if (_hall == null || !_hall.isActiveAndEnabled || Keyboard.current?.escapeKey.wasPressedThisFrame == true)
+        if (_hall == null || !_hall.isActiveAndEnabled || CInputDispatcher.Pressed("Escape"))
         {
             _close();
         }
@@ -119,14 +159,38 @@ public sealed class CStudyPanel : MonoBehaviour
 
             if (i < _halls.Count)
             {
+                LeaderNames[i].text = _halls[i].BossDefinition.DisplayName;
                 SetFace(Leaders[i].GetComponentInChildren<RawImage>(true), _halls[i].BossDefinition);
             }
         }
 
+        Menu.SetActive(false);
         gameObject.SetActive(true);
         OnRectTransformDimensionsChange();
         transform.SetAsLastSibling();
         Select(index);
+    }
+
+    private void OnDisable()
+    {
+        Hover(-1);
+        _restoreHud?.Invoke();
+        _restoreHud = null;
+    }
+
+    private System.Action _restoreHud;
+
+    internal void RaiseBalance(Transform balance)
+    {
+        int order = balance.GetSiblingIndex();
+        balance.SetAsLastSibling();
+        _restoreHud = () =>
+        {
+            if (balance != null)
+            {
+                balance.SetSiblingIndex(order);
+            }
+        };
     }
 
     private static string Effect(CLeaderStudy node, int rank)
@@ -146,12 +210,66 @@ public sealed class CStudyPanel : MonoBehaviour
         return Regex.Replace(value, @"\[([^\]]+)\]", "<color=#98DFFF>$1</color>");
     }
 
+    private static bool Square(int i) => i % 18 is 0 or 13 or 14;
+
+    // All links and nodes share the graph's local coordinate system.
+    private float EdgeDistance(int index, Vector2 direction)
+    {
+        RectTransform node = (RectTransform)Nodes[index].transform;
+        Vector2 local = Quaternion.Inverse(node.localRotation) * direction;
+        Vector2 size = node.rect.size;
+        float x = 2 * Mathf.Abs(local.x) / Mathf.Max(.001f, Mathf.Abs(size.x * node.localScale.x));
+        float y = 2 * Mathf.Abs(local.y) / Mathf.Max(.001f, Mathf.Abs(size.y * node.localScale.y));
+        return 1 / (Square(index) ? Mathf.Max(x, y) : Mathf.Sqrt(x * x + y * y));
+    }
+
+    private void FitPath(RectTransform link, int a, int b)
+    {
+        Vector2 start = a < 0 ? Portrait.rectTransform.anchoredPosition + Vector2.up * 23 :
+            ((RectTransform)Nodes[a].transform).anchoredPosition;
+        Vector2 end = ((RectTransform)Nodes[b].transform).anchoredPosition;
+        // These two alternate P18 prerequisites would cross P07 and P10.
+        if (b == 35)
+        {
+            bool turn = a is 20 or 22;
+            PassiveBranch.gameObject.SetActive(turn);
+
+            if (turn)
+            {
+                Vector2 corner = a == 20 ? _escortBend : _survivalBend;
+                FitSegment(PassiveBranch.rectTransform, start, corner, a, -1);
+                PassiveBranch.color = Gold;
+                start = corner;
+                a = -1;
+            }
+        }
+
+        FitSegment(link, start, end, a, b);
+    }
+
+    private void FitSegment(RectTransform link, Vector2 start, Vector2 end, int a, int b)
+    {
+        Vector2 delta = end - start;
+        float length = delta.magnitude;
+
+        if (length > .001f)
+        {
+            Vector2 direction = delta / length;
+            float inset = a < 0 ? 0 : EdgeDistance(a, direction);
+            length = Mathf.Max(0, length - inset - (b < 0 ? 0 : EdgeDistance(b, direction)));
+            link.anchoredPosition = start + direction * (inset + length * .5f);
+            link.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
+        }
+
+        link.sizeDelta = new Vector2(length, link.sizeDelta.y);
+    }
+
     private void Paint()
     {
         Guide();
         int next = _hall.Goal >= 0 ? _hall.NextStudy() : -1;
         Name.text = _hall.BossDefinition.DisplayName;
-        Balance.text = CResourceText.Carrot + "  " + _wallet.Balance.ToString("N0");
+        SetFace(Head, _hall.BossDefinition);
         SetFace(Portrait, _hall.BossDefinition);
 
         for (int i = 0; i < _halls.Count && i < Leaders.Length; i++)
@@ -165,14 +283,9 @@ public sealed class CStudyPanel : MonoBehaviour
             if (b % 18 == 17)
             {
                 a = _hall.Node(b).need[0];
-                Vector2 start = ((RectTransform)Nodes[a].transform).anchoredPosition;
-                Vector2 end = ((RectTransform)Nodes[b].transform).anchoredPosition;
-                RectTransform link = Paths[i].rectTransform;
-                link.anchoredPosition = (start + end) * .5f;
-                link.sizeDelta = new Vector2((end - start).magnitude, link.sizeDelta.y);
-                link.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(end.y - start.y, end.x - start.x) * Mathf.Rad2Deg);
             }
 
+            FitPath(Paths[i].rectTransform, a, b);
             Paths[i].color = b % 18 == 17 ? Gold : _hall.Rank(b) > 0 && (a < 0 || _hall.Rank(a) > 0) ?
                 Color.white : new Color(.7f,.84f,1,.32f);
         }
@@ -182,21 +295,18 @@ public sealed class CStudyPanel : MonoBehaviour
             Button button = Nodes[i];
             CLeaderStudy node = _hall.Node(i);
             int rank = _hall.Rank(i);
-            bool bright = i == _selected || rank > 0;
-            button.image.color = i == _selected ? Gold : rank > 0 ? Color.white : Ink;
-            TMP_Text icon = button.transform.GetChild(0).GetComponent<TMP_Text>();
+            TMP_Text icon = button.transform.Find("Icon").GetComponent<TMP_Text>();
             icon.text = node.icon;
-            icon.color = bright ? Ink : _hall.Ready(i) ? Color.white : Muted;
-            button.transform.GetChild(1).GetComponent<TMP_Text>().text = _hall.Goal == i ? "예약" : i == next ? "●" :
+            button.GetComponent<CStudyPointer>().Paint(button.image, icon, Square(i), i == _selected, rank > 0, _hall.Ready(i));
+            button.transform.Find("Rank").GetComponent<TMP_Text>().text = _hall.Goal == i ? "예약" : i == next ? "●" :
                 _hall.Infinite(i) ? "∞" : node.cost.Length > 1 ? new[] { "Ⅰ", "Ⅰ", "Ⅱ", "Ⅲ" }[rank] : node.temp ? "●" : "";
-            button.transform.GetChild(2).GetComponent<TMP_Text>().text = i % 18 is 0 or 17 ? node.title : "";
-            button.GetComponent<Outline>().effectColor = i == _selected || i % 18 == 17 || _hall.Goal == i ? Gold :
-                _hall.Ready(i) ? Color.white : Muted;
+            button.transform.Find("Name").GetComponent<TMP_Text>().text = i == _hovered ? node.title : "";
         }
 
         int k = _selected, level = _hall.Rank(k);
         bool done = _hall.Done(k);
         CLeaderStudy selected = _hall.Node(k);
+        DetailIcon.text = selected.icon;
         Title.text = selected.title;
         string requirement = string.Join(selected.any ? " 또는 " : " + ", System.Array.ConvertAll(selected.need, j => _hall.Node(j).title));
         string description = $"<color=#FFE29D>{Branches[k / 18]}   {selected.id}   ·   {level}단계</color>\n선행   {(requirement.Length == 0 ? "대장 영입" : requirement)}\n";
@@ -211,7 +321,7 @@ public sealed class CStudyPanel : MonoBehaviour
             description += $"\n<color=#FFE29D>{(done ? "적용 효과" : selected.infinite && selected.cost.Length == 1 ? "단계당 효과" : "연구 후")}</color>\n{Effect(selected, level + 1)}\n";
         }
 
-        Body.text = description + "\n<color=#FFE29D>상세 판정</color>\n" + Regex.Replace(selected.detail, @"\[([^\]]+)\]", "<color=#98DFFF>$1</color>");
+        Body.text = description.TrimEnd();
         int cost = done ? 0 : _hall.StudyCost(k);
         Price.text = done ? "연구 완료" : $"비용  {CResourceText.Carrot} {cost:N0}    {(_wallet.Balance < cost ? "부족" : "잔액")}  {CResourceText.Carrot} {Mathf.Abs(_wallet.Balance - cost):N0}";
         Buy.interactable = !done && _hall.Ready(k) && _wallet.Balance >= cost;
@@ -220,7 +330,7 @@ public sealed class CStudyPanel : MonoBehaviour
         Reserve.GetComponentInChildren<TMP_Text>().text = _hall.Goal == k ? "예약 취소" : "연구 예약";
         if (next < 0)
         {
-            Goal.text = _hall.FieldStudy ? "현장 학습  ·  가장 저렴한 연구에 자동 적립" : "예약 없음";
+            Goal.text = _hall.FieldStudy ? "현장 학습  ·  가장 저렴한 연구에 자동 적립" : "";
         }
         else
         {
@@ -240,7 +350,7 @@ public sealed partial class CConstructionHud
 
     private void OpenStudies(CRecruitmentBuilding hall, int index)
     {
-        if (hall.BossDefinition?.BossSkill == null || _construction.StudiesOpen)
+        if (hall == null || hall.BossDefinition?.BossSkill == null || _construction.StudiesOpen)
         {
             return;
         }
@@ -252,9 +362,14 @@ public sealed partial class CConstructionHud
         }
 
         _keywords?.Hide();
+        _selection?.ClearBuildingSelection();
+        _shownBuilding = null;
+        _buildingPanel?.SetActive(false);
+        _nextBuildingRefresh = 0;
         _construction.StudiesOpen = true;
         PauseForReward(true);
         _studies.Show(_construction, _wallet, hall, index);
+        _studies.RaiseBalance(_balance.transform.parent);
     }
 
     private void CloseStudies()

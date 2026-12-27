@@ -74,6 +74,8 @@ public class CUnitPathFindingHandler : MonoBehaviour
     private Vector3? _encounterOrigin;
     private Vector3 _assemblyPoint;
     private bool _reserveMove;
+    internal bool AtReservePoint => _reserveMove &&
+        CNavigationScheduler.PlanarDistanceSquared(transform.position, _assemblyPoint) <= 16f;
     private CRecruitmentBuilding _temporaryPost;
     private float _joinUntil;
     private SOSettlementRules.CFrontLine _joinRules;
@@ -1672,11 +1674,22 @@ public class CUnitPathFindingHandler : MonoBehaviour
         return false;
     }
 
-    internal void PushAway(Vector3 origin, float distance)
+    internal void PushAway(Vector3 origin, float distance, bool burst = false)
     {
         if (_unit.Retreating || _navigation == null || _occupiedCell < 0 || distance <= 0)
         {
             return;
+        }
+
+        if (burst && _reservedCell >= 0 && !IsBeingPushed)
+        {
+            HaltTransit();
+
+            if (_reservedCell >= 0)
+            {
+                Recoil(origin);
+                return;
+            }
         }
 
         if (_reservedCell >= 0)
@@ -1685,6 +1698,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
             {
                 _pushFrom = origin;
                 _pendingPush = distance;
+                _pendingBurst = burst;
             }
 
             return;
@@ -1720,12 +1734,32 @@ public class CUnitPathFindingHandler : MonoBehaviour
             _reservedCell = stop;
             IsBeingPushed = true;
             _straightMoving = true;
-            _unitMovementController.MoveTo(_navigation.Position(stop));
+
+            if (burst)
+            {
+                _unitMovementController.PushTo(_navigation.Position(stop));
+            }
+            else
+            {
+                _unitMovementController.MoveTo(_navigation.Position(stop));
+            }
         }
+        else if (burst)
+        {
+            Recoil(origin);
+        }
+    }
+
+    private void Recoil(Vector3 origin)
+    {
+        Vector3 direction = transform.position - origin;
+        direction.y = 0;
+        _unit.Animation?.Recoil(direction.normalized * (_navigation.CellSize * .32f));
     }
 
     private Vector3 _pushFrom;
     private float _pendingPush;
+    private bool _pendingBurst;
     internal bool IsBeingPushed { get; private set; }
 
     private bool TryMoveToStop(int cell, IEnumerable<int> path = null)
@@ -1808,7 +1842,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         {
             float pending = _pendingPush;
             _pendingPush = 0;
-            PushAway(_pushFrom, pending);
+            PushAway(_pushFrom, pending, _pendingBurst);
 
             if (_reservedCell >= 0)
             {

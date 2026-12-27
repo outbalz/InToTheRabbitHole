@@ -240,7 +240,7 @@ public sealed partial class CUnitStats
 
                     if (join && _hall.Rank(27) > 0)
                     {
-                        u.ResearchBarrier(9, 35, 8);
+                        u.ResearchBarrier(9, 35, 8, Tag(27));
                     }
 
                     u._team.Rest = _hall.Rank(23) > 0 && (age >= 4 - _hall.Rank(26) || u._team.RestUntil > now);
@@ -249,7 +249,7 @@ public sealed partial class CUnitStats
                     {
                         float regen = _hall.Value(18,2,3,4) + _hall.Value(23,2,3,4) + (u._team.Rest ? 3 * _hall.Rank(26) : 0) +
                             (_owner.Movement.IsMoving ? _hall.Value(20,2,4,6) : 0);
-                        ally.Health.Heal(regen / u.HealingFactor);
+                        ally.Health.Heal(regen / u.HealingFactor, Combined("패시브 지속 회복"));
                     }
 
                     break;
@@ -311,7 +311,7 @@ public sealed partial class CUnitStats
 
                     if (pulse && _hall.Rank(23) > 0)
                     {
-                        ally.Health.Heal(_hall.Value(23,2,3,4) / u.HealingFactor);
+                        ally.Health.Heal(_hall.Value(23,2,3,4) / u.HealingFactor, Tag(23));
                     }
 
                     break;
@@ -327,7 +327,7 @@ public sealed partial class CUnitStats
 
                     if (engaged && _hall.Rank(23) > 0 && (start || now - u._team.NextCombo > .6f))
                     {
-                        u.ResearchBarrier(9, _hall.Value(23,25,40,55,5), 8);
+                        u.ResearchBarrier(9, _hall.Value(23,25,40,55,5), 8, Tag(23));
                         u._training.Shield = true;
                         u._training.Post = now + 8;
                     }
@@ -362,7 +362,7 @@ public sealed partial class CUnitStats
                 {
                     target._team.Exposure = now;
                     target._training.Aid = false;
-                    enemy.Health.ApplyDamage(25,_owner);
+                    enemy.Health.ApplyStudyDamage(25,_owner, Tag(22));
                 }
             }
         }
@@ -434,7 +434,7 @@ public sealed partial class CUnitStats
             if (_hall.Kind == EBossSkill.Treatment && pulse && d <= 16 && _hall.Rank(31) > 0)
             {
                 u.Bonus(ELeaderReward.Clinic,EStatType.MaximumHealth,5*_hall.Rank(33),1.1f);
-                ally.Health.Heal((_owner.Movement.IsMoving ? 10 : 6) + _hall.Rank(33));
+                ally.Health.Heal((_owner.Movement.IsMoving ? 10 : 6) + _hall.Rank(33), Tag(31));
             }
 
             if (_hall.Kind == EBossSkill.Survival && d <= 36 && ally.Role == EUnitNavigationRole.Support &&
@@ -509,7 +509,7 @@ public sealed partial class CUnitStats
     {
         if (_hall.Rank(30) > 0)
         {
-            ResearchBarrier(9,50+4*_hall.Rank(34),15);
+            ResearchBarrier(9,50+4*_hall.Rank(34),15, Tag(30));
         }
 
         foreach (CUnitManager ally in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
@@ -527,7 +527,7 @@ public sealed partial class CUnitStats
 
             if (ally.Stats.GuardedBy(_owner) && _hall.Rank(26) > 0)
             {
-                ally.Stats.ResearchBarrier(9,35+4*_hall.Rank(34),15);
+                ally.Stats.ResearchBarrier(9,35+4*_hall.Rank(34),15, Tag(26));
             }
         }
     }

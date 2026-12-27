@@ -50,7 +50,7 @@ public sealed partial class CUnitStats
         int left = 3;
         foreach (CUnitManager u in Nearby(5))
         {
-            u.Health.Heal(40 + 4 * _hall.Rank(34));
+            u.Health.Heal(40 + 4 * _hall.Rank(34), Tag(32));
             if (--left == 0)
             {
                 break;
@@ -99,7 +99,7 @@ public sealed partial class CUnitStats
                 }
                 if (_hall.Rank(26) > 0)
                 {
-                    u.ResearchBarrier(5,45 * _hall.Rank(30),float.PositiveInfinity);
+                    u.ResearchBarrier(5,45 * _hall.Rank(30),float.PositiveInfinity, Tag(30));
                     u._team.Extra = 3 * _hall.Rank(32);
                     u._team.Refilled = true;
                 }
@@ -113,13 +113,14 @@ public sealed partial class CUnitStats
 
                 if (_hall.Rank(25) > 0)
                 {
+                    u._arrivalTag = Tag(25);
                     u._team.Mobility = now + 4;
                 }
 
                 if (_hall.Rank(35) > 0 && u._training.Relief)
                 {
-                    u.ResearchBarrier(11,70,8);
-                    ResearchBarrier(11,70,8);
+                    u.ResearchBarrier(11,70,8, Tag(35));
+                    ResearchBarrier(11,70,8, Tag(35));
                 }
                 break;
             case EBossSkill.Rally:
@@ -137,14 +138,15 @@ public sealed partial class CUnitStats
 
                     left--;
                     CUnitStats other = member.Stats;
-                    other.ResearchBarrier(5,35,5);
+                    other.ResearchBarrier(5,35,5, Tag(25));
+                    other._arrivalTag = Tag(29);
                     other._team.Mobility = _hall.Rank(29) > 0 ? now + 5 : 0;
                     other._training.Relief = true;
                     if (_hall.Rank(28) > 0 && other._team.Grouped && Valid(other._team.Partner) &&
                         other._team.Partner.SpawnVersion == other._team.PartnerVersion)
                     {
-                        member.Health.Heal(25);
-                        other._team.Partner.Health.Heal(25);
+                        member.Health.Heal(25, Tag(28));
+                        other._team.Partner.Health.Heal(25, Tag(28));
                     }
                 }
                 break;
@@ -164,7 +166,7 @@ public sealed partial class CUnitStats
             CUnitStats chief = _owner.Leader.Stats;
             if (h.Kind == EBossSkill.Survival && h.Rank(30) > 0)
             {
-                chief.ResearchBarrier(5 + chief._training.Count++ % 4,30,8);
+                chief.ResearchBarrier(5 + chief._training.Count++ % 4,30,8, Tag(h, 30));
             }
 
             if (h.Kind == EBossSkill.Escort && h.Rank(47) > 0 && GuardedBy(_owner.Leader) && Time.time >= chief._training.Save)
@@ -193,7 +195,7 @@ public sealed partial class CUnitStats
         {
             if (Guard(member))
             {
-                member.Health.Heal(35 + 4 * _hall.Rank(51));
+                member.Health.Heal(35 + 4 * _hall.Rank(51), Tag(49));
             }
         }
     }
@@ -212,11 +214,11 @@ public sealed partial class CUnitStats
             {
                 if (_hall.Rank(52) > 0)
                 {
-                    member.Stats.HealWithOverflow(45 + 4 * _hall.Rank(52),6);
+                    member.Stats.HealWithOverflow(45 + 4 * _hall.Rank(52),6, Tag(50));
                 }
                 else
                 {
-                    member.Health.Heal(45);
+                    member.Health.Heal(45, Tag(50));
                 }
             }
         }
@@ -224,24 +226,24 @@ public sealed partial class CUnitStats
 
     internal void StudySplash(CUnitManager victim)
     {
-        if (_owner.Role == EUnitNavigationRole.Enemy || Aura(EBossSkill.Burst)?.Rank(24) != 1)
+        if (_owner.Role == EUnitNavigationRole.Enemy || Aura(EBossSkill.Burst) is not CRecruitmentBuilding gun || gun.Rank(24) != 1)
         {
             return;
         }
         foreach (CUnitManager other in victim.Stats.Nearby(3))
         {
-            Deal(other,Get(EStatType.AttackPower)*.4f,1);
+            Deal(other,Get(EStatType.AttackPower)*.4f,1, Tag(gun, 24));
             break;
         }
     }
 
-    internal void SponsorBarrier()
+    internal void SponsorBarrier(SStudyTag _sponsorTag)
     {
         foreach (CUnitManager other in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
         {
             if (Valid(other) && (other == _owner || other.Leader == _owner))
             {
-                other.Stats.ResearchBarrier(11,55,12);
+                other.Stats.ResearchBarrier(11,55,12, _sponsorTag);
             }
         }
     }
@@ -254,7 +256,7 @@ public sealed partial class CUnitStats
             return;
         }
 
-        shooter.Health.Heal(30 * lazy.Rank(48));
+        shooter.Health.Heal(30 * lazy.Rank(48), Tag(lazy, 48));
         if (lazy.Rank(50) > 0 && _marker.Stats._training.Count < 3)
         {
             _marker.Stats._training.Count++;

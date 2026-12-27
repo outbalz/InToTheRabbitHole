@@ -114,6 +114,11 @@ public class CRTSCameraController : MonoBehaviour
 
     private void Update()
     {
+        if (CTutorial.Blocking)
+        {
+            return;
+        }
+
         if (!Application.isFocused || !_camera.isActiveAndEnabled || _mousePosition == null || !_mousePosition.enabled)
         {
             ResetPointer();
@@ -175,6 +180,11 @@ public class CRTSCameraController : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (CTutorial.Blocking)
+        {
+            return;
+        }
+
         if (!ReferenceEquals(_followUnit, null) && (_followUnit == null || !_followUnit.isActiveAndEnabled || !_followUnit.IsAlive ||
             _followUnit.Retreating || _followUnit.SpawnVersion != _followVersion))
         {

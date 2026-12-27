@@ -11,7 +11,7 @@ public sealed partial class CConstructionHud
     private static readonly string[] Descriptions =
     {
         "정착지를 관리할 대장 한 명을 임명합니다.", "부하를 충원합니다. 부대와 전초기지에 배정되지 않은 부하는 예비대로 대기합니다.",
-        "중앙 밖 아군 근처에 새 정착지를 세웁니다. 탑 위 토끼는 [K46] 없이도 자동 공격합니다.", "신단 주변에만 건설합니다. 작물을 재배하고 [K53] 안의 주택·보스 홀 출신 유닛의 최대 체력을 높입니다.",
+        "중앙 밖 아군 근처에 새 정착지를 세웁니다. 탑 위 토끼는 [K46] 없이도 자동 공격합니다.", "신단 주변에만 건설합니다. 작물을 재배하고 [K53] 안의 주택·대장 관저·의료소 출신 유닛의 최대 체력을 높입니다.",
         "[K54]로 아군의 체력을 회복하고 [K52]로 체력 재생을 높입니다.", "[K56]으로 무기를 강화합니다. [K57]는 같은 정착지에서 새로 충원되는 부하에게 적용됩니다."
     };
 
@@ -43,6 +43,7 @@ public sealed partial class CConstructionHud
     [SerializeField] private GameObject _upgradeLight, _demolitionLight;
     private Func<string> _hover;
     private RectTransform _hoverTarget;
+    internal bool IsHovering(RectTransform target) => target != null && _hoverTarget == target;
     private bool _portraitTip;
     private SOKeywordCatalog.EPanel _hoverKind;
     private CRecruitmentBuilding _tipPost;
@@ -159,7 +160,10 @@ public sealed partial class CConstructionHud
                     _construction.Cancel();
                 }
 
-                _shrine.Upgrade();
+                if (Tutorial == null || !Tutorial.BeforeUpgrade())
+                {
+                    _shrine.Upgrade();
+                }
             }
         });
 
@@ -232,13 +236,14 @@ public sealed partial class CConstructionHud
         {
             _pauseButton.onClick.AddListener(() =>
             {
+                CSoundManager.Bank?.Click.Play();
                 _manualPause = !_manualPause;
                 PauseForReward(_shrine.Choosing || _shrine.Cleared);
                 _nextRefresh = 0;
             });
             Bind((RectTransform)_pauseButton.transform, () => _manualPause ? "다시 재생" : "일시정지");
             BindTool(_upgradeTool, EBuildingTool.Upgrade, "업그레이드\nShift + 클릭으로 모든 정착지의 같은 종류·같은 레벨 건물을 한 단계 강화합니다.\n강화 가능한 건물만 포함 · 우클릭 종료");
-            BindTool(_demolitionTool, EBuildingTool.Demolish, "연속 철거\n클릭 즉시 건설·강화 비용을 전액 돌려받습니다.\n보스 홀·전초기지 제외 · 우클릭 종료");
+            BindTool(_demolitionTool, EBuildingTool.Demolish, "연속 철거\n클릭 즉시 건설·강화 비용을 전액 돌려받습니다.\n대장 관저·전초기지 제외 · 우클릭 종료");
         }
         BindRewards();
         Bind((RectTransform)_upgrade.transform, UpgradeTip, kind: SOKeywordCatalog.EPanel.Upgrade);
@@ -306,9 +311,18 @@ public sealed partial class CConstructionHud
         });
     }
 
+    internal CTutorial Tutorial;
+    private bool _dialoguePaused;
+
+    internal void PauseDialogue(bool pause)
+    {
+        _dialoguePaused = pause;
+        PauseForReward(_shrine != null && (_shrine.Choosing || _shrine.Cleared));
+    }
+
     private void PauseForReward(bool pause)
     {
-        pause |= _manualPause || _construction.StudiesOpen;
+        pause |= _dialoguePaused || _manualPause || _construction.StudiesOpen;
 
         if (_paused == pause)
         {
@@ -373,7 +387,7 @@ public sealed partial class CConstructionHud
         _noticeUntil = Time.unscaledTime + 3;
     }
 
-    private void ShowPostTip(CRecruitmentBuilding post, Vector2 pointer)
+    private void ShowWorldTip(CRecruitmentBuilding post, Vector2 pointer, bool exchange)
     {
         RectTransform root = (RectTransform)transform;
         Camera camera = _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
@@ -383,13 +397,8 @@ public sealed partial class CConstructionHud
         {
             _tipPost = post;
             _tipGuardCount = post.AssignedGuards;
-            (int toSquad, int toPost) = post.TransferGuards(_selection.SelectedUnits,
-                CPathableGridHandler.Instance.Navigation, false);
-            string action = toSquad > 0 ? $"전초기지 → 대장 부대  {toSquad}명 충원" :
-                toPost > 0 ? $"대장 부대 → 전초기지  {toPost}명 충원" :
-                post.IsRestoring ? "이동만 가능 · 자력 복구 중" :
-                post.IsRuined ? "이동만 가능 · 전초기지 파손" : "이동만 가능 · 충원 0명";
-            _postTipSize = _tip.Show($"전초기지   주둔병 {post.AssignedGuards}/{post.GuardCapacity}명\n우클릭   {action}", root.rect.size);
+            string action = exchange ? "" : post.IsRestoring ? "이동 · 자력 복구 중" : post.IsRuined ? "이동 · 전초기지 파손" : "이동";
+            _postTipSize = _tip.Show(exchange ? _construction.ExchangeInfo() : $"전초기지   주둔병 {post.AssignedGuards}/{post.GuardCapacity}명\n우클릭   {action}", root.rect.size);
         }
 
         float x = local.x - root.rect.xMin + 18;
@@ -415,6 +424,12 @@ public sealed partial class CConstructionHud
         {
             bool visible = !_shrine.Choosing && !_shrine.Cleared && !_construction.HasPendingBossChoice && !_construction.PolicyOpen;
             _pauseButton.gameObject.SetActive(visible);
+
+            if (_studyShortcut != null)
+            {
+                _studyShortcut.interactable = visible && StudyTarget() != null;
+            }
+
             _upgradeTool.gameObject.SetActive(visible);
             _demolitionTool.gameObject.SetActive(visible);
             _pauseGlyph.text = _manualPause ? "\uE13F" : "\uE131";
@@ -431,8 +446,9 @@ public sealed partial class CConstructionHud
         }
 
         bool showTip = allowTip && _hoverTarget != null;
+        bool exchange = _construction.ExchangeHover != null;
         CRecruitmentBuilding post = allowTip && !showTip && CPathableGridHandler.HasInstance
-            ? _selection.HoveredPost : null;
+            ? _construction.ExchangeHover ?? _selection.HoveredPost : null;
         _tip.Panel.gameObject.SetActive(post != null || (showTip && !_portraitTip));
         bool compact = showTip && _portraitTip && !_detailHeld && _summary != null;
         if (_summary != null)
@@ -443,7 +459,7 @@ public sealed partial class CConstructionHud
 
         if (post != null)
         {
-            ShowPostTip(post, _selection.PointerPosition);
+            ShowWorldTip(post, _selection.PointerPosition, exchange);
         }
         else
         {

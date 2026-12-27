@@ -291,6 +291,7 @@ public sealed partial class CRecruitmentBuilding
         }
         _crisisEnd = 0;
         CGameplayStats.Active?.PostLost(this);
+        CSoundManager.Bank?.OutpostLost.Play();
         IsRuined = true;
         _emergencyTicks = 0;
         _partner?.gameObject.SetActive(false);
@@ -400,6 +401,7 @@ public sealed partial class CRecruitmentBuilding
             PostStats?.Restored(CGameplayStats.Active.Now);
             CGameplayStats.Active.Record("복구 완료", PostStats?.Name, Level);
         }
+        CSoundManager.Bank?.OutpostRestored.Play();
         IsRuined = false;
         Settlement.RefreshPosts();
         _village.RefreshSunpatches();

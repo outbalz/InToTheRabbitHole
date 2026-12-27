@@ -10,6 +10,35 @@ public class CUnitMovementCotroller : MonoBehaviour
 
     #region private var
     private bool _isMoving = false;
+    private Vector3 _pushStart;
+    private float _pushElapsed, _pushDuration;
+    internal bool Pushing => _pushDuration > 0;
+    internal Vector3 PushDestination => _targetPos;
+    internal float PushRemaining => _pushDuration - _pushElapsed;
+
+    internal void PushTo(Vector3 end)
+    {
+        _pushStart = transform.position;
+        _pushElapsed = 0;
+        _pushDuration = Mathf.Clamp(Vector3.Distance(_pushStart, end) / 14f, .08f, .15f);
+        _targetPos = end;
+        _isMoving = true;
+        PlanarSpeed = 0;
+    }
+
+    private void AdvancePush()
+    {
+        _pushElapsed += Time.deltaTime;
+        float remaining = Mathf.Clamp01(1 - _pushElapsed / _pushDuration);
+        transform.position = Vector3.Lerp(_targetPos, _pushStart, remaining * remaining);
+        OnPositionChanged?.Invoke();
+
+        if (remaining <= 0)
+        {
+            StopMoving();
+            OnReachTargetPos?.Invoke();
+        }
+    }
     #endregion
 
     #region property
@@ -23,6 +52,12 @@ public class CUnitMovementCotroller : MonoBehaviour
     public void Update()
     {
         PlanarSpeed = 0f;
+
+        if (Pushing)
+        {
+            AdvancePush();
+            return;
+        }
 
         if (_isMoving)
         {
@@ -83,7 +118,7 @@ public class CUnitMovementCotroller : MonoBehaviour
         Vector3 direction = position - transform.position;
         direction.y = 0f;
 
-        if (direction.sqrMagnitude < 0.0001f || _rotationSpeed <= 0f)
+        if (Pushing || direction.sqrMagnitude < 0.0001f || _rotationSpeed <= 0f)
         {
             return true;
         }
@@ -108,6 +143,7 @@ public class CUnitMovementCotroller : MonoBehaviour
 
     public void StopMoving()
     {
+        _pushDuration = _pushElapsed = 0;
         _isMoving = false;
         PlanarSpeed = 0f;
     }

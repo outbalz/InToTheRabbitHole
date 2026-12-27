@@ -144,6 +144,12 @@ public class CInputDispatcher : CSingletonDontDstroyAtLoad<CInputDispatcher>
         return action != null;
     }
 
+    public static bool Pressed(string name) =>
+        HasInstance && Instance.TryGetAction(name, out InputAction action) && action.WasPressedThisFrame();
+
+    public static bool Held(string name) =>
+        HasInstance && Instance.TryGetAction(name, out InputAction action) && action.IsPressed();
+
     public void ToggleAction(string actionName, bool enable)
     {
 

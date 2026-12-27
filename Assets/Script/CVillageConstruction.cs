@@ -119,10 +119,14 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
         Cancel();
         _selected = index;
+        _nextSnap = 0;
+        _snapNeighbor = null;
         _preview = CreateBuilding(_options[index].Prefab, Vector3.zero, Quaternion.identity, out _previewFootprint);
         _preview.name = "Construction preview";
         _previewFootprint.enabled = false;
         _previewPlot = _previewFootprint.GetComponent<BoxCollider>();
+        // CreateBuilding starts at the origin with identity rotation.
+        _localPlot = new SSettlementPlot(_previewPlot.transform, _previewPlot.center, _previewPlot.size);
         _previewMaterial = CreatePreviewMaterial();
 
         PreparePreview(_preview);
@@ -196,6 +200,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         }
 
         CBossHallOption.SBossCandidate candidate = _bossChoices[index];
+        CSoundManager.Bank?.Appoint.Play();
         _hallAwaitingBoss.AssignBoss(candidate);
         RefreshServices();
         _chosenBosses.Add(candidate.Definition);
@@ -216,6 +221,11 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
     private void Update()
     {
+        if (CTutorial.Blocking)
+        {
+            return;
+        }
+
         TickReservations();
         TickPolicies();
         TickServices();
@@ -232,7 +242,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
             return;
         }
 
-        if (_cancel.WasPressedThisFrame() || Keyboard.current?.escapeKey.wasPressedThisFrame == true)
+        if (_cancel.WasPressedThisFrame() || CInputDispatcher.Pressed("Escape"))
         {
             Cancel();
             return;
@@ -257,6 +267,13 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         if (Tool != EBuildingTool.None)
         {
             Vector2 pointer = _pointer.ReadValue<Vector2>();
+            if (Tool == EBuildingTool.Exchange)
+            {
+                UpdateExchange(!overUi && _view.pixelRect.Contains(pointer) ? PickExchange(pointer) : null,
+                    _confirm.WasPressedThisFrame(), _confirm.WasReleasedThisFrame());
+                return;
+            }
+
             CRecruitmentBuilding target = !overUi && _view.pixelRect.Contains(pointer)
                 ? PickBuilding(_view.ScreenPointToRay(pointer), Mathf.Infinity) : null;
             UpdateTool(target, _confirm.WasPressedThisFrame(), _confirm.WasReleasedThisFrame(), _shift?.IsPressed() == true);
@@ -264,6 +281,101 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         }
 
         UpdatePlacement(_pointer.ReadValue<Vector2>(), _confirm.WasPressedThisFrame(), _confirm.WasReleasedThisFrame(), overUi);
+    }
+
+    [SerializeField, Range(0, 8), InspectorName("건설 스냅 반경 (m)")]
+    private float _snapDistance = 5.5f;
+    private readonly List<(float Score, int Index)> _snapCells = new();
+    private Vector3 _snapOrigin, _snapResult;
+    private float _nextSnap;
+    private CRecruitmentBuilding _snapNeighbor;
+
+    private Vector3 SnapPlacement(Vector3 ground, Vector2 pointer)
+    {
+        Transform preview = _preview.transform;
+        preview.SetPositionAndRotation(ground, PlacementRotation(ground));
+        if (CanBuild())
+        {
+            _nextSnap = 0;
+            return ground;
+        }
+
+        CGrid<bool> grid = CPathableGridHandler.Grid;
+        CRecruitmentBuilding neighbor = PickBuilding(_view.ScreenPointToRay(pointer), _view.farClipPlane);
+        if (neighbor == null)
+        {
+            foreach (CRecruitmentBuilding building in _built)
+            {
+                if (building != null && CNavigationScheduler.PlanarDistanceSquared(
+                    building.Plot.ClosestPoint(ground), ground) < .001f)
+                {
+                    neighbor = building;
+                    break;
+                }
+            }
+        }
+
+        if (ground == _snapOrigin && _snapNeighbor == neighbor && Time.unscaledTime < _nextSnap)
+        {
+            preview.SetPositionAndRotation(_snapResult, PlacementRotation(_snapResult));
+            if (_snapResult == ground || CanBuild())
+            {
+                return _snapResult;
+            }
+        }
+
+        _snapOrigin = _snapResult = ground;
+        _snapNeighbor = neighbor;
+        _nextSnap = Time.unscaledTime + .2f;
+        _snapCells.Clear();
+        grid.GetXY(ground, out int cx, out int cy);
+        int reach = Mathf.CeilToInt(_snapDistance / grid.CellSize);
+        Vector3 shrine = ShrineCenter;
+        float radius = neighbor == null ? 0 : Mathf.Sqrt(CNavigationScheduler.PlanarDistanceSquared(
+            neighbor.transform.position, shrine));
+
+        for (int y = Mathf.Max(0, cy - reach); y <= Mathf.Min(grid.Height - 1, cy + reach); y++)
+        {
+            for (int x = Mathf.Max(0, cx - reach); x <= Mathf.Min(grid.Width - 1, cx + reach); x++)
+            {
+                if (!grid[x, y] || (x == cx && y == cy))
+                {
+                    continue;
+                }
+
+                Vector3 point = grid.GetWorldPosition(x, y);
+                float score = CNavigationScheduler.PlanarDistanceSquared(point, ground);
+                if (score > _snapDistance * _snapDistance)
+                {
+                    continue;
+                }
+
+                if (neighbor != null)
+                {
+                    float gap = Mathf.Abs(Mathf.Sqrt(CNavigationScheduler.PlanarDistanceSquared(point, shrine)) - radius);
+                    if (gap > grid.CellSize * .75f)
+                    {
+                        score += _snapDistance * _snapDistance;
+                    }
+                }
+
+                _snapCells.Add((score, y * grid.Width + x));
+            }
+        }
+
+        // Index breaks equal-distance ties without switching sides on successive frames.
+        _snapCells.Sort();
+        foreach ((float _, int index) in _snapCells)
+        {
+            Vector3 point = grid.GetWorldPosition(index % grid.Width, index / grid.Width);
+            preview.SetPositionAndRotation(point, PlacementRotation(point));
+            if (CanBuild())
+            {
+                _snapResult = point;
+                break;
+            }
+        }
+        return _snapResult;
     }
 
     private void UpdatePlacement(Vector2 pointer, bool pressed, bool released, bool overUi)
@@ -284,6 +396,11 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         {
             _preview.SetActive(false);
             return;
+        }
+
+        if (!_pressed && onGround && _snapDistance > 0f && CanPlaceNew(_selected))
+        {
+            ground = SnapPlacement(ground, pointer);
         }
 
         if (!_pressed && pressed && onGround)
@@ -451,7 +568,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
         if (price < Cost(_selected))
         {
-            PlacementMessage = $"{(_options[_selected] is COutpostOption ? "증설 할인" : "보스 홀 할인")} · {CResourceText.Carrot} {Cost(_selected)} → {price}    {PlacementMessage}";
+            PlacementMessage = $"{(_options[_selected] is COutpostOption ? "증설 할인" : "대장 관저 할인")} · {CResourceText.Carrot} {Cost(_selected)} → {price}    {PlacementMessage}";
         }
 
         return valid;
@@ -600,6 +717,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
         _wallet.Shrine?.RecordFacility(recruitment.TypeIndex);
         _built.Add(recruitment);
+        CSoundManager.Bank?.Build.Play();
         CGameplayStats.Active?.Record("건설", ((SOShrineRewards.EBuilding)recruitment.TypeIndex).ToString(), paid);
         recruitment.RefreshRoof();
         InvalidateGround();
@@ -644,6 +762,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         building.gameObject.SetActive(false);
         RefreshServices();
         _wallet.Grant(building.Refund, "철거 환불");
+        CSoundManager.Bank?.Demolish.Play();
         CGameplayStats.Active?.Record("철거", ((SOShrineRewards.EBuilding)building.TypeIndex).ToString(), building.Level);
         Destroy(building.gameObject);
         return true;
@@ -744,6 +863,8 @@ public sealed partial class CVillageConstruction : MonoBehaviour
     public void Cancel()
     {
         Tool = EBuildingTool.None;
+        _exchangeFrom = null;
+        ExchangeHover = null;
         _toolPress = null;
         _upgradeBatch.Clear();
         ClearRanges();

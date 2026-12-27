@@ -42,6 +42,7 @@ public sealed partial class CUnitStats
     }
 
     private List<CBonus> _bonuses;
+    private SStudyTag _preventTag, _barrierTag, _lastTag;
     private string _preventSource, _barrierSource;
     private float _prevent, _preventEnd, _barrier, _barrierEnd, _last, _lastEnd;
     private float _markEnd, _markPercent, _rallyEnd, _nextRage, _nextProtect, _nextStudy;
@@ -78,6 +79,8 @@ public sealed partial class CUnitStats
         _hall = null;
         _front = null;
         _studyShields = _studyExpiry = null;
+        _shieldTags = null;
+        _preventTag = _barrierTag = _lastTag = default;
         _village = null;
         _shrine = null;
         if (_clouds != null)
@@ -209,7 +212,7 @@ public sealed partial class CUnitStats
 
     internal float Absorb(float damage)
     {
-        void Use(ref float shield, float until, string source)
+        void Use(ref float shield, float until, string source, SStudyTag study)
         {
             if (until > Time.time)
             {
@@ -219,6 +222,7 @@ public sealed partial class CUnitStats
 
                 if (absorbed > 0 && source != null)
                 {
+                    CGameplayStats.Active?.StudyShield(study, absorbed, true);
                     CGameplayStats.Active?.Add("보호막 흡수량", source, absorbed);
                 }
             }
@@ -228,24 +232,24 @@ public sealed partial class CUnitStats
         bool prevented = _prevent > 0;
         if (_barrierEnd < _preventEnd)
         {
-            Use(ref _barrier, _barrierEnd, _barrierSource);
-            Use(ref _prevent, _preventEnd, _preventSource);
+            Use(ref _barrier, _barrierEnd, _barrierSource, _barrierTag);
+            Use(ref _prevent, _preventEnd, _preventSource, _preventTag);
         }
         else
         {
-            Use(ref _prevent, _preventEnd, _preventSource);
-            Use(ref _barrier, _barrierEnd, _barrierSource);
+            Use(ref _prevent, _preventEnd, _preventSource, _preventTag);
+            Use(ref _barrier, _barrierEnd, _barrierSource, _barrierTag);
         }
 
         if (covered && _barrier <= 0 && _protector != null && _protector.SpawnVersion == _protectorVersion && _protector.Stats._hall?.Rank(45) > 0)
         {
-            ResearchBarrier(8,25,4);
+            ResearchBarrier(8,25,4, Tag(_protector.Stats._hall, 45));
         }
         if (prevented && _prevent <= 0 && _training.Aid)
         {
             Bonus(R.Prevent,EStatType.DamageReduction,20,2);
         }
-        Use(ref _last, _lastEnd, _owner.Definition?.DisplayName);
+        Use(ref _last, _lastEnd, _owner.Definition?.DisplayName, _lastTag);
         return damage;
     }
 
@@ -274,7 +278,7 @@ public sealed partial class CUnitStats
                     int left = 2;
                     foreach (CUnitManager ally in Nearby(3))
                     {
-                        ally.Health.Heal(20);
+                        ally.Health.Heal(20, Tag(leader._hall, 48));
                         if (--left == 0)
                         {
                             break;
@@ -312,7 +316,7 @@ public sealed partial class CUnitStats
                 yield break;
             }
 
-            _owner.Health.Heal(rules.SnackHeal);
+            _owner.Health.Heal(rules.SnackHeal, Tag(RewardStudies[(int)R.Snack]));
         }
     }
 
@@ -358,7 +362,7 @@ public sealed partial class CUnitStats
         }
 
         _nextProtect = Time.time + Settings.ProtectCooldown;
-        ResearchBarrier(9,_team.Guards * (20 + 2*_hall.Rank(52))*_hall.Rank(50),6);
+        ResearchBarrier(9,_team.Guards * (20 + 2*_hall.Rank(52))*_hall.Rank(50),6, Tag(50));
 
         foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
         {
@@ -387,7 +391,7 @@ public sealed partial class CUnitStats
                 if (_hall.Rank(47)>0 && Time.time >= _training.Last)
                 {
                     _training.Last = Time.time + 1;
-                    _owner.Health.Heal(20);
+                    _owner.Health.Heal(20, Tag(47));
                 }
             }
         }
@@ -402,7 +406,10 @@ public sealed partial class CUnitStats
             _training.Recast = Time.time + 5;
             CGameplayStats.Active?.Add("보상 발동", nameof(R.Last), 1);
             CGameplayStats.Active?.Add("보호막 생성량", _owner.Definition.DisplayName, _last);
+            _lastTag = Tag(RewardStudies[(int)R.Last]);
+            CGameplayStats.Active?.StudyShield(_lastTag, _last, false);
             _lastEnd = Time.time + 6;
+            CCombatParticles.Barrier(_owner);
         }
     }
 

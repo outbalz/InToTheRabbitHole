@@ -1,0 +1,331 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4fb4f145fcf00ad498eb4ef3f0ab4dec, type: 3}
+  m_Name: SoundBank
+  m_EditorClassIdentifier: Assembly-CSharp::SOSoundBank
+  Village: {fileID: 0}
+  BossBattle: {fileID: 0}
+  BossWarning:
+    Clips:
+    - {fileID: 8300000, guid: 0d7c3a70e8da7a446869c271d2c835b1, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.85
+    Interval: 3
+    Priority: 3
+  BossArrival:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.8
+    Interval: 3
+    Priority: 3
+  BossDefeat:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.75
+    Interval: 0.6
+    Priority: 3
+  ShrineHit:
+    Clips:
+    - {fileID: 8300000, guid: 7d50045e2dade3d4a97a70d82640ee77, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.85
+    Interval: 3
+    Priority: 3
+  Demotion:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.8
+    Interval: 2
+    Priority: 3
+  OutpostLost:
+    Clips:
+    - {fileID: 8300000, guid: d1bd121682b665e44bc51d7324bcb98e, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.8
+    Interval: 1
+    Priority: 3
+  OutpostRestored:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.65
+    Interval: 1
+    Priority: 2
+  LeaderDown:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.75
+    Interval: 0.8
+    Priority: 3
+  LeaderReturn:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.5
+    Interval: 1
+    Priority: 2
+  Victory:
+    Clips:
+    - {fileID: 8300000, guid: 183c2229ccac1d848825c1d21daa8e65, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 1
+    Interval: 5
+    Priority: 3
+  Wave:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.4
+    Interval: 6
+    Priority: 2
+  Build:
+    Clips:
+    - {fileID: 8300000, guid: 9203b67b6b6019c438f816db69b64181, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.7
+    Interval: 0.12
+    Priority: 2
+  Upgrade:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.7
+    Interval: 0.12
+    Priority: 2
+  Demolish:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.7
+    Interval: 0.12
+    Priority: 2
+  Appoint:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.7
+    Interval: 0.12
+    Priority: 2
+  LeaderResearch:
+    Clips:
+    - {fileID: 8300000, guid: 40d5a0bd997f67f4f9d542eae195bfd5, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.7
+    Interval: 0.12
+    Priority: 2
+  ArmoryResearch:
+    Clips:
+    - {fileID: 8300000, guid: aa93c9948016fdd479b5f87f130f5d1d, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.7
+    Interval: 0.12
+    Priority: 2
+  ShrineUp:
+    Clips:
+    - {fileID: 8300000, guid: 5358672ac1e38854b801486de18c5d59, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.8
+    Interval: 0.5
+    Priority: 2
+  Reward:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.7
+    Interval: 0.12
+    Priority: 2
+  Click:
+    Clips:
+    - {fileID: 8300000, guid: e3970f92e4bab50498cccd3763e75095, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.5
+    Interval: 0.06
+    Priority: 2
+  Select:
+    Clips:
+    - {fileID: 8300000, guid: ad7acbe5eec6cb140accc0f2db88ba00, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.5
+    Interval: 0.12
+    Priority: 2
+  Move:
+    Clips:
+    - {fileID: 8300000, guid: 71d7af9fcb6c70d4582b2a3f9397845d, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.48
+    Interval: 0.12
+    Priority: 2
+  AttackMove:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.55
+    Interval: 0.12
+    Priority: 2
+  Hold:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.5
+    Interval: 0.12
+    Priority: 2
+  Rifle:
+    Clips:
+    - {fileID: 8300000, guid: 042491431ef848541aa9c7ed36b6b930, type: 3}
+    - {fileID: 8300000, guid: c904f307f82cd71448cb6055de0a00ee, type: 3}
+    - {fileID: 8300000, guid: b8dca95f95dba524d8d004ae2accc418, type: 3}
+    - {fileID: 8300000, guid: c53d403e93bd22e43a648730d390f01b, type: 3}
+    RandomClip: 1
+    RandomPitch: 1
+    MinPitch: 0.94
+    MaxPitch: 1.06
+    Volume: 0.28
+    Interval: 0.13
+    Priority: 1
+  Pistol:
+    Clips:
+    - {fileID: 8300000, guid: 1b84ade60055efa488d3d99972add552, type: 3}
+    - {fileID: 8300000, guid: 40074168f13c4c6409b267f11bb0f139, type: 3}
+    - {fileID: 8300000, guid: aead7b19a38b2d64da080e387ae8ed72, type: 3}
+    - {fileID: 8300000, guid: fda68c9abe4dc694d931fc5cc274a3ab, type: 3}
+    RandomClip: 1
+    RandomPitch: 1
+    MinPitch: 0.94
+    MaxPitch: 1.06
+    Volume: 0.28
+    Interval: 0.13
+    Priority: 1
+  PistolUnits:
+  - {fileID: 11400000, guid: bb734c302a18e5740bdf224dc864ddd9, type: 2}
+  - {fileID: 11400000, guid: d2723c1869b55cf47a35e6e8e234c1af, type: 2}
+  - {fileID: 11400000, guid: ae8429fb9a2e8ab42a173e65889a567c, type: 2}
+  Automatic:
+    Clips:
+    - {fileID: 8300000, guid: 61d85386376ce224f8041aee3f2a8922, type: 3}
+    - {fileID: 8300000, guid: 3eea361389fb34c42a9705dbf8e25dbf, type: 3}
+    - {fileID: 8300000, guid: b7064c6f91c98964bbd73c4d040139c5, type: 3}
+    - {fileID: 8300000, guid: 592ebb2c3e529c84f9b0f03f87a55863, type: 3}
+    - {fileID: 8300000, guid: 9a8c873883b472c4b9aa4b0fe993a5c6, type: 3}
+    - {fileID: 8300000, guid: aebe01a4ed4f3f74489d401b959d30a3, type: 3}
+    - {fileID: 8300000, guid: 84f7f552f40cf874384f64d416ed5e86, type: 3}
+    - {fileID: 8300000, guid: a3fc700f4bc92d547850abf13b8294cf, type: 3}
+    RandomClip: 1
+    RandomPitch: 1
+    MinPitch: 0.96
+    MaxPitch: 1.04
+    Volume: 0.22
+    Interval: 0.09
+    Priority: 1
+  Shotgun:
+    Clips:
+    - {fileID: 8300000, guid: c95a3689cc6b1d247b2ca04aabd56428, type: 3}
+    - {fileID: 8300000, guid: b2290c99f89ce7d4aa9bd0e52e8d4430, type: 3}
+    - {fileID: 8300000, guid: 877f9ec88c359ca449c0160fd8507744, type: 3}
+    - {fileID: 8300000, guid: 1de5041ebebfb9c4bbebeb0507e0535f, type: 3}
+    RandomClip: 1
+    RandomPitch: 1
+    MinPitch: 0.92
+    MaxPitch: 1.05
+    Volume: 0.32
+    Interval: 0.18
+    Priority: 1
+  Melee:
+    Clips:
+    - {fileID: 8300000, guid: 7e8fb5fd71817f948b472e2b11d0feda, type: 3}
+    RandomClip: 1
+    RandomPitch: 1
+    MinPitch: 0.88
+    MaxPitch: 1.12
+    Volume: 0.26
+    Interval: 0.16
+    Priority: 1
+  Skill:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.42
+    Interval: 0.45
+    Priority: 1
+  Heal:
+    Clips: []
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.38
+    Interval: 0.6
+    Priority: 1

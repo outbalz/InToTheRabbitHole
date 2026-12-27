@@ -356,6 +356,13 @@ public class CUnitCombatController : MonoBehaviour
         }
         _readyToAttackAt = now + _weapon.Cooldown;
 
+        SOSoundBank sounds = CSoundManager.Bank;
+
+        if (sounds != null)
+        {
+            sounds.AttackSound(_unit.Definition, _weapon).PlayAt(transform.position);
+        }
+
         _unit.Animation?.PlayWeaponState(EUnitCombatState.Attack, immediate: _weapon.AutomaticFire);
 
         if (_shrineTarget != null)

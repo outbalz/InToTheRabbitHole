@@ -47,7 +47,17 @@ internal readonly struct SUnitHit
         }
         else
         {
-            target.Health.ApplyDamage(damage, source);
+            // Share of post-armor shot power from StudyShot only. Excludes attack speed and other buffs.
+            float share = 0;
+
+            if (CGameplayStats.Active != null && source != null && baseDamage > 0 &&
+                (boost != 1 || extra != 0 || penetration != _settings.ArmorPenetration))
+            {
+                float ordinary = target.Health.ArmorDamage(_settings.AttackPower, _settings.ArmorPenetration, out _);
+                share = Mathf.Clamp01(1 - ordinary / baseDamage);
+            }
+
+            target.Health.ApplyShot(damage, source, share);
             if (!target.IsAlive && source != null && source.IsAlive)
             {
                 source.Stats.StudySplash(target);

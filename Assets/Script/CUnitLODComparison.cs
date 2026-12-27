@@ -31,39 +31,37 @@ public sealed class CUnitLODComparison : MonoBehaviour
 
     private void Update()
     {
-        Keyboard keys = Keyboard.current;
-
-        if (keys != null)
+        if (CInputDispatcher.HasInstance)
         {
 
-            if (keys.digit0Key.wasPressedThisFrame || keys.digit1Key.wasPressedThisFrame ||
-                keys.digit2Key.wasPressedThisFrame || keys.digit3Key.wasPressedThisFrame)
+            int mode = CInputDispatcher.Pressed("LOD0") ? 0 : CInputDispatcher.Pressed("LOD1") ? 1 :
+                CInputDispatcher.Pressed("LOD2") ? 2 : CInputDispatcher.Pressed("LOD3") ? 3 : -1;
+            if (mode >= 0)
             {
-                _mode = keys.digit1Key.wasPressedThisFrame ? 1 : keys.digit2Key.wasPressedThisFrame ? 2 :
-                    keys.digit3Key.wasPressedThisFrame ? 3 : 0;
+                _mode = mode;
                 _clock = 0f;
                 _last = -1;
             }
 
-            if (keys.spaceKey.wasPressedThisFrame)
+            if (CInputDispatcher.Pressed("Space"))
             {
                 _paused = !_paused;
                 _last = -1;
             }
 
-            if (keys.rightArrowKey.wasPressedThisFrame)
+            if (CInputDispatcher.Pressed("LODStep"))
             {
                 _paused = true;
                 _clock += 1f / 30f;
                 _last = -1;
             }
 
-            if (keys.hKey.wasPressedThisFrame)
+            if (CInputDispatcher.Pressed("LODLabels"))
             {
                 Labels.enabled = !Labels.enabled;
             }
 
-            if (keys.rKey.wasPressedThisFrame)
+            if (CInputDispatcher.Pressed("LODReset"))
             {
                 _yaw = 0f;
                 View.transform.position = _home;

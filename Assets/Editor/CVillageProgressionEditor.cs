@@ -100,7 +100,6 @@ public sealed class CBuildingProgressionEditor : Editor
         switch (type)
         {
             case EFacility.Infirmary:
-                Draw(settings, "MedicSign", "의무병 머리 위 표식");
                 break;
             case EFacility.BossHall:
                 Draw(settings, "SupportCapacity", "기본 부대 정원");

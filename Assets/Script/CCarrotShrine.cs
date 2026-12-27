@@ -152,6 +152,8 @@ public sealed class CCarrotShrine : MonoBehaviour
         CUnitHealth.EnemyDefeated -= OnKill;
     }
 
+    internal event System.Action BossKilled;
+
     private void OnKill(CUnitManager unit)
     {
 
@@ -165,8 +167,18 @@ public sealed class CCarrotShrine : MonoBehaviour
 
         if (boss)
         {
+            BossKilled?.Invoke();
             CGameplayStats.Active?.Record("보스 처치", unit.Definition.DisplayName);
             Cleared = AtMaximum && !BossActive;
+            if (Cleared)
+            {
+                CSoundManager.Bank?.Victory.Play();
+            }
+            else
+            {
+                CSoundManager.Bank?.BossDefeat.Play();
+            }
+
             Notice?.Invoke($"{unit.Definition.DisplayName} 처치");
         }
         else if (Progress >= Required)
@@ -193,6 +205,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
         CGameplayStats.Active?.Leave("승급");
         Level++;
+        CSoundManager.Bank?.ShrineUp.Play();
         WavesStarted = 0;
         _waves?.CheckMilestone();
         Progress = AtMaximum ? Required : 0;
@@ -350,6 +363,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
         CRule reward = _offers[index];
         string label = $"{reward.Title} · {Offer(index)}";
+        CSoundManager.Bank?.Reward.Play();
         CGameplayStats.Active?.Record("보상 선택", reward.Title);
         _offers.Clear();
 
@@ -455,6 +469,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
         CGameplayStats.Active?.Combat("중앙");
         CGameplayStats.Active?.EnemyImpact(attacker, Mathf.Min(Progress, damage), shrine: true);
+        CSoundManager.Bank?.ShrineHit.Play();
         CGameplayStats.Active?.Record("신단 피격", "", damage);
         Progress = Mathf.Max(0, Progress - damage);
 
@@ -464,6 +479,7 @@ public sealed class CCarrotShrine : MonoBehaviour
             {
                 CGameplayStats.Active?.Leave("강등");
                 Level--;
+                CSoundManager.Bank?.Demotion.Play();
                 WavesStarted = 0;
                 Progress = Mathf.RoundToInt(Required * _afterDemotion);
                 CGameplayStats.Active?.Enter();

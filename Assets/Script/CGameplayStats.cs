@@ -78,6 +78,7 @@ internal sealed partial class CGameplayStats
 
     private void Begin()
     {
+        CloseFirepowerVisit();
         _visit++;
         _level = _shrine.Level;
         _initial = _peak = _wallet.Balance;
@@ -681,6 +682,12 @@ internal sealed partial class CGameplayStats
 
         foreach (CRecruitmentBuilding hall in _village.Buildings)
         {
+            if (hall != null && hall.HallSettings != null && hall.BossDefinition != null)
+            {
+                Investment(hall.BossDefinition.DisplayName);
+                Firepower(hall.BossDefinition.DisplayName);
+            }
+
             if (hall != null && hall.LiveBoss is CUnitManager leader &&
                 _leaderCombat.TryGetValue((leader.GetInstanceID(), leader.SpawnVersion), out double until) && now <= until)
             {
@@ -792,6 +799,7 @@ internal sealed partial class CGameplayStats
             SaveRefills();
             SavePosts();
             SaveMedics();
+            SaveResearch();
             SaveLine();
             File.WriteAllText(Path.Combine(Folder, "support_deaths.csv"), _supportDeaths.ToString(), Utf8);
             string events = Path.Combine(Folder, "events.csv");

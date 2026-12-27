@@ -16,9 +16,12 @@ public sealed partial class CUnitStats
             float available = Mathf.Max(0, Settings.BarrierCap - existing);
             stats._prevent = Mathf.Min(30, excess * .6f) + 15 * _hall.Rank(47);
             stats._training.Aid = _hall.Rank(43) > 0;
+            stats._preventTag = Tag(RewardStudies[(int)R.Prevent]);
+            CGameplayStats.Active?.StudyShield(stats._preventTag, stats._prevent, false);
             stats._preventSource = _owner.Definition.DisplayName;
             CGameplayStats.Active?.Add("보호막 생성량", stats._preventSource, stats._prevent);
             stats._preventEnd = Time.time + 6 + 3 * _hall.Rank(47);
+            CCombatParticles.Barrier(unit);
         }
     }
 
@@ -35,9 +38,12 @@ public sealed partial class CUnitStats
 
             float existing = stats._preventEnd > Time.time ? stats._prevent : 0;
             stats._barrier = 24 + 3 * _hall.Rank(51);
+            stats._barrierTag = Tag(RewardStudies[(int)R.Barrier]);
+            CGameplayStats.Active?.StudyShield(stats._barrierTag, stats._barrier, false);
             stats._barrierSource = _owner.Definition.DisplayName;
             CGameplayStats.Active?.Add("보호막 생성량", stats._barrierSource, stats._barrier);
             stats._barrierEnd = stats._rallyEnd;
+            CCombatParticles.Barrier(unit);
         }
     }
 
@@ -91,13 +97,13 @@ public sealed partial class CUnitStats
 
     private void HealingPulse(Vector3 center, float radius, float heal, bool clinic = false)
     {
-        Spark(center, radius, 16);
+        CCombatParticles.Medicine(center, radius);
 
         foreach (CUnitManager ally in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
         {
             if (Valid(ally) && ally.TeamId == _owner.TeamId && Distance(center, ally) <= radius * radius)
             {
-                ally.Health.Heal(heal);
+                ally.Health.Heal(heal, Tag(RewardStudies[(int)(clinic ? R.Clinic : R.Medicine)]));
                 if (clinic)
                 {
                     ally.Stats.Bonus(R.Clinic,EStatType.Armor,5,4);
@@ -107,7 +113,7 @@ public sealed partial class CUnitStats
                     ally.Stats.Bonus(R.Medicine,EStatType.DamageReduction,20*_hall.Rank(50),1.05f);
                     if (_hall.Rank(52) > 0 && ally.Stats._fieldEntry <= Time.time)
                     {
-                        ally.Stats.ResearchBarrier(8,15+5*_hall.Rank(52),5);
+                        ally.Stats.ResearchBarrier(8,15+5*_hall.Rank(52),5, Tag(52));
                         ally.Stats._fieldEntry = Time.time + 15;
                     }
                 }
@@ -159,7 +165,7 @@ public sealed partial class CUnitStats
 
             if (Has(R.Comrade) && ally.Leader == _owner && distance <= (_hall.Rank(48)>0 ? 64 : 36))
             {
-                ally.Health.Heal(skill.HealAmount * SkillPower * _hall.Value(41,30,40,50) * 0.01f);
+                ally.Health.Heal(skill.HealAmount * SkillPower * _hall.Value(41,30,40,50) * 0.01f, Tag(41));
                 ally.Stats.Bonus(R.Comrade, EStatType.DamageReduction, reduction * _hall.Value(41,30,40,50) * 0.01f, skill.Effect.Duration);
             }
         }

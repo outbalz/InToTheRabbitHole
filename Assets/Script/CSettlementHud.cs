@@ -149,7 +149,7 @@ public sealed class CSettlementHud : MonoBehaviour
             return;
         }
 
-        if (!available || UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame == true)
+        if (!available || CInputDispatcher.Pressed("Escape"))
         {
             Hide();
             return;

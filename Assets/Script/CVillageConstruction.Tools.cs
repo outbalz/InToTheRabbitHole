@@ -3,7 +3,7 @@ using UnityEngine;
 
 internal enum EBuildingTool
 {
-    None, Upgrade, Demolish
+    None, Upgrade, Demolish, Exchange
 }
 
 public sealed partial class CVillageConstruction
@@ -73,7 +73,7 @@ public sealed partial class CVillageConstruction
         if (demolition)
         {
             PlacementMessage = valid ? $"{target.DisplayName} 철거 · {CResourceText.Carrot} +{target.Refund:N0} 환불 · 우클릭 종료"
-                : "보스 홀과 전초기지는 철거할 수 없습니다";
+                : "대장 관저와 전초기지는 철거할 수 없습니다";
         }
 
         _upgradeShortfall = !demolition && !valid && _upgradeBatch.Count > 0;

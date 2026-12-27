@@ -277,6 +277,7 @@ public class CUnitManager : MonoBehaviour
     {
         if (_role == EUnitNavigationRole.Leader && Stats.Home != null)
         {
+            CSoundManager.Bank?.LeaderDown.Play();
             Stats.Home.RememberDeath(this);
         }
 

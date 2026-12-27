@@ -54,6 +54,16 @@ MonoBehaviour:
   - rid: 4022788063545262169
   - rid: 4022788063545262171
   - rid: 4022788063545262172
+  - rid: 4022788063545262794
+  - rid: 4022788063545262795
+  - rid: 4022788063545262796
+  - rid: 4022788063545262797
+  - rid: 4022788063545262798
+  - rid: 4022788063545262799
+  - rid: 4022788063545262800
+  - rid: 4022788063545262801
+  - rid: 4022788063545262802
+  - rid: 4022788063545262803
   references:
     version: 2
     RefIds:
@@ -102,3 +112,53 @@ MonoBehaviour:
       data:
         _reference: {fileID: -7877070177062127876, guid: 052faaac586de48259a63d0c4782560b, type: 3}
         _actionName: Alt
+    - rid: 4022788063545262794
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: 5510590759035551643, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: Escape
+    - rid: 4022788063545262795
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: 2849788595821651396, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: Tab
+    - rid: 4022788063545262796
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: 7142339549971395579, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: Space
+    - rid: 4022788063545262797
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: -2558815363697884716, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: LOD0
+    - rid: 4022788063545262798
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: 5044580364395315443, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: LOD1
+    - rid: 4022788063545262799
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: 6837590728434851637, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: LOD2
+    - rid: 4022788063545262800
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: -6210192033327624228, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: LOD3
+    - rid: 4022788063545262801
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: 6852771092995236198, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: LODStep
+    - rid: 4022788063545262802
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: -2341745932975266164, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: LODLabels
+    - rid: 4022788063545262803
+      type: {class: CInputActionData, ns: , asm: Assembly-CSharp}
+      data:
+        _reference: {fileID: -5489189796451914576, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+        _actionName: LODReset

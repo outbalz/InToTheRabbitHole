@@ -45,6 +45,7 @@ public sealed partial class CVillageConstruction
 
     internal void Invest(int index)
     {
+        CSoundManager.Bank?.ArmoryResearch.Play();
         ArmoryResearch[index]++;
         _researchOrder[index] = ++CompletedArmoryResearch;
         RefreshServices();

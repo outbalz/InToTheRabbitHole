@@ -83,11 +83,11 @@ public sealed partial class CConstructionHud
             HallDetails(unit.HallBonus, hall?.HallScale ?? 1);
     }
 
-    private static string HallDetails(SOUnitDefinition.CHallBonus bonus, float scale)
+    private static string HallDetails(SOUnitDefinition.CHallBonus bonus, float scale, float? next = null)
     {
         if (bonus == null || (!bonus.AffectsHouse && bonus.CostDiscount == 0))
         {
-            return "\n\n<color=#FFE5AC>보스 홀</color>  추가 효과 없음";
+            return "\n\n<color=#FFE5AC>대장 관저</color>  추가 효과 없음";
         }
 
         System.Collections.Generic.List<string> effects = new();
@@ -96,7 +96,8 @@ public sealed partial class CConstructionHud
         {
             if (value > 0)
             {
-                effects.Add($"{label} +{value*scale:0.##}{suffix}");
+                string change = next.HasValue ? $" → +{value * next.Value:0.##}{suffix}" : "";
+                effects.Add($"{label} +{value * scale:0.##}{suffix}{change}");
             }
         }
 
@@ -112,14 +113,29 @@ public sealed partial class CConstructionHud
             Add("산탄총 공격력", bonus.ShotgunAttackPercent);
         }
 
-        string description = bonus.AffectsHouse ? "주택 출신 부하  " + string.Join(" · ", effects) : "";
+        if (bonus.UnattendedReduction > 0)
+        {
+            float Reduction(float factor) => Mathf.Min(100, bonus.UnattendedReduction * factor);
+            string change = next.HasValue ? $" → -{Reduction(next.Value):0.##}%" : "";
+            effects.Add($"내가 없더라도\n10m 안에 아군 대장이 없을 때 받는 피해 -{Reduction(scale):0.##}%{change}");
+        }
+
+        string recipients = bonus.AffectsMedics ? "주택 부하·의무병  " : "주택 부하  ";
+        string description = bonus.AffectsHouse ? recipients + string.Join(" · ", effects) : "";
 
         if (bonus.CostDiscount > 0)
         {
-            description += (bonus.AffectsHouse ? "\n" : "") + $"정착지 건설·강화 비용 -{Mathf.Clamp(Mathf.RoundToInt(bonus.CostDiscount*scale),0,100)}%";
+            int Discount(float factor) => Mathf.Clamp(Mathf.RoundToInt(bonus.CostDiscount * factor), 0, 100);
+            string change = next.HasValue ? $" → -{Discount(next.Value)}%" : "";
+            description += (bonus.AffectsHouse ? "\n" : "") + $"정착지 건설·강화 비용 -{Discount(scale)}%{change}";
         }
 
-        return $"\n\n<color=#FFE5AC>보스 홀  ·  소속 정착지</color>\n{description}";
+        if (next.HasValue)
+        {
+            return $"\n<color=#FFE5AC>소속 정착지 효과 · 이 대장 관저 기준</color>\n{description}";
+        }
+
+        return $"\n\n<color=#FFE5AC>대장 관저  ·  소속 정착지</color>\n{description}";
     }
 
     private static string LiveStats(CUnitStats stats, CRecruitmentBuilding hall)
@@ -254,6 +270,12 @@ public sealed partial class CConstructionHud
             DescribeLookout(_shownBuilding, _shownBuilding.Level + 1) :
             _shownBuilding.IsHouse ? DescribeHouseUpgrade(_shownBuilding) :
             $"부활 대기시간 ×{step.DelayMultiplier:0.##}   정원 +{step.ExtraSupport}";
+
+        if (_shownBuilding.HallSettings != null && _shownBuilding.BossDefinition != null)
+        {
+            effect += HallDetails(_shownBuilding.Hall, _shownBuilding.HallScale, _shownBuilding.HallScaleAt(_shownBuilding.Level + 1));
+        }
+
         string requirement = _shownBuilding.CanUpgrade ? "" : $"\n{_shownBuilding.UnlockHint}";
         return $"{_shownBuilding.DisplayName} Lv. {_shownBuilding.Level + 1}  ·  {CResourceText.Carrot} {_shownBuilding.UpgradeCost}{requirement}\n{effect}";
     }

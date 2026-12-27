@@ -86,7 +86,7 @@ public sealed partial class CVillageConstruction
     [Header("건물 장식 · 무작위 배치")]
     [SerializeField, InspectorName("건물 주변 자동 장식")] private bool _showDecorations = true;
 
-    [SerializeField, InspectorName("보스 홀")] private CDecorSettings _hallDecorSettings = new(
+    [SerializeField, InspectorName("대장 관저")] private CDecorSettings _hallDecorSettings = new(
         3, EDecorProp.Cart, EDecorProp.Boards, EDecorProp.Rope, EDecorProp.Fence, EDecorProp.Pail, EDecorProp.Cloth, EDecorProp.Crate, EDecorProp.Stool);
 
     [SerializeField, InspectorName("주택")] private CDecorSettings _houseDecorSettings = new(

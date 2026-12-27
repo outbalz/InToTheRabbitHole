@@ -20,6 +20,7 @@ public sealed partial class CUnitStats
         _suppressed?.Clear();
         _opening = _assault = _overgrown = false;
         _training = default;
+        _coverTag = _lessonTag = _arrivalTag = _bandageTag = _overloadTag = default;
 
     }
 
@@ -73,8 +74,9 @@ public sealed partial class CUnitStats
 
             if (blast && _hall.Rank(26) > 0 && u.Aura(EBossSkill.Grenade) == _hall)
             {
-                u.ResearchBarrier(8,30 + _hall.Rank(34)*4,5);
+                u.ResearchBarrier(8,30 + _hall.Rank(34)*4,5, Tag(26));
                 u._team.CoverEnd = now + 5;
+                u._coverTag = Tag(30);
                 u._team.Pending = 5 * _hall.Rank(30);
             }
 
@@ -102,6 +104,7 @@ public sealed partial class CUnitStats
             {
                 if (_studyShields[9] <= 0 && teacher.Rank(26) > 0)
                 {
+                    _lessonTag = Tag(teacher, 26);
                     _nextFire = now + 1;
                     _hotUntil = now + 4.1f;
                 }
@@ -113,38 +116,39 @@ public sealed partial class CUnitStats
             Find(_owner.Definition.BossSkill.Effect,_owner) != null)
         {
             _training.Next = now + 1;
-            _owner.Health.Heal(_hall.Value(37,6,9,12));
+            _owner.Health.Heal(_hall.Value(37,6,9,12), Tag(37));
         }
 
         if (_team.NextBandage > 0 && now >= _team.NextBandage && _team.NextBandage <= _team.Bandage)
         {
             _team.NextBandage += 1;
-            _owner.Health.Heal(10);
+            _owner.Health.Heal(10, _bandageTag);
         }
 
         if (_team.Shelter > now && now >= _nextProtection && _protector != null && _protector.SpawnVersion == _protectorVersion &&
             _protector.Stats._hall is CRecruitmentBuilding h && h.Rank(46) > 0)
         {
             _nextProtection = now + 1;
-            _owner.Health.Heal(12 + 2*h.Rank(51));
+            _owner.Health.Heal(12 + 2*h.Rank(51), Tag(h, 46));
         }
 
         if (_team.Mobility > 0 && now >= _team.Mobility)
         {
             _team.Mobility = 0;
-            _owner.Health.Heal((_training.Relief ? 30 : 20) + (_training.Relief ? 1 : .5f) * (_studyShields?[5] ?? 0));
+            _owner.Health.Heal((_training.Relief ? 30 : 20) + (_training.Relief ? 1 : .5f) * (_studyShields?[5] ?? 0), _arrivalTag);
         }
 
         if (_hotUntil >= now && now >= _nextFire && _hotUntil > 0)
         {
             _nextFire = now + 1;
-            _owner.Health.Heal(10);
+            _owner.Health.Heal(10, _lessonTag);
         }
     }
 
-    internal bool TryResearchSave(float current, out float heal)
+    internal bool TryResearchSave(float current, out float heal, out SStudyTag rescue)
     {
         heal = 0;
+        rescue = default;
 
         if (_owner.Role == EUnitNavigationRole.Enemy || current <= 0)
         {
@@ -156,8 +160,9 @@ public sealed partial class CUnitStats
 
         if (red != null && red.Rank(32) > 0 && _team.NextGuard <= now)
         {
+            rescue = Tag(red, 32);
             _team.NextGuard = now + 30;
-            ResearchBarrier(10,35+red.Rank(34)*4,3);
+            ResearchBarrier(10,35+red.Rank(34)*4,3, Tag(red, 32));
             return true;
         }
 
@@ -178,17 +183,19 @@ public sealed partial class CUnitStats
 
         if (_owner.Role == EUnitNavigationRole.Leader && doctor.Rank(49)>0 && now >= medic._nextRecovery)
         {
+            rescue = Tag(doctor, 49);
             medic._nextRecovery = now + 18;
             heal = 100 + doctor.Rank(51)*4;
-            ResearchBarrier(10,6*doctor.Rank(51),8);
+            ResearchBarrier(10,6*doctor.Rank(51),8, Tag(doctor, 49));
             return true;
         }
 
         if (_owner.Role == EUnitNavigationRole.Support && doctor.Rank(32)>0 && now >= medic._nextEvacuation)
         {
+            rescue = Tag(doctor, 32);
             medic._nextEvacuation = now + 8;
             heal = 65 + doctor.Rank(34)*5;
-            ResearchBarrier(10,5*doctor.Rank(34) + Mathf.Max(0,1 + heal*HealingFactor - _owner.Health.MaximumHealth),6);
+            ResearchBarrier(10,5*doctor.Rank(34) + Mathf.Max(0,1 + heal*HealingFactor - _owner.Health.MaximumHealth),6, Tag(doctor, 32));
             return true;
         }
 
@@ -299,7 +306,7 @@ public sealed partial class CUnitStats
                 yield break;
             }
 
-            Spark(center,3,6);
+            CCombatParticles.Control(center, 3, i);
             foreach (CUnitManager unit in DamageCandidates())
             {
                 if (!Valid(unit) || unit.TeamId == _owner.TeamId || Distance(center,unit)>9)
@@ -307,17 +314,19 @@ public sealed partial class CUnitStats
                     continue;
                 }
                 float damage = i == 0 && _hall.Rank(49)>0 ? (unit.Stats.Milestone ? 30 : 60) : 0;
+                SStudyTag control = Tag(49);
                 if (!unit.Stats.Milestone && _hall.Rank(50)>0)
                 {
                     unit.Stats.Bonus(R.Push,EStatType.MoveSpeed,-35,.28f);
                     if (_hall.Rank(52)>0 && entered.Add((unit.GetInstanceID(),unit.SpawnVersion)))
                     {
+                        control = damage > 0 ? Combined("통제구역 · 첫 타격과 진입") : Tag(52);
                         damage += 25+8*_hall.Rank(52);
                     }
                 }
                 if (damage>0)
                 {
-                    unit.Health.ApplyDamage(damage,_owner);
+                    unit.Health.ApplyStudyDamage(damage,_owner, control);
                 }
             }
             if (_hall.Rank(50)==0)
@@ -338,21 +347,22 @@ public sealed partial class CUnitStats
         }
 
         float radius = skill.Radius + StudyArea(skill.Kind);
-        Spark(point,radius,24);
+        CCombatParticles.Blast(point, radius);
 
         foreach (CUnitManager enemy in DamageCandidates())
         {
             if (Valid(enemy) && enemy.TeamId != _owner.TeamId && Distance(point,enemy)<=radius*radius)
             {
                 enemy.Stats.Bonus(R.Extra,EStatType.MoveSpeed,-50*_hall.Rank(50),3);
-                Deal(enemy,Get(EStatType.AttackPower)*StudyAttack(skill)*.01f*(.35f+.03f*_hall.Rank(52)),1);
+                Deal(enemy,Get(EStatType.AttackPower)*StudyAttack(skill)*.01f*(.35f+.03f*_hall.Rank(52)),1, Tag(48));
             }
         }
     }
 
-    private IEnumerator Embers(Vector3 point,float radius,int version)
+    private IEnumerator Embers(Vector3 point,float radius,int version, int origin = 43)
     {
         HashSet<(int,int)> hit = new();
+        CCombatParticles.Scatter(point, radius, 0);
 
         for (int i=0;i<3;i++)
         {
@@ -363,7 +373,7 @@ public sealed partial class CUnitStats
                 yield break;
             }
 
-            Spark(point,radius,10);
+            CCombatParticles.Scatter(point, radius, i + 1);
 
             foreach (CUnitManager enemy in DamageCandidates())
             {
@@ -373,11 +383,11 @@ public sealed partial class CUnitStats
                 }
 
                 hit.Add((enemy.GetInstanceID(),enemy.SpawnVersion));
-                enemy.Health.ApplyDamage(9+2*_hall.Rank(51),_owner);
+                enemy.Health.ApplyStudyDamage(9+2*_hall.Rank(51),_owner, Tag(origin));
 
                 if (i==2 && _hall.Rank(49)>0 && enemy.IsAlive)
                 {
-                    Deal(enemy,Get(EStatType.AttackPower)*StudyAttack(_owner.Definition.BossSkill)*.008f,1);
+                    Deal(enemy,Get(EStatType.AttackPower)*StudyAttack(_owner.Definition.BossSkill)*.008f,1, Tag(49));
                 }
             }
 

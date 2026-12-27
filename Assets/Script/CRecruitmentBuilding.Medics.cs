@@ -78,11 +78,9 @@ public sealed partial class CRecruitmentBuilding
         _medicDelay = CServiceOption.At(settings.MedicDelay, level);
         _healShare = count > 0 ? CServiceOption.At(settings.SquadHealing, level) / count : 0;
         SOBuildingProgression.SHouseStats stats = _medicTemplate?.Progression?.HouseAt(level) ?? default;
-        _medicBonus = new SProductionBonus
-        {
-            Health = stats.HealthPercent, FlatArmor = stats.Armor,
-            Regen = CServiceOption.At(((CClinicOption)source.Service).RegenPercent, level)
-        };
+        _medicBonus = source._bonus;
+        _medicBonus.Health += stats.HealthPercent;
+        _medicBonus.FlatArmor += stats.Armor;
 
         foreach (CRecruit slot in _medics)
         {
@@ -118,7 +116,7 @@ public sealed partial class CRecruitmentBuilding
         }
 
         slot.NextAttempt = Time.time + .5f;
-        SOUnitDefinition definition = _medicTemplate?.Support;
+        SOUnitDefinition definition = ((CClinicOption)_clinic.Service).Stats.MedicUnit ?? _medicTemplate?.Support;
 
         if (!_clinic.TryRecruitExit(map, false, definition, out Vector3 exit, out Quaternion facing))
         {
@@ -146,7 +144,7 @@ public sealed partial class CRecruitmentBuilding
             view = unit.gameObject.AddComponent<CUnitMedicView>();
         }
 
-        view.Show(unit, ((CClinicOption)_clinic.Service).Stats.MedicSign);
+        view.Show(unit);
         CGameplayStats.Active?.MedicSpawn(this, slot.Spawned);
         slot.Unit = unit;
         slot.Version = unit.SpawnVersion;

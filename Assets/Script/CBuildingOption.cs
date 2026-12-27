@@ -37,6 +37,7 @@ public sealed class CBossHallOption : CBuildingOption
     [SerializeField] private List<SBossCandidate> _bossCandidates = new List<SBossCandidate>();
     private SOBuildingProgression.CHall Stats => (SOBuildingProgression.CHall)Progression.Settings;
     internal float TownBonusPerLevel => Stats.TownBonusPerLevel;
+    internal float ExchangeCooldown => Stats.ExchangeCooldown;
     internal override int TeamId => _teamId;
     internal IReadOnlyList<SBossCandidate> BossCandidates => _bossCandidates;
 

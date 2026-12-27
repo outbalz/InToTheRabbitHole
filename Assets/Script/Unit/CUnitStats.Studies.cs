@@ -26,11 +26,11 @@ public sealed partial class CUnitStats
         _ => 0
     };
 
-    private void HealWithOverflow(float amount, float duration)
+    private void HealWithOverflow(float amount, float duration, SStudyTag study)
     {
         CUnitHealth hp = _owner.Health;
-        ResearchBarrier(6, Mathf.Max(0, amount * HealingFactor - hp.MaximumHealth + hp.CurrentHealth), duration);
-        hp.Heal(amount);
+        ResearchBarrier(6, Mathf.Max(0, amount * HealingFactor - hp.MaximumHealth + hp.CurrentHealth), duration, study);
+        hp.Heal(amount, study);
     }
 
     internal float HealingFactor
@@ -191,7 +191,35 @@ public sealed partial class CUnitStats
         }
     }
 
-    internal void ResearchBarrier(int slot, float amount, float seconds)
+    internal bool HasBarrier
+    {
+        get
+        {
+            float now = Time.time;
+
+            if ((_prevent > 0 && _preventEnd > now) || (_barrier > 0 && _barrierEnd > now) ||
+                (_last > 0 && _lastEnd > now))
+            {
+                return true;
+            }
+
+            if (_studyShields != null)
+            {
+                for (int i = 0; i < _studyShields.Length; i++)
+                {
+                    if (_studyShields[i] > 0 && _studyExpiry[i] > now)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+    }
+
+
+    internal void ResearchBarrier(int slot, float amount, float seconds, SStudyTag study)
     {
         if (amount <= 0)
         {
@@ -201,7 +229,16 @@ public sealed partial class CUnitStats
         _studyShields ??= new float[12];
         _studyExpiry ??= new float[12];
         _studyShields[slot] = amount;
+
+        if (CGameplayStats.Active != null)
+        {
+            _shieldTags ??= new SStudyTag[_studyShields.Length];
+            _shieldTags[slot] = study;
+            CGameplayStats.Active.StudyShield(study, amount, false);
+        }
+
         _studyExpiry[slot] = Time.time + seconds;
+        CCombatParticles.Barrier(_owner);
     }
 
     internal void StudyJoined(CUnitManager ally)
@@ -220,7 +257,7 @@ public sealed partial class CUnitStats
 
         if (_hall.Kind == EBossSkill.Adaptation && _hall.Rank(29) > 0)
         {
-            ally.Stats.ResearchBarrier(5, 50 + _hall.Rank(34) * 5, 8);
+            ally.Stats.ResearchBarrier(5, 50 + _hall.Rank(34) * 5, 8, Tag(29));
         }
 
         if (_hall.Kind == EBossSkill.Escort && _hall.Rank(43) > 0)
@@ -230,12 +267,12 @@ public sealed partial class CUnitStats
 
         if (_hall.Kind == EBossSkill.Treatment && _hall.Rank(22) > 0)
         {
-            ally.Stats.ResearchBarrier(5, 30 + _hall.Rank(25) * 20, 4);
+            ally.Stats.ResearchBarrier(5, 30 + _hall.Rank(25) * 20, 4, Tag(22));
         }
 
         if (_hall.Kind == EBossSkill.Rally)
         {
-            ally.Stats.ResearchBarrier(5, _hall.Value(20, 25, 40, 55), 8);
+            ally.Stats.ResearchBarrier(5, _hall.Value(20, 25, 40, 55), 8, Tag(20));
         }
     }
 
@@ -254,12 +291,16 @@ public sealed partial class CUnitStats
 
         if (ranged)
         {
+            float before = damage;
             damage *= (1 - _hall.Value(1, 8, 12, 16) * .01f) * Mathf.Pow(.98f, Mathf.Max(0, _hall.Rank(1) - 3));
+            CGameplayStats.Active?.StudyReduced(Tag(1), before - damage);
         }
 
         if (_hall.Rank(9) > 0 && now - f.Moving >= 3 && source != null)
         {
+            float before = damage;
             damage *= ranged ? .9f : .65f;
+            CGameplayStats.Active?.StudyReduced(Tag(9), before - damage);
         }
 
         if (_hall.Rank(4) > 0 && source != null && now >= f.NextFocus)
@@ -292,12 +333,32 @@ public sealed partial class CUnitStats
             }
         }
 
+        if (CGameplayStats.Active != null)
+        {
+            float remaining = damage;
+            if (f.Focus > now)
+            {
+                CGameplayStats.Active.StudyReduced(Tag(4), remaining * .2f);
+                remaining *= .8f;
+            }
+            if (f.Cover > now)
+            {
+                CGameplayStats.Active.StudyReduced(Tag(6), remaining * .25f);
+                remaining *= .75f;
+            }
+            if (f.Fort)
+            {
+                CGameplayStats.Active.StudyReduced(Tag(17), remaining * .35f);
+            }
+        }
+
         damage *= (f.Focus > now ? .8f : 1) * (f.Cover > now ? .75f : 1) * (f.Fort ? .65f : 1);
 
         if (damage > 0 && _hall.Rank(7) > 0 && now >= f.Absorb)
         {
             f.Absorb = now + 8;
-            ResearchBarrier(0, 35 - damage, 3);
+            ResearchBarrier(0, 35 - damage, 3, Tag(7));
+            CGameplayStats.Active?.StudyReduced(Tag(7), Mathf.Min(35, damage));
             damage = Mathf.Max(0, damage - 35);
 
             if (_hall.Rank(10) > 0)
@@ -321,6 +382,7 @@ public sealed partial class CUnitStats
                     float used = Mathf.Min(damage, _studyShields[i]);
                     _studyShields[i] -= used;
                     damage -= used;
+                    CGameplayStats.Active?.StudyShield(_shieldTags?[i] ?? default, used, true);
                 }
             }
         }
@@ -331,6 +393,7 @@ public sealed partial class CUnitStats
             {
                 _front.LastStand = Time.time + 3;
                 _front.StandReady = Time.time + 60;
+                CGameplayStats.Active?.StudySaved(Tag(13));
             }
 
             if (_front.LastStand > Time.time)
@@ -359,8 +422,8 @@ public sealed partial class CUnitStats
         if (_hall.Rank(5) > 0 && Time.time >= _front.Emergency && hp.CurrentHealth <= hp.MaximumHealth * (expert ? .4f : .3f))
         {
             _front.Emergency = Time.time + (expert ? 18 : 25);
-            hp.Heal(_hall.Value(5, 40, 65, 85, 5));
-            ResearchBarrier(1, _hall.Rank(16) * 10, 8);
+            hp.Heal(_hall.Value(5, 40, 65, 85, 5), Tag(5));
+            ResearchBarrier(1, _hall.Rank(16) * 10, 8, Tag(16));
 
             if (_hall.Rank(11) > 0)
             {
@@ -397,8 +460,8 @@ public sealed partial class CUnitStats
         if (f.LastStand > 0 && now >= f.LastStand)
         {
             f.LastStand = 0;
-            ResearchBarrier(2, 80, 5);
-            hp.Heal(_hall.Rank(15) * 10);
+            ResearchBarrier(2, 80, 5, Tag(13));
+            hp.Heal(_hall.Rank(15) * 10, Tag(15));
         }
 
         if (_hall.Rank(8) > 0 && !f.Resting && now - f.Last >= 3)
@@ -408,19 +471,19 @@ public sealed partial class CUnitStats
             if (now >= f.Rest)
             {
                 f.Rest = now + 15;
-                ResearchBarrier(3, 50, 15);
+                ResearchBarrier(3, 50, 15, Tag(8));
             }
         }
 
         if (_hall.Rank(14) > 0 && (_owner.Combat.Target != null || now - f.Last < 3))
         {
             f.Battle += dt;
-            hp.Heal((6 + _hall.Rank(16)) * dt / HealingFactor);
+            hp.Heal((6 + _hall.Rank(16)) * dt / HealingFactor, Tag(14));
 
             if (f.Battle >= 5)
             {
                 f.Battle -= 5;
-                hp.Heal(30);
+                hp.Heal(30, Tag(14));
             }
         }
         else
@@ -442,7 +505,7 @@ public sealed partial class CUnitStats
                         _village.InShrine(enemy.transform.position) && ++count >= 5)
                     {
                         f.Fort = true;
-                        hp.Heal(12 * dt / HealingFactor);
+                        hp.Heal(12 * dt / HealingFactor, Tag(17));
                         break;
                     }
                 }

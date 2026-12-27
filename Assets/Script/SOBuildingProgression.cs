@@ -16,6 +16,7 @@ public sealed class SOBuildingProgression : ScriptableObject
         [Min(1), InspectorName("대장 기본 부대 정원")] public int SupportCapacity = 6;
         [Min(0)] public float RespawnDelay = 8;
         [Min(0)] public float TownBonusPerLevel = 10;
+        [Min(0), InspectorName("대장 재교환 대기시간 (초)")] public float ExchangeCooldown = 60;
     }
 
     [Serializable]
@@ -90,7 +91,7 @@ public sealed class SOBuildingProgression : ScriptableObject
     public sealed class CClinic : CService
     {
         [Min(0)] public float[] HealPerSecond = { 1, 1.5f, 2, 3, 5 };
-        public GameObject MedicSign;
+        public SOUnitDefinition MedicUnit;
         [Min(0)] public int[] MedicCapacity = { 1, 1, 2, 2, 3 };
         [Min(0)] public float[] SquadHealing = { 1, 1.5f, 2, 3, 4 };
         [Min(0)] public float[] MedicRadius = { 6, 6, 6, 6, 6 };

@@ -74,6 +74,15 @@ public sealed partial class CVillageConstruction
         UpdateResearchRewards();
         float income = 0;
 
+        // Halls bind their medics to the clinic's production bonuses regardless of build order.
+        foreach (CRecruitmentBuilding clinic in _built)
+        {
+            if (clinic != null && clinic.isActiveAndEnabled && clinic.Service is CClinicOption)
+            {
+                clinic.RefreshProduction(_built);
+            }
+        }
+
         foreach (CRecruitmentBuilding building in _built)
         {
             if (building == null || !building.isActiveAndEnabled)

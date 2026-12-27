@@ -27,7 +27,7 @@ internal sealed class CLeaderStudy
 public sealed partial class CRecruitmentBuilding
 {
     internal CBossHallOption HallSettings;
-    private readonly int[] _ranks = new int[54], _credits = new int[54];
+    private int[] _ranks = new int[54], _credits = new int[54];
     internal int Goal { get; private set; } = -1;
     internal long Order { get; private set; }
     private static long _sequence;
@@ -183,12 +183,12 @@ public sealed partial class CRecruitmentBuilding
 
             if (Credit(i) == Price(i))
             {
-                BuyStudy(i);
+                BuyStudy(i, "현장 학습");
             }
         }
     }
 
-    internal bool BuyStudy(int i)
+    internal bool BuyStudy(int i, string mode = "수동")
     {
         if (i < 0 || i >= 54 || !isActiveAndEnabled || BossDefinition == null || Done(i) || !Ready(i))
         {
@@ -202,6 +202,8 @@ public sealed partial class CRecruitmentBuilding
             return false;
         }
 
+        CSoundManager.Bank?.LeaderResearch.Play();
+        CGameplayStats.Active?.Purchased(this, i, cost, mode);
         _credits[i] = 0;
         _ranks[i]++;
         Completed++;
@@ -228,7 +230,7 @@ public sealed partial class CRecruitmentBuilding
             LiveBoss.Stats.RefreshStudies(true);
             if (grant)
             {
-                LiveBoss.Stats.SponsorBarrier();
+                LiveBoss.Stats.SponsorBarrier(_sponsorTag);
             }
         }
 
@@ -270,7 +272,7 @@ public sealed partial class CVillageConstruction
             }
 
             last = next.Order;
-            next.BuyStudy(next.NextStudy());
+            next.BuyStudy(next.NextStudy(), "예약");
         }
     }
 }

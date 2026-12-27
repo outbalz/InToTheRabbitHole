@@ -28,7 +28,6 @@ public sealed partial class CUnitStats
         _spawned++;
         Vector3 center = enemy.transform.position;
         _clouds.Add(new SCloud { Center = center, End = Time.time + Settings.SpreadSeconds + _hall.Rank(47) });
-        Spark(center, Settings.SpreadRadius + .8f*_hall.Rank(47), 16);
     }
 
     private IEnumerator SmallClouds(CNavigationScheduler map, SOBossSkill skill, int version)
@@ -48,7 +47,7 @@ public sealed partial class CUnitStats
                 }
 
                 float size = Settings.SpreadRadius + .8f*_hall.Rank(47);
-                Spark(cloud.Center, size, 4);
+                CCombatParticles.Scatter(cloud.Center, size, Mathf.FloorToInt(Time.time * 4), true);
                 SporePulse(map, skill, cloud.Center, size, true);
             }
 
@@ -130,7 +129,7 @@ public sealed partial class CUnitStats
             }
             if (damage>0 && unit.IsAlive)
             {
-                unit.Health.ApplyDamage(damage,_owner);
+                unit.Health.ApplyStudyDamage(damage,_owner, Combined("포자 진입·노출·약화"));
             }
         }
 
@@ -152,7 +151,7 @@ public sealed partial class CUnitStats
                     if (Valid(unit) && unit.TeamId != _owner.TeamId && Distance(point,unit)<=radius*radius)
                     {
                         unit.Stats.Bonus(R.Grow,EStatType.AttackSpeed,-30,3);
-                        unit.Health.ApplyDamage(75,_owner);
+                        unit.Health.ApplyStudyDamage(75,_owner, Tag(53));
                     }
                 }
             }
@@ -171,7 +170,7 @@ public sealed partial class CUnitStats
         _training.Ready = true;
         foreach (CUnitManager enemy in Nearby(2))
         {
-            enemy.Health.ApplyDamage(60 + 5*h.Rank(51),teacher);
+            enemy.Health.ApplyStudyDamage(60 + 5*h.Rank(51),teacher, Tag(h, 49));
         }
     }
 
@@ -183,7 +182,7 @@ public sealed partial class CUnitStats
             return;
         }
         _sporeHealAt = now + 1;
-        _owner.Health.Heal(6+.5f*h.Rank(52));
+        _owner.Health.Heal(6+.5f*h.Rank(52), Tag(h, 44));
         if (now > _training.Symbiosis)
         {
             _training.Symbiosis = now + 5;
@@ -192,7 +191,7 @@ public sealed partial class CUnitStats
         if (++_training.Dose == 3 && h.Rank(50)>0)
         {
             _training.Dose = 0;
-            HealWithOverflow(36+4*h.Rank(52),5);
+            HealWithOverflow(36+4*h.Rank(52),5, Tag(h, 50));
         }
     }
 
@@ -208,11 +207,11 @@ public sealed partial class CUnitStats
             float heal = 20 + 3*h.Rank(34);
             if (h.Rank(29)>0)
             {
-                ally.Stats.HealWithOverflow(heal,5);
+                ally.Stats.HealWithOverflow(heal,5, Tag(h, h.Rank(26) > 0 ? 26 : 30));
             }
             else
             {
-                ally.Health.Heal(heal);
+                ally.Health.Heal(heal, Tag(h, h.Rank(26) > 0 ? 26 : 30));
             }
             ally.Stats.Bonus(R.Symbiosis,EStatType.AttackSpeed,20*h.Rank(32),4);
             if (--remaining==0)
