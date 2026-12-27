@@ -13,15 +13,20 @@ public sealed class CSoundManager : MonoBehaviour
     [SerializeField] private SOSoundBank _bank;
     [SerializeField] private CCarrotShrine _shrine;
     [SerializeField] private Camera _view;
-    [SerializeField, Range(0, 1)] private float _musicVolume = .45f;
+    [SerializeField, Range(0, 1)] private float _musicVolume = .28f;
     [SerializeField, Range(0, 1)] private float _effectsVolume = .7f;
     [SerializeField, Range(1, 24)] private int _voices = 12;
     [SerializeField, Min(.01f)] private float _fadeSeconds = 1.5f;
     [SerializeField, Min(1)] private float _combatFadeDistance = 75;
+    [SerializeField, Min(1), InspectorName("화면 밖 전투음 감쇠 거리 (m)")]
+    private float _outsideFadeDistance = 10f;
+    [SerializeField, Range(0f, .5f), InspectorName("먼 전투음 잔여 음량")]
+    private float _distantVolume = .16f;
 
     private sealed class CVoice
     {
         internal AudioSource Source;
+        internal AudioLowPassFilter DistanceFilter;
         internal int Priority;
         internal float Gain;
     }
@@ -35,8 +40,13 @@ public sealed class CSoundManager : MonoBehaviour
 
     private readonly System.Random _audioRandom = new();
     private readonly Dictionary<SOSoundBank.CCue, SPlayback> _played = new();
+    private readonly Dictionary<SOSoundBank.CCue, SPlayback> _outsidePlayed = new();
     private CVoice[] _pool;
+    private int _sharedVoices;
+    private const int SkillReserve = 8;
+    private const int OutsideVoices = 6;
     private AudioSource _music;
+    private CAdaptiveMusic _adaptive;
     private float _fade;
     private bool _changed;
     public float MusicVolume => _musicVolume;
@@ -47,11 +57,17 @@ public sealed class CSoundManager : MonoBehaviour
         _musicVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(MusicKey, _musicVolume));
         _effectsVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(EffectsKey, _effectsVolume));
         _music = CreateSource("BGM", true);
-        _pool = new CVoice[Mathf.Clamp(_voices, 1, 24)];
+        _sharedVoices = Mathf.Clamp(_voices, 1, 24);
+        _pool = new CVoice[_sharedVoices + SkillReserve + OutsideVoices];
 
         for (int i = 0; i < _pool.Length; i++)
         {
             _pool[i] = new CVoice { Source = CreateSource("SFX " + i, false) };
+
+            if (i >= _sharedVoices + SkillReserve)
+            {
+                _pool[i].DistanceFilter = _pool[i].Source.gameObject.AddComponent<AudioLowPassFilter>();
+            }
         }
     }
 
@@ -70,6 +86,12 @@ public sealed class CSoundManager : MonoBehaviour
     private void OnEnable()
     {
         _active = this;
+
+        if (_bank != null && _bank.Adaptive && _bank.Songs is { Length: > 0 } &&
+            System.Array.TrueForAll(_bank.Songs, song => song != null && song.Valid))
+        {
+            _adaptive = new CAdaptiveMusic(_bank, transform);
+        }
     }
 
     private void OnDisable()
@@ -81,7 +103,11 @@ public sealed class CSoundManager : MonoBehaviour
         }
 
         SaveVolumes();
+        _adaptive?.Dispose();
+        _adaptive = null;
+        _fade = 0;
         _played.Clear();
+        _outsidePlayed.Clear();
 
         if (_music != null)
         {
@@ -135,6 +161,17 @@ public sealed class CSoundManager : MonoBehaviour
             return;
         }
 
+        float step = Time.unscaledDeltaTime / Mathf.Max(.01f, _fadeSeconds);
+
+        if (_adaptive != null)
+        {
+            bool cleared = _shrine != null && _shrine.Cleared;
+            _fade = Mathf.MoveTowards(_fade, cleared ? 0 : 1, step);
+            _adaptive.Tick(_shrine != null ? _shrine.Level : 1, _shrine != null && _shrine.BossActive,
+                _musicVolume * _fade, cleared && _fade == 0);
+            return;
+        }
+
         AudioClip next = _bank.Village;
 
         if (_shrine != null && _shrine.Cleared)
@@ -145,8 +182,6 @@ public sealed class CSoundManager : MonoBehaviour
         {
             next = _bank.BossBattle;
         }
-
-        float step = Time.unscaledDeltaTime / Mathf.Max(.01f, _fadeSeconds);
 
         if (_music.clip != next)
         {
@@ -171,45 +206,77 @@ public sealed class CSoundManager : MonoBehaviour
         }
     }
 
-    internal static void Play(SOSoundBank.CCue cue, Vector3? point = null)
+    internal static void Play(SOSoundBank.CCue cue, Vector3? point = null, bool skillHit = false)
     {
 
         if (_active != null && cue?.Clips != null && cue.Clips.Length > 0 && cue.Volume > 0)
         {
-            _active.Emit(cue, point);
+            _active.Emit(cue, point, skillHit);
         }
     }
 
-    private void Emit(SOSoundBank.CCue cue, Vector3? point)
+    private void Emit(SOSoundBank.CCue cue, Vector3? point, bool skillHit)
     {
         double now = Time.unscaledTimeAsDouble;
-        _played.TryGetValue(cue, out SPlayback state);
-
-        if (_effectsVolume <= 0 || now < state.Ready)
+        if (_effectsVolume <= 0)
         {
             return;
         }
 
         float pan = 0;
         float gain = cue.Volume;
+        float distanceMix = 0;
+        bool outside = false;
 
         if (point.HasValue && _view != null)
         {
             Vector3 screen = _view.WorldToViewportPoint(point.Value);
 
-            if (screen.z <= 0 || screen.x < 0 || screen.x > 1 || screen.y < 0 || screen.y > 1)
-            {
-                return;
-            }
-
-            pan = (screen.x - .5f) * 1.2f;
+            pan = Mathf.Clamp((screen.x - .5f) * 1.2f, -.85f, .85f);
             gain *= Mathf.Lerp(1, .25f, screen.z / Mathf.Max(1, _combatFadeDistance));
+            outside = screen.z <= 0 || screen.x < 0 || screen.x > 1 || screen.y < 0 || screen.y > 1;
+
+            if (outside)
+            {
+                // Measure beyond the frustum at the source's depth. Projection flips behind the camera.
+                float distance;
+
+                if (screen.z <= 0)
+                {
+                    Vector3 delta = point.Value - _view.transform.position;
+                    distance = delta.magnitude;
+                    pan = .85f * Vector3.Dot(delta.normalized, _view.transform.right);
+                }
+                else
+                {
+                    Vector3 edge = _view.ViewportToWorldPoint(new Vector3(
+                        Mathf.Clamp01(screen.x), Mathf.Clamp01(screen.y), screen.z));
+                    distance = Vector3.Distance(point.Value, edge);
+                }
+
+                distanceMix = 1f - Mathf.Exp(-distance / Mathf.Max(1f, _outsideFadeDistance));
+                gain *= Mathf.Lerp(1f, _distantVolume, distanceMix);
+            }
         }
 
+        // Distant gunfire must never consume an on-screen shot's cooldown or voice.
+        Dictionary<SOSoundBank.CCue, SPlayback> played = outside ? _outsidePlayed : _played;
+        played.TryGetValue(cue, out SPlayback state);
+
+        if (!skillHit && now < state.Ready)
+        {
+            return;
+        }
+
+        int priority = skillHit ? Mathf.Max(2, cue.Priority) : cue.Priority;
         CVoice choice = null;
 
-        foreach (CVoice voice in _pool)
+        int first = outside ? _sharedVoices + SkillReserve : 0;
+        int available = outside ? _pool.Length : _sharedVoices + (skillHit ? SkillReserve : 0);
+
+        for (int i = first; i < available; i++)
         {
+            CVoice voice = _pool[i];
 
             if (!voice.Source.isPlaying)
             {
@@ -217,7 +284,7 @@ public sealed class CSoundManager : MonoBehaviour
                 break;
             }
 
-            if (voice.Priority < cue.Priority && (choice == null || voice.Priority < choice.Priority))
+            if (voice.Priority < priority && (choice == null || voice.Priority < choice.Priority))
             {
                 choice = voice;
             }
@@ -236,12 +303,24 @@ public sealed class CSoundManager : MonoBehaviour
         }
 
         state.Last = clip;
-        state.Ready = now + cue.Interval;
-        _played[cue] = state;
-        choice.Priority = cue.Priority;
+
+        // Skill events have their own cadence. Don't consume the shared normal-fire cooldown.
+        if (!skillHit)
+        {
+            state.Ready = now + cue.Interval;
+        }
+
+        played[cue] = state;
+        choice.Priority = priority;
         choice.Gain = gain;
         AudioSource source = choice.Source;
         source.Stop();
+
+        if (outside)
+        {
+            choice.DistanceFilter.cutoffFrequency = 22000f * Mathf.Pow(.08f, distanceMix);
+        }
+
         source.clip = clip;
         source.pitch = cue.RandomPitch
             ? Mathf.Clamp(Mathf.Lerp(cue.MinPitch, cue.MaxPitch, (float)_audioRandom.NextDouble()), .1f, 3f)

@@ -334,8 +334,6 @@ public sealed partial class CUnitStats
 
     private bool PlayCast(SOBossSkill skill, Vector3 point, float scale = 1)
     {
-        (skill.Kind == EBossSkill.Treatment ? CSoundManager.Bank?.Heal : CSoundManager.Bank?.Skill)?.PlayAt(point);
-
         if (skill.CastEffect == null)
         {
             return false;
@@ -545,6 +543,11 @@ public sealed partial class CUnitStats
 
         float scale = skill.Kind == EBossSkill.Treatment ? radius / skill.Radius : 1;
 
+        if (used)
+        {
+            CSoundManager.Play(CSoundManager.Bank?.CastSound(skill.Kind), center, skillHit: true);
+        }
+
         if (used && !PlayCast(skill, center, scale))
         {
             Spark(center, radius, 36);
@@ -742,6 +745,11 @@ public sealed partial class CUnitStats
                 {
                     used = true;
                 }
+
+                if (used)
+                {
+                    CSoundManager.Play(CSoundManager.Bank?.CastSound(skill.Kind), _owner.transform.position, skillHit: true);
+                }
             }
             else if (skill.Kind == EBossSkill.Treatment || skill.Kind == EBossSkill.Survival)
             {
@@ -792,6 +800,7 @@ public sealed partial class CUnitStats
                 }
                 else if (skill.Kind == EBossSkill.Spores)
                 {
+                    CSoundManager.Play(CSoundManager.Bank?.CastSound(skill.Kind), point, skillHit: true);
                     float started = Time.time;
                     float end = started + skill.FieldSeconds + (_hall?.Value(36, 1, 1.5f, 2) ?? 0);
                     _fieldCenter = point;
@@ -859,12 +868,27 @@ public sealed partial class CUnitStats
                         float start = Time.time;
                         float sweep = (skill.VisualCount - 1) * skill.TrailInterval;
                         LaunchTrails(skill, map, origin, point, aim, angle, i);
+                        float nextShot = start;
+
+                        // Sound every third tracer, skipping missed beats on slow frames.
+                        void PlaySweep()
+                        {
+                            float now = Time.time;
+
+                            if (skill.Kind == EBossSkill.Suppression && now >= nextShot && (now < start + sweep || nextShot == start))
+                            {
+                                CSoundManager.Play(CSoundManager.Bank?.CastSound(skill.Kind), origin, skillHit: true);
+                                float beat = Mathf.Max(.075f, skill.TrailInterval * 3);
+                                nextShot = start + (Mathf.Floor((now - start + .001f) / beat) + 1) * beat;
+                            }
+                        }
 
                         // One hit per pass, timed to the central tracer reaching the target.
                         float hitAt = start + sweep * 0.5f + skill.FlightSeconds;
 
                         while (Time.time < hitAt)
                         {
+                            PlaySweep();
                             yield return null;
                         }
 
@@ -873,6 +897,11 @@ public sealed partial class CUnitStats
 
                         if (skill.IsFan)
                         {
+                            if (skill.Kind == EBossSkill.Burst)
+                            {
+                                CSoundManager.Play(CSoundManager.Bank?.CastSound(skill.Kind), origin, skillHit: true);
+                            }
+
                             StrikeFan(map, skill, origin, aim, angle);
 
                             if (_lastPulse && Has(R.Refill))
@@ -882,6 +911,7 @@ public sealed partial class CUnitStats
                         }
                         else
                         {
+                            CSoundManager.Play(CSoundManager.Bank?.Grenade, point, skillHit: true);
                             Strike(map, skill, point, radius);
                         }
 
@@ -894,6 +924,7 @@ public sealed partial class CUnitStats
 
                         while (Time.time < end)
                         {
+                            PlaySweep();
                             yield return null;
                         }
                     }

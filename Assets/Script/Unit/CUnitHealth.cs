@@ -5,6 +5,7 @@ using UnityEngine;
 public class CUnitHealth : MonoBehaviour
 {
     internal static event System.Action<CUnitManager> EnemyDefeated;
+    internal static event System.Action AllyDown;
     [SerializeField, Min(0f)] private float _corpseDuration = 3f;
     [SerializeField, Min(0.01f)] private float _sinkDuration = 0.8f;
     [SerializeField, Min(0.01f)] private float _sinkDepth = 2.5f;
@@ -334,6 +335,10 @@ public class CUnitHealth : MonoBehaviour
             }
 
             EnemyDefeated?.Invoke(_unit);
+        }
+        else
+        {
+            AllyDown?.Invoke();
         }
 
         // Release occupancy and combat immediately. Only the visible fall waits for the impact.

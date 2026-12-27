@@ -29,7 +29,34 @@ public sealed class SOSoundBank : ScriptableObject
         public void PlayAt(Vector3 point) => CSoundManager.Play(this, point);
     }
 
-    [Header("BGM · 반복 재생")]
+    [Serializable]
+    public sealed class CSong
+    {
+        public string Name;
+        [Tooltip("배경, 저음, 선율, 타격, 보조 타악기, 주 타악기 순서")]
+        public AudioClip[] Layers;
+        [Min(0)] public float Trim;
+        [HideInInspector] public float[] Gain;
+        [HideInInspector] public float[] Power;
+        [HideInInspector] public float[] Target;
+
+        internal bool Valid => Layers?.Length == 6 && Array.TrueForAll(Layers, clip => clip != null) &&
+            Gain?.Length == 6 && Power?.Length == 16 && Target?.Length == 2;
+    }
+
+    [Header("적응형 BGM · 강화 5안")]
+    public bool Adaptive = true;
+    public CSong[] Songs = Array.Empty<CSong>();
+    [Range(2, 25)] public float CrossfadeSeconds = 12;
+    [Min(1), Tooltip("최근 처치와 손실에 가중치를 주는 시간(초)")] public float MemorySeconds = 6;
+    [Min(1), Tooltip("처치 강도가 최대가 되는 분당 적 처치 수")] public float KillsPerMinute = 90;
+    [Range(.01f, 1), Tooltip("최근 손실 비중이 이 값에 도달하면 손실 강도가 최대")] public float LossFraction = .15f;
+    [Range(0, 1)] public float LossWeight = .4f;
+    [Min(1)] public float BossMultiplier = 1.35f;
+    [Min(.1f)] public float RiseSeconds = 1.5f;
+    [Min(.1f)] public float ReleaseSeconds = 5;
+
+    [Header("BGM · 적응형 미사용 시 반복 재생")]
     public AudioClip Village;
     public AudioClip BossBattle;
 
@@ -64,16 +91,40 @@ public sealed class SOSoundBank : ScriptableObject
     public CCue AttackMove = new(.55f);
     public CCue Hold = new(.5f);
 
-    [Header("교전 · 화면 안의 소리만 재생")]
-    public CCue Rifle = Attack(.28f, .13f, .94f, 1.06f);
-    public CCue Pistol = Attack(.28f, .13f, .94f, 1.06f);
+    [Header("교전 · 화면 밖은 거리와 방향에 따라 감쇠")]
+    public CCue Rifle = Attack(0.3327806f, .13f, .94f, 1.06f);
+    public CCue Pistol = Attack(0.3327806f, .13f, .94f, 1.06f);
     [Tooltip("권총 발사음을 사용할 유닛 정의")]
     public SOUnitDefinition[] PistolUnits = Array.Empty<SOUnitDefinition>();
-    public CCue Automatic = Attack(.22f, .09f, .96f, 1.04f);
-    public CCue Shotgun = Attack(.32f, .18f, .92f, 1.05f);
-    public CCue Melee = Attack(.26f, .16f, .88f, 1.12f);
-    public CCue Skill = new(.42f, .45f, 1);
-    public CCue Heal = new(.38f, .6f, 1);
+    public CCue Automatic = Attack(0.2614705f, .09f, .96f, 1.04f);
+    public CCue Shotgun = Attack(0.3803207f, .18f, .92f, 1.05f);
+    public CCue Melee = Attack(0.3090106f, .16f, .88f, 1.12f);
+    [Header("대장 스킬 · 수류탄은 폭발 시 재생")]
+    [InspectorName("현장 적응 · 기본 발동음")]
+    public CCue Skill = new(0.8380102f, .45f, 1);
+    public CCue Heal = new(0.7581997f, .6f, 1);
+    public CCue Grenade = new(0.44f, .5f, 1);
+    [InspectorName("제압사격 · 기관총 연사")]
+    public CCue Suppression = Attack(0.3107583f, .09f, .96f, 1.04f);
+    [InspectorName("팡! 팡! 팡! · 타격마다 재생")]
+    public CCue Burst = new(0.6022594f, .5f, 1);
+    public CCue Rally = new(0.7581997f, .5f, 1);
+    public CCue Survival = new(0.9545168f, .5f, 1);
+    public CCue Spores = new(0.9042791f, .5f, 1);
+    public CCue Escort = new(0.8038037f, .6f, 1);
+
+    public CCue CastSound(EBossSkill kind) => kind switch
+    {
+        EBossSkill.Treatment => Heal,
+        EBossSkill.Grenade => Grenade,
+        EBossSkill.Suppression => Suppression,
+        EBossSkill.Burst => Burst,
+        EBossSkill.Rally => Rally,
+        EBossSkill.Survival => Survival,
+        EBossSkill.Spores => Spores,
+        EBossSkill.Escort => Escort,
+        _ => Skill
+    };
 
     public CCue AttackSound(SOUnitDefinition definition, SUnitWeaponSettings weapon)
     {

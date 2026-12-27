@@ -12,11 +12,201 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4fb4f145fcf00ad498eb4ef3f0ab4dec, type: 3}
   m_Name: SoundBank
   m_EditorClassIdentifier: Assembly-CSharp::SOSoundBank
+  Adaptive: 1
+  Songs:
+  - Name: GlacialResonance
+    Layers:
+    - {fileID: 8300000, guid: 0d378fc4f877db043bd62aee1ede3cbf, type: 3}
+    - {fileID: 8300000, guid: f7d00c9f15055ff4f973e8509c7ca5d4, type: 3}
+    - {fileID: 8300000, guid: 544aea456ed285a49b78ee95fd46551d, type: 3}
+    - {fileID: 8300000, guid: 239a2ef6bb8d9e54ab35c9c705246656, type: 3}
+    - {fileID: 8300000, guid: f587a18c5a0196342bd771b406354a4d, type: 3}
+    - {fileID: 8300000, guid: 23ebbc59bac6afa4680059ff30f19379, type: 3}
+    Trim: 7
+    Gain:
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    Power:
+    - 0.00049609283
+    - 0.00006827833
+    - 0.00032108108
+    - 0.00021535363
+    - 0.00006827833
+    - 0.0018636326
+    - 0.000009650785
+    - 0.00024798073
+    - 0.00032108108
+    - 0.000009650785
+    - 0.000470639
+    - 0.00014492655
+    - 0.00021535363
+    - 0.00024798073
+    - 0.00014492655
+    - 0.00019342783
+    Target:
+    - 0.011
+    - 0.019
+  - Name: Moonblade
+    Layers:
+    - {fileID: 8300000, guid: 982c10eced4b04f40ad368124098b0e3, type: 3}
+    - {fileID: 8300000, guid: ce43f709ab580ee4b8871f95ec5d5f2b, type: 3}
+    - {fileID: 8300000, guid: e81643ed3ea59bb449c42c81cdcaf494, type: 3}
+    - {fileID: 8300000, guid: 5fda01221e26f5540bf7831ddd0c75a7, type: 3}
+    - {fileID: 8300000, guid: 8147115ee93eb694b96d4000c583e9d7, type: 3}
+    - {fileID: 8300000, guid: c881f4f966b443d45a9d3cb79e8d5a08, type: 3}
+    Trim: 0
+    Gain:
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    Power:
+    - 0.00041509228
+    - 0.000114544906
+    - 0.00028392862
+    - 0.00027929197
+    - 0.000114544906
+    - 0.0012697513
+    - 0.000017833536
+    - 0.0002705246
+    - 0.00028392862
+    - 0.000017833536
+    - 0.00060707325
+    - 0.00022610511
+    - 0.00027929197
+    - 0.0002705246
+    - 0.00022610511
+    - 0.00036432085
+    Target:
+    - 0.018
+    - 0.028
+  - Name: FaerieEnclave
+    Layers:
+    - {fileID: 8300000, guid: 72d077fe70245f443a72319646f4faa5, type: 3}
+    - {fileID: 8300000, guid: 4011bc93652a93146b36a3ab5cacf3c3, type: 3}
+    - {fileID: 8300000, guid: 353891fa9059ee64cbec00b31ec6ebbc, type: 3}
+    - {fileID: 8300000, guid: e0b08e8150cce214aa88a617812302be, type: 3}
+    - {fileID: 8300000, guid: 6cf065d8cb58105488ca1c448f79194f, type: 3}
+    - {fileID: 8300000, guid: 53cdd222c3ae0bc42ab98a38d8b9840d, type: 3}
+    Trim: 0
+    Gain:
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    Power:
+    - 0.0005989222
+    - 0.00007184933
+    - 0.0005893143
+    - 0.0002425165
+    - 0.00007184933
+    - 0.00044185077
+    - 0.000010970689
+    - 0.0000931219
+    - 0.0005893143
+    - 0.000010970689
+    - 0.0012451995
+    - 0.0002714412
+    - 0.0002425165
+    - 0.0000931219
+    - 0.0002714412
+    - 0.00019321784
+    Target:
+    - 0.018
+    - 0.028
+  - Name: LanternsOfTheVoid
+    Layers:
+    - {fileID: 8300000, guid: 5695650c1593eb34dad7d3601b2c5ae7, type: 3}
+    - {fileID: 8300000, guid: 2aa20412908bedf4ab11010400925aee, type: 3}
+    - {fileID: 8300000, guid: 9e839821822c16e489973c2a9dd60c4a, type: 3}
+    - {fileID: 8300000, guid: 9192a48516cd2cd47982aecfddc0abd0, type: 3}
+    - {fileID: 8300000, guid: 6cf065d8cb58105488ca1c448f79194f, type: 3}
+    - {fileID: 8300000, guid: 53cdd222c3ae0bc42ab98a38d8b9840d, type: 3}
+    Trim: 0
+    Gain:
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    Power:
+    - 0.00049254525
+    - 0.000048165184
+    - 0.00032257798
+    - 0.00025369617
+    - 0.000048165184
+    - 0.001643538
+    - 0.0000060566126
+    - 0.00026305192
+    - 0.00032257798
+    - 0.0000060566126
+    - 0.0004510235
+    - 0.00018849577
+    - 0.00025369617
+    - 0.00026305192
+    - 0.00018849577
+    - 0.00028949854
+    Target:
+    - 0.018
+    - 0.028
+  - Name: MoonlitGrove
+    Layers:
+    - {fileID: 8300000, guid: 1f7f2cf56689a9b44a8068ef75798ca7, type: 3}
+    - {fileID: 8300000, guid: 3138b26870f30a246aaf81d83f0a8a35, type: 3}
+    - {fileID: 8300000, guid: fef0497174fa06b4b98fd4b1e62a1478, type: 3}
+    - {fileID: 8300000, guid: a9954c298816c41479eac4c1067d4f49, type: 3}
+    - {fileID: 8300000, guid: c4e002ea63b88054eae21be7bfbd8459, type: 3}
+    - {fileID: 8300000, guid: 65c3c9fa5290b8b4993aa2e846445473, type: 3}
+    Trim: 0
+    Gain:
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.41666666
+    - 0.44137007
+    - 0.41666666
+    Power:
+    - 0.0005917331
+    - 0.00007545053
+    - 0.00056030543
+    - 0.00023994948
+    - 0.00007545053
+    - 0.00058493007
+    - 0.000007988346
+    - 0.00014398071
+    - 0.00056030543
+    - 0.000007988346
+    - 0.0011060801
+    - 0.0002477756
+    - 0.00023994948
+    - 0.00014398071
+    - 0.0002477756
+    - 0.00020894605
+    Target:
+    - 0.018
+    - 0.028
+  CrossfadeSeconds: 12
+  MemorySeconds: 6
+  KillsPerMinute: 90
+  LossFraction: 0.15
+  LossWeight: 0.4
+  BossMultiplier: 1.35
+  RiseSeconds: 1.5
+  ReleaseSeconds: 5
   Village: {fileID: 0}
   BossBattle: {fileID: 0}
   BossWarning:
     Clips:
-    - {fileID: 8300000, guid: 0d7c3a70e8da7a446869c271d2c835b1, type: 3}
+    - {fileID: 8300000, guid: 4fcba7a0b2904c98a9514785b2e85ccd, type: 3}
     RandomClip: 0
     RandomPitch: 0
     MinPitch: 1
@@ -128,20 +318,22 @@ MonoBehaviour:
     Interval: 0.12
     Priority: 2
   Upgrade:
-    Clips: []
+    Clips:
+    - {fileID: 8300000, guid: 7ecfbdf89837407ba180365465240230, type: 3}
     RandomClip: 0
-    RandomPitch: 0
-    MinPitch: 1
-    MaxPitch: 1
+    RandomPitch: 1
+    MinPitch: 0.97
+    MaxPitch: 1.03
     Volume: 0.7
     Interval: 0.12
     Priority: 2
   Demolish:
-    Clips: []
+    Clips:
+    - {fileID: 8300000, guid: 937a8a7019f7436eb809377f07fbfab3, type: 3}
     RandomClip: 0
-    RandomPitch: 0
-    MinPitch: 1
-    MaxPitch: 1
+    RandomPitch: 1
+    MinPitch: 0.97
+    MaxPitch: 1.03
     Volume: 0.7
     Interval: 0.12
     Priority: 2
@@ -176,7 +368,7 @@ MonoBehaviour:
     Priority: 2
   ShrineUp:
     Clips:
-    - {fileID: 8300000, guid: 5358672ac1e38854b801486de18c5d59, type: 3}
+    - {fileID: 8300000, guid: 365cdfb34fdda814ab582a0ef9a8e079, type: 3}
     RandomClip: 0
     RandomPitch: 0
     MinPitch: 1
@@ -251,7 +443,7 @@ MonoBehaviour:
     RandomPitch: 1
     MinPitch: 0.94
     MaxPitch: 1.06
-    Volume: 0.28
+    Volume: 0.3327806
     Interval: 0.13
     Priority: 1
   Pistol:
@@ -264,7 +456,7 @@ MonoBehaviour:
     RandomPitch: 1
     MinPitch: 0.94
     MaxPitch: 1.06
-    Volume: 0.28
+    Volume: 0.3327806
     Interval: 0.13
     Priority: 1
   PistolUnits:
@@ -285,7 +477,7 @@ MonoBehaviour:
     RandomPitch: 1
     MinPitch: 0.96
     MaxPitch: 1.04
-    Volume: 0.22
+    Volume: 0.2614705
     Interval: 0.09
     Priority: 1
   Shotgun:
@@ -298,7 +490,7 @@ MonoBehaviour:
     RandomPitch: 1
     MinPitch: 0.92
     MaxPitch: 1.05
-    Volume: 0.32
+    Volume: 0.3803207
     Interval: 0.18
     Priority: 1
   Melee:
@@ -308,24 +500,103 @@ MonoBehaviour:
     RandomPitch: 1
     MinPitch: 0.88
     MaxPitch: 1.12
-    Volume: 0.26
+    Volume: 0.3090106
     Interval: 0.16
     Priority: 1
   Skill:
-    Clips: []
+    Clips:
+    - {fileID: 8300000, guid: 8ea9b5ddc8c64377aced744ef450d3ac, type: 3}
     RandomClip: 0
-    RandomPitch: 0
-    MinPitch: 1
-    MaxPitch: 1
-    Volume: 0.42
+    RandomPitch: 1
+    MinPitch: 0.97
+    MaxPitch: 1.03
+    Volume: 0.8380102
     Interval: 0.45
     Priority: 1
   Heal:
-    Clips: []
+    Clips:
+    - {fileID: 8300000, guid: af8be07f8222435588d806d837a4bf61, type: 3}
     RandomClip: 0
-    RandomPitch: 0
-    MinPitch: 1
-    MaxPitch: 1
-    Volume: 0.38
+    RandomPitch: 1
+    MinPitch: 0.97
+    MaxPitch: 1.03
+    Volume: 0.7581997
+    Interval: 0.6
+    Priority: 1
+  Grenade:
+    Clips:
+    - {fileID: 8300000, guid: 7c363ac7f873440e973981c83625fc1a, type: 3}
+    RandomClip: 0
+    RandomPitch: 1
+    MinPitch: 0.97
+    MaxPitch: 1.03
+    Volume: 0.44
+    Interval: 0.5
+    Priority: 1
+  Suppression:
+    Clips:
+    - {fileID: 8300000, guid: 61d85386376ce224f8041aee3f2a8922, type: 3}
+    - {fileID: 8300000, guid: 3eea361389fb34c42a9705dbf8e25dbf, type: 3}
+    - {fileID: 8300000, guid: b7064c6f91c98964bbd73c4d040139c5, type: 3}
+    - {fileID: 8300000, guid: 592ebb2c3e529c84f9b0f03f87a55863, type: 3}
+    - {fileID: 8300000, guid: 9a8c873883b472c4b9aa4b0fe993a5c6, type: 3}
+    - {fileID: 8300000, guid: aebe01a4ed4f3f74489d401b959d30a3, type: 3}
+    - {fileID: 8300000, guid: 84f7f552f40cf874384f64d416ed5e86, type: 3}
+    - {fileID: 8300000, guid: a3fc700f4bc92d547850abf13b8294cf, type: 3}
+    RandomClip: 1
+    RandomPitch: 1
+    MinPitch: 0.96
+    MaxPitch: 1.04
+    Volume: 0.3107583
+    Interval: 0.09
+    Priority: 1
+  Burst:
+    Clips:
+    - {fileID: 8300000, guid: 40808eb007454889bf40f50cb4d5d786, type: 3}
+    RandomClip: 0
+    RandomPitch: 1
+    MinPitch: 0.97
+    MaxPitch: 1.03
+    Volume: 0.6022594
+    Interval: 0.5
+    Priority: 1
+  Rally:
+    Clips:
+    - {fileID: 8300000, guid: 3b9e4102976d4a4280e5e61f87cae0da, type: 3}
+    RandomClip: 0
+    RandomPitch: 1
+    MinPitch: 0.97
+    MaxPitch: 1.03
+    Volume: 0.7581997
+    Interval: 0.5
+    Priority: 1
+  Survival:
+    Clips:
+    - {fileID: 8300000, guid: 410018861220450fa38e436a3b19f7ab, type: 3}
+    RandomClip: 0
+    RandomPitch: 1
+    MinPitch: 0.97
+    MaxPitch: 1.03
+    Volume: 0.9545168
+    Interval: 0.5
+    Priority: 1
+  Spores:
+    Clips:
+    - {fileID: 8300000, guid: e85d562fa1ee4210a200e85b05490866, type: 3}
+    RandomClip: 0
+    RandomPitch: 1
+    MinPitch: 0.97
+    MaxPitch: 1.03
+    Volume: 0.9042791
+    Interval: 0.5
+    Priority: 1
+  Escort:
+    Clips:
+    - {fileID: 8300000, guid: 9012fb68792744c585ced5d11f66881f, type: 3}
+    RandomClip: 0
+    RandomPitch: 1
+    MinPitch: 0.97
+    MaxPitch: 1.03
+    Volume: 0.8038037
     Interval: 0.6
     Priority: 1

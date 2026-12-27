@@ -107,6 +107,13 @@ public sealed partial class CTutorial : MonoBehaviour
         Selection.Ordered += Ordered;
         Shrine.BossKilled += Defeated;
         Waves.HoldOpening = true;
+
+        if (CTitleMenu.ConsumeSkipGuide())
+        {
+            LeaveGuide();
+            return;
+        }
+
         Play("T01");
     }
 

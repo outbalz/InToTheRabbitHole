@@ -7,6 +7,7 @@ public sealed partial class CTutorial
     private Vector3 _savedPosition;
     private bool _shot;
     private string _goal;
+    private int _goalButton = -1;
     private bool _lost, _broken, _demoted, _reserve, _patch;
     private CRecruitmentBuilding _fallenHall;
     private bool _selectedOnce;
@@ -88,7 +89,7 @@ public sealed partial class CTutorial
     private void LateUpdate()
     {
         // Also cover a pointer already on the button when the guide appears.
-        if (_tip?.Id == "T03" && _tipTime > 0 && Hud.IsHovering(Targets[0]))
+        if (_goalButton >= 0 && _tipTime > 0 && _tip?.Id == _goal && Hud.IsHovering(Targets[_goalButton]))
         {
             _tipTime = 0;
             Hint.SetActive(false);
@@ -97,6 +98,7 @@ public sealed partial class CTutorial
 
     private void Goal(string id, int button, int anchor)
     {
+        _goalButton = button;
         if (_goal != id)
         {
             End();
@@ -123,7 +125,7 @@ public sealed partial class CTutorial
             if (extra != "")
             {
                 // Keep the construction menu's hover tooltip clear while explaining the camera.
-                ShowTip(extra, extra == "Camera" ? 2 : anchor);
+                ShowTip(extra, extra is "Camera" or "Plot" ? 2 : anchor);
             }
         }
     }

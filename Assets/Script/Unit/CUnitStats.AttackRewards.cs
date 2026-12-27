@@ -199,6 +199,8 @@ public sealed partial class CUnitStats
             }
         }
 
+        CSoundManager.Play(CSoundManager.Bank?.Grenade, point, skillHit: true);
+
         if (!PlayCast(skill, point, radius / skill.Radius))
         {
             Spark(point, radius, 24);
