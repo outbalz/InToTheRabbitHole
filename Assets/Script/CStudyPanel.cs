@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using TMPro;
 using UnityEngine;
@@ -7,7 +7,7 @@ using UnityEngine.InputSystem;
 
 public sealed class CStudyPanel : MonoBehaviour
 {
-    internal static readonly string[] Branches = { "공용 생존", "고유 패시브", "자동시전" };
+    internal static readonly string[] Branches = { "생존력", "패시브", "자동시전" };
     public Button[] Nodes, Leaders;
     public Image[] Paths;
     public Image PassiveBranch;
@@ -28,11 +28,17 @@ public sealed class CStudyPanel : MonoBehaviour
     private CCarrotWallet _wallet;
     private int _selected, _hovered = -1;
     private System.Action _close;
-    private static readonly Color Gold = new(1, .84f, .52f), Ink = new(.08f,.17f,.27f);
+    private static readonly Color Gold = new(1, 1f, 1f, .4f), Ink = new(0f, 0f, 0f, .7f);
 
-    internal void Setup(System.Action close)
+    private CKeywordTooltips _keywords;
+
+    internal void Setup(System.Action close, CKeywordTooltips keywords)
     {
+        _keywords = keywords;
         _close = close;
+        CMenuSound.Bind(Close, Choose, Reserve);
+        CMenuSound.Bind(Leaders);
+        CMenuSound.HoverOnly(Buy);
         Close.onClick.AddListener(close.Invoke);
         Choose.onClick.AddListener(() => Menu.SetActive(!Menu.activeSelf));
         Dismiss.onClick.AddListener(() => Menu.SetActive(false));
@@ -46,6 +52,7 @@ public sealed class CStudyPanel : MonoBehaviour
         for (int i = 0; i < Nodes.Length; i++)
         {
             int index = i;
+            CMenuSound.HoverOnly(Nodes[i]);
             Nodes[i].onClick.AddListener(() => Select(index));
             CStudyPointer pointer = Nodes[i].GetComponent<CStudyPointer>();
             pointer.DoubleClick = () =>
@@ -207,7 +214,8 @@ public sealed class CStudyPanel : MonoBehaviour
             }
         }
 
-        return Regex.Replace(value, @"\[([^\]]+)\]", "<color=#98DFFF>$1</color>");
+        return value.Replace("[사거리]", "[StudyRange|사거리]")
+            .Replace("[추가 피해]", "[StudyDamage|추가 피해]");
     }
 
     private static bool Square(int i) => i % 18 is 0 or 13 or 14;
@@ -321,7 +329,7 @@ public sealed class CStudyPanel : MonoBehaviour
             description += $"\n<color=#FFE29D>{(done ? "적용 효과" : selected.infinite && selected.cost.Length == 1 ? "단계당 효과" : "연구 후")}</color>\n{Effect(selected, level + 1)}\n";
         }
 
-        Body.text = description.TrimEnd();
+        Body.text = _keywords.Format(Body, Scroll.viewport, description.TrimEnd(), kind: SOKeywordCatalog.EPanel.General);
         int cost = done ? 0 : _hall.StudyCost(k);
         Price.text = done ? "연구 완료" : $"비용  {CResourceText.Carrot} {cost:N0}    {(_wallet.Balance < cost ? "부족" : "잔액")}  {CResourceText.Carrot} {Mathf.Abs(_wallet.Balance - cost):N0}";
         Buy.interactable = !done && _hall.Ready(k) && _wallet.Balance >= cost;
@@ -358,7 +366,7 @@ public sealed partial class CConstructionHud
         if (_studies == null)
         {
             _studies = Instantiate(Resources.Load<CStudyPanel>("LeaderStudiesPanel"), transform, false);
-            _studies.Setup(CloseStudies);
+            _studies.Setup(CloseStudies, _keywords);
         }
 
         _keywords?.Hide();
@@ -374,6 +382,7 @@ public sealed partial class CConstructionHud
 
     private void CloseStudies()
     {
+        _keywords.Hide();
         _construction.StudiesOpen = false;
         _studies.gameObject.SetActive(false);
         PauseForReward(_shrine.Choosing || _shrine.Cleared);

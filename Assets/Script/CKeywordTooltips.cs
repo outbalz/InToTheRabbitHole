@@ -167,13 +167,13 @@ public sealed class CKeywordTooltips
     private string Highlight(CEntry entry, string caption) =>
         $"<color=#{ColorUtility.ToHtmlStringRGB(_catalog.Accent(entry.Style))}>{caption}</color>";
 
-    public void Tick(Vector2 pointer, RectTransform modal = null, bool detailed = false)
+    public void Tick(Vector2 pointer, RectTransform modal = null, bool detailed = false, bool allowGroups = true)
     {
         Camera camera = _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
 
         foreach (CSource source in _sources)
         {
-            if (source.Group && source.Label != null && source.Label.isActiveAndEnabled)
+            if (allowGroups && source.Group && source.Label != null && source.Label.isActiveAndEnabled)
             {
                 Present(source, null, detailed);
                 return;

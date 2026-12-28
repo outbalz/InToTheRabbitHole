@@ -112,6 +112,19 @@ public sealed partial class CConstructionHud : MonoBehaviour
     {
         if (_construction.StudiesOpen)
         {
+            Vector2 studyPointer = UnityEngine.InputSystem.Pointer.current?.position.ReadValue() ?? Vector2.negativeInfinity;
+            RectTransform viewport = _studies.Scroll.viewport;
+            Camera camera = _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
+
+            if (!_studies.Menu.activeSelf && RectTransformUtility.RectangleContainsScreenPoint(viewport, studyPointer, camera))
+            {
+                _keywords.Tick(studyPointer, viewport, allowGroups: false);
+            }
+            else
+            {
+                _keywords.Hide();
+            }
+
             return;
         }
 

@@ -85,7 +85,9 @@ public sealed class SOSoundBank : ScriptableObject
     public CCue Reward = new();
 
     [Header("조작")]
-    public CCue Click = new(.5f, .06f);
+    public CCue Hover = new(.26f, .065f);
+    public CCue Click = new(.4f, .06f);
+    public CCue SliderTick = new(.32f, .085f);
     public CCue Select = new(.5f);
     public CCue Move = new(.48f);
     public CCue AttackMove = new(.55f);

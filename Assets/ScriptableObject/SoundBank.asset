@@ -385,15 +385,35 @@ MonoBehaviour:
     Volume: 0.7
     Interval: 0.12
     Priority: 2
-  Click:
+  Hover:
     Clips:
-    - {fileID: 8300000, guid: e3970f92e4bab50498cccd3763e75095, type: 3}
+    - {fileID: 8300000, guid: d97fd239d99946a9a0995eb8b49a9699, type: 3}
     RandomClip: 0
     RandomPitch: 0
     MinPitch: 1
     MaxPitch: 1
-    Volume: 0.5
+    Volume: 0.26
+    Interval: 0.065
+    Priority: 2
+  Click:
+    Clips:
+    - {fileID: 8300000, guid: cc2b43d3f3f14d54ba80547bfebfe1e2, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.4
     Interval: 0.06
+    Priority: 2
+  SliderTick:
+    Clips:
+    - {fileID: 8300000, guid: 77d3c66141d646c4abbe830c328930fe, type: 3}
+    RandomClip: 0
+    RandomPitch: 0
+    MinPitch: 1
+    MaxPitch: 1
+    Volume: 0.32
+    Interval: 0.085
     Priority: 2
   Select:
     Clips:

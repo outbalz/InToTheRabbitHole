@@ -23,6 +23,7 @@ public sealed partial class CConstructionHud
 
         if (_hallStudy != null)
         {
+            CMenuSound.Bind(_hallStudy);
             _hallStudy.onClick.AddListener(() =>
             {
                 if (_shownBuilding != null && _selection.SelectedBuilding == _shownBuilding)
@@ -34,6 +35,7 @@ public sealed partial class CConstructionHud
 
         if (_studyShortcut != null)
         {
+            CMenuSound.Bind(_studyShortcut);
             _studyShortcut.onClick.AddListener(() => OpenStudies(StudyTarget(), 0));
             Bind((RectTransform)_studyShortcut.transform, () => StudyTarget() == null ?
                 "대장을 임명하면 연구할 수 있습니다." : "대장 연구 트리 열기");
@@ -42,6 +44,7 @@ public sealed partial class CConstructionHud
         for (int i = 0; i < _equipmentButtons.Length; i++)
         {
             int index = i;
+            CMenuSound.HoverOnly(_researchButtons[i]);
             _equipmentButtons[i].onClick.AddListener(() => ArmoryAction(index, false));
             _researchButtons[i].onClick.AddListener(() => ArmoryAction(index, true));
         }

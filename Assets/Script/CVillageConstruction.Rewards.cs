@@ -4,8 +4,8 @@ using F = EFacilityReward;
 public sealed partial class CVillageConstruction
 {
     private int _special = -1;
-    private readonly int[] _researchOrder = new int[3];
-    internal int CompletedArmoryResearch { get; private set; }
+    private readonly System.Collections.Generic.List<int> _researchOrder = new();
+    internal int CompletedArmoryResearch => _researchOrder.Count;
     internal float ResearchMultiplier { get; private set; } = 1;
     internal Vector3 ShrineCenter => _protectedObjective != null ? _protectedObjective.position : transform.position;
     private CFacilityRewards Rules => _wallet.Shrine.FacilityValues;
@@ -47,7 +47,7 @@ public sealed partial class CVillageConstruction
     {
         CSoundManager.Bank?.ArmoryResearch.Play();
         ArmoryResearch[index]++;
-        _researchOrder[index] = ++CompletedArmoryResearch;
+        _researchOrder.Add(index);
         RefreshServices();
     }
 
@@ -82,12 +82,32 @@ public sealed partial class CVillageConstruction
             return;
         }
 
+        _special = FirstAtCap(cap);
+    }
+
+    private int FirstAtCap(int cap)
+    {
+        // 무기고 철거로 공유 상한이 낮아져도 해당 단계에 먼저 도달한 분야를 찾는다.
         for (int i = 0; i < ArmoryResearch.Length; i++)
         {
-            if (ArmoryResearch[i] >= cap && (_special < 0 || _researchOrder[i] > _researchOrder[_special]))
+            if (ArmoryResearch[i] < cap)
             {
-                _special = i;
+                continue;
             }
+
+            int[] levels = new int[ArmoryResearch.Length];
+
+            foreach (int index in _researchOrder)
+            {
+                if (++levels[index] == cap)
+                {
+                    return index;
+                }
+            }
+
+            return i;
         }
+
+        return -1;
     }
 }

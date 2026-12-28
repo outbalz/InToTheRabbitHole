@@ -54,6 +54,9 @@ public sealed class CCarrotShrine : MonoBehaviour
     public int Required => Pace is { RequiredProgress: > 0 } pace ? pace.RequiredProgress : Mathf.Max(1, _required);
     public int MinimumWaves => AtMaximum ? 0 : Mathf.Max(0, _waves != null && _waves._staged ? Pace?.MinimumAssaults ?? 0 : Pace?.MinimumWaves ?? 0);
     public int WavesStarted { get; private set; }
+    internal int TotalWaves { get; private set; }
+    internal int Demotions { get; private set; }
+    internal int BossesDefeated { get; private set; }
     public bool WaitingForWaves => WavesStarted < MinimumWaves;
 
     internal void WaveStarted(int level)
@@ -64,6 +67,7 @@ public sealed class CCarrotShrine : MonoBehaviour
         }
 
         WavesStarted++;
+        TotalWaves++;
         Changed?.Invoke();
     }
 
@@ -167,6 +171,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
         if (boss)
         {
+            BossesDefeated++;
             BossKilled?.Invoke();
             CGameplayStats.Active?.Record("보스 처치", unit.Definition.DisplayName);
             Cleared = AtMaximum && !BossActive;
@@ -478,6 +483,7 @@ public sealed class CCarrotShrine : MonoBehaviour
             if (Level > 1)
             {
                 CGameplayStats.Active?.Leave("강등");
+                Demotions++;
                 Level--;
                 CSoundManager.Bank?.Demotion.Play();
                 WavesStarted = 0;

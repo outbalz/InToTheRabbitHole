@@ -51,7 +51,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
     private float _nextRegroupDetour;
     private bool _regroupBlocked;
     internal bool DefendingWhileBlocked => _regroupBlocked && _reservedCell < 0 && !HasPriorityMove;
-    internal bool FightingThroughOrder => _leaderOrder.HasValue && _blockedSince > 0f &&
+    internal bool FightingThroughOrder => !_constructionDestination.HasValue && _leaderOrder.HasValue && _blockedSince > 0f &&
         Time.time - _blockedSince >= 0.45f;
     internal bool Regrouping => _regrouping;
     internal bool FallingBehind => _unit.Role == EUnitNavigationRole.Support && _unit.Leader is CUnitManager leader &&
@@ -172,13 +172,11 @@ public class CUnitPathFindingHandler : MonoBehaviour
     }
 
     private Vector3? _attackDestination;
-    internal bool AttackMoving => _attackDestination.HasValue;
+    internal bool AttackMoving => !_constructionDestination.HasValue && _attackDestination.HasValue;
     internal float HoldStarted { get; private set; }
     internal bool HoldingGround { get; private set; }
     internal bool HasPriorityMove => _leaderOrder.HasValue || _manualMove || _constructionDestination.HasValue;
     internal Vector3? ConstructionDestination => _constructionDestination;
-    internal bool IsClearingConstruction => _constructionDestination is Vector3 destination && _navigation != null &&
-        (!IsSettled || _navigation.Cell(destination) != _occupiedCell);
     internal void RequestEnemySearch(float range, int ticket) => _navigation?.EnqueueTargetSearch(_unit, range, ticket);
     internal void InitializeFormation(SOUnitDefinition definition)
     {
@@ -538,7 +536,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
     {
         ClearMoveGoal();
 
-        if (!_leaderOrder.HasValue)
+        if (_constructionDestination.HasValue || !_leaderOrder.HasValue)
         {
             return;
         }
@@ -571,18 +569,47 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
     }
 
-    internal bool RequestConstructionClearance(Vector3 destination)
+    internal bool RequestConstructionClearance(Vector3 destination, bool immediate)
     {
-        if (HoldingGround || _manualMove || !isActiveAndEnabled || !BindGrid())
+        if (!isActiveAndEnabled || !BindGrid())
         {
             return false;
         }
 
-        if (!_constructionDestination.HasValue)
+        if (immediate)
+        {
+            int landing = _navigation.Cell(destination);
+
+            // During transit the endpoint owns the stop, not the cell under the model.
+            if (!_navigation.CanReach(PathStart, landing) || !_navigation.TryHalt(_unit, PathStart, landing))
+            {
+                return false;
+            }
+
+            _unitMovementController.StopMoving();
+            _navigation.ReleaseTransit(_transitClaims);
+            _waypoints.Clear();
+            _pendingPush = 0;
+            _reservedCell = -1;
+            _occupiedCell = landing;
+            _straightMoving = false;
+            IsBeingPushed = false;
+            transform.position = _navigation.Position(landing);
+            _positionCell = _navigation.UpdateUnitPosition(_unit, _positionCell);
+        }
+
+        if (immediate || _constructionDestination != destination)
         {
             _engaged = false;
+            ClearSettledFormation();
             ClearRoute();
             _constructionDestination = destination;
+            _blockedSince = 0;
+
+            if (!immediate)
+            {
+                HaltTransit();
+            }
         }
 
         return true;
@@ -592,8 +619,14 @@ public class CUnitPathFindingHandler : MonoBehaviour
     {
         if (_constructionDestination.HasValue)
         {
+            if (HoldingGround)
+            {
+                CommandPoint = transform.position;
+            }
+
             _constructionDestination = null;
             ClearRoute();
+            _retryOrderAt = 0;
         }
     }
 
@@ -827,6 +860,21 @@ public class CUnitPathFindingHandler : MonoBehaviour
             return;
         }
 
+        // Temporarily yield even under a hold or move order. Keep the order for release.
+        if (_constructionDestination is Vector3 clearance)
+        {
+            AdvancePath();
+
+            if (_reservedCell < 0 && _moveGoal < 0 &&
+                _navigation.TryClaimConstructionGoal(_unit, clearance, _occupiedCell, out int constructionGoal))
+            {
+                _moveGoal = constructionGoal;
+                QueueMove();
+            }
+
+            return;
+        }
+
         if (HoldingGround)
         {
             return;
@@ -845,19 +893,6 @@ public class CUnitPathFindingHandler : MonoBehaviour
             if (_reservedCell < 0 && Time.time >= _retryOrderAt && (_moveGoal < 0 || FightingThroughOrder))
             {
                 PlanLeaderOrder(_navigation.Cell(order));
-            }
-
-            return;
-        }
-
-        if (_constructionDestination is Vector3 clearance)
-        {
-            AdvancePath();
-
-            if (_moveGoal < 0 && _navigation.TryClaimConstructionGoal(_unit, clearance, _occupiedCell, out int constructionGoal))
-            {
-                _moveGoal = constructionGoal;
-                QueueMove();
             }
 
             return;

@@ -23,7 +23,20 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
     [Header("Corpses")]
     [SerializeField, Min(0)] private int _maxCorpses = 40;
     [SerializeField, InspectorName("아군 표적 재선택")] internal CAllyTargetRules AllyTargets = new();
-    internal CNavigationScheduler Navigation { get; private set; }
+    private CNavigationMap.CBuild _initialMap;
+    private CNavigationScheduler _navigation;
+    internal CNavigationScheduler Navigation
+    {
+        get
+        {
+            if (_initialMap != null)
+            {
+                _navigation = CreateNavigation();
+            }
+
+            return _navigation;
+        }
+    }
     #endregion
 
     #region private var
@@ -75,7 +88,15 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
         }
 
         UpdateFootprintCells();
-        Navigation = CreateNavigation();
+        if (CSceneFlight.Active && Application.platform != RuntimePlatform.WebGLPlayer)
+        {
+            _initialMap = new CNavigationMap.CBuild(_grid, Mathf.Max(1, _clusterSize), true);
+        }
+        else
+        {
+            _navigation = CreateNavigation();
+        }
+
         DisableSceneryColliders();
     }
 
@@ -244,14 +265,19 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
 
     private CNavigationScheduler CreateNavigation()
     {
-        CNavigationScheduler navigation = new CNavigationScheduler(_grid,
-            Mathf.Max(1, _clusterSize), Mathf.Max(1, _maxConcurrentJobs));
+        using CNavigationMap.CBuild build = _initialMap ?? new CNavigationMap.CBuild(_grid, Mathf.Max(1, _clusterSize), false);
+        _initialMap = null;
+        CNavigationScheduler navigation = new CNavigationScheduler(_grid, new CNavigationMap(build), Mathf.Max(1, _maxConcurrentJobs));
         navigation.SetObjective(_activeEnemyObjective);
         return navigation;
     }
 
     private void LateUpdate()
     {
+        if (_initialMap != null && _initialMap.IsPending && CSceneFlight.Active)
+        {
+            return;
+        }
 
         if (_objectiveDirty)
         {
@@ -278,7 +304,7 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
         }
 
         Navigation.Dispose();
-        Navigation = CreateNavigation();
+        _navigation = CreateNavigation();
 
         for (int i = 0; i < units.Length; i++)
         {
@@ -299,8 +325,10 @@ public class CPathableGridHandler : CSingleton<CPathableGridHandler>
 
     protected override void OnDestroy()
     {
-        Navigation?.Dispose();
-        Navigation = null;
+        _initialMap?.Dispose();
+        _initialMap = null;
+        _navigation?.Dispose();
+        _navigation = null;
         base.OnDestroy();
     }
 

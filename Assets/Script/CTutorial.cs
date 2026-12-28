@@ -27,7 +27,7 @@ public sealed partial class CTutorial : MonoBehaviour
 
     private static CTutorial _current;
     private int _released = -1;
-    internal static bool Blocking => _current != null && (_current.Modal || _current._released == Time.frameCount);
+    internal static bool Blocking => CExpeditionMenu.Blocking || (_current != null && (_current.Modal || _current._released == Time.frameCount));
     private bool Modal => _scene?.Mode == EMode.대화;
     private readonly HashSet<string> _shown = new();
     private CScene _scene;
@@ -399,6 +399,11 @@ public sealed partial class CTutorial : MonoBehaviour
 
     private void Update()
     {
+        if (CExpeditionMenu.Blocking)
+        {
+            return;
+        }
+
         AnimateSpeaker();
         if (Modal)
         {

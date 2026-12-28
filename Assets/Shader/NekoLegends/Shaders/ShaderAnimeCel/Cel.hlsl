@@ -32,6 +32,8 @@
 
     // Process additional (pixel) lights
     float3 extraLights = float3(0, 0, 0);
+    // URP returns zero for this per-object count in clustered variants.
+#if !USE_CLUSTER_LIGHT_LOOP
     int pixelLightCount = GetAdditionalLightsCount();
     for (int j = 0; j < pixelLightCount; ++j) {
         Light aLight = GetAdditionalLight(j, WorldPos, half4(1, 1, 1, 1));
@@ -40,6 +42,7 @@
         half toonRampExtra = smoothstep(ToonRampOffsetPoint, ToonRampOffsetPoint + ToonRampSmoothness, dExtra);
         extraLights += attenuatedLightColor * toonRampExtra;
     }
+#endif
 
     // Combine main light (with its own shadow attenuation) with extra lights and ambient term
     toonRampMain *= light.shadowAttenuation;

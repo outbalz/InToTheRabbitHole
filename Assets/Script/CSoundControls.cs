@@ -12,23 +12,60 @@ public sealed class CSoundControls : MonoBehaviour
 
     private void Start()
     {
-        _music.SetValueWithoutNotify(_manager.MusicVolume);
-        _effects.SetValueWithoutNotify(_manager.EffectsVolume);
-        _musicValue.text = Percent(_music.value);
-        _effectsValue.text = Percent(_effects.value);
+        BindVolumes(_manager, _music, _effects, _musicValue, _effectsValue);
+        CMenuSound.Bind(_toggle, _close);
         _toggle.onClick.AddListener(() => Open(!_panel.activeSelf));
         _close.onClick.AddListener(() => Open(false));
-        _music.onValueChanged.AddListener(value =>
+    }
+
+    public static void BindVolumes(CSoundManager manager, Slider music, Slider effects, TMP_Text musicValue, TMP_Text effectsValue)
+    {
+        const float musicCenter = 0.28f;
+        const float effectsCenter = 0.70f;
+        music.SetValueWithoutNotify(ToSlider(manager.MusicVolume, musicCenter));
+        effects.SetValueWithoutNotify(ToSlider(manager.EffectsVolume, effectsCenter));
+        musicValue.text = Percent(music.value);
+        effectsValue.text = Percent(effects.value);
+        int musicTick = Mathf.RoundToInt(music.value * 20f);
+        int effectsTick = Mathf.RoundToInt(effects.value * 20f);
+        music.onValueChanged.AddListener(value =>
         {
-            _manager.SetMusicVolume(value);
-            _musicValue.text = Percent(value);
+            manager.SetMusicVolume(ToVolume(value, musicCenter));
+            musicValue.text = Percent(value);
+            PlayTick(value, ref musicTick);
         });
-        _effects.onValueChanged.AddListener(value =>
+        effects.onValueChanged.AddListener(value =>
         {
-            _manager.SetEffectsVolume(value);
-            _effectsValue.text = Percent(value);
-            CSoundManager.Bank?.Click.Play();
+            manager.SetEffectsVolume(ToVolume(value, effectsCenter));
+            effectsValue.text = Percent(value);
+            PlayTick(value, ref effectsTick);
         });
+    }
+
+    private static void PlayTick(float value, ref int previous)
+    {
+        int tick = Mathf.RoundToInt(value * 20f);
+
+        if (tick != previous)
+        {
+            previous = tick;
+            CSoundManager.Bank?.SliderTick.Play();
+        }
+    }
+
+    // 저장값은 실제 음량으로 유지하고 슬라이더의 양쪽 절반만 각각 선형 변환한다.
+    private static float ToSlider(float volume, float center)
+    {
+        return volume <= center
+            ? 0.5f * Mathf.InverseLerp(0f, center, volume)
+            : 0.5f + 0.5f * Mathf.InverseLerp(center, 1f, volume);
+    }
+
+    private static float ToVolume(float slider, float center)
+    {
+        return slider <= 0.5f
+            ? Mathf.Lerp(0f, center, slider * 2f)
+            : Mathf.Lerp(center, 1f, slider * 2f - 1f);
     }
 
     private static string Percent(float value) => $"{Mathf.RoundToInt(value * 100)}%";
@@ -36,7 +73,6 @@ public sealed class CSoundControls : MonoBehaviour
     private void Open(bool show)
     {
         _panel.SetActive(show);
-        CSoundManager.Bank?.Click.Play();
 
         if (!show)
         {

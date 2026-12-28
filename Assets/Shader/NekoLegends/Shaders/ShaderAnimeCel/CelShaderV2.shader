@@ -104,7 +104,7 @@ Shader "Neko Legends/Cel Shader/Anime Shader v2"
         #pragma multi_compile_fragment _ _LIGHT_LAYERS
         #pragma multi_compile_fragment _ DEBUG_DISPLAY
         #pragma multi_compile_fragment _ _LIGHT_COOKIES
-        #pragma multi_compile _ _FORWARD_PLUS
+        #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
         #pragma multi_compile _ EVALUATE_SH_MIXED EVALUATE_SH_VERTEX
         #pragma shader_feature_fragment _ _SURFACE_TYPE_TRANSPARENT
         #pragma shader_feature_local_fragment _ _ALPHAPREMULTIPLY_ON
@@ -1246,7 +1246,7 @@ Shader "Neko Legends/Cel Shader/Anime Shader v2"
         // Main
         
         #include "Packages/com.unity.render-pipelines.universal/Editor/ShaderGraph/Includes/Varyings.hlsl"
-        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/UnityGBuffer.hlsl"
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/GBufferOutput.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/Editor/ShaderGraph/Includes/PBRGBufferPass.hlsl"
         
         // --------------------------------------------------

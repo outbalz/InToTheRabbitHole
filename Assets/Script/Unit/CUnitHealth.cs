@@ -6,6 +6,7 @@ public class CUnitHealth : MonoBehaviour
 {
     internal static event System.Action<CUnitManager> EnemyDefeated;
     internal static event System.Action AllyDown;
+    internal static event System.Action<CUnitManager> SupportFell;
     [SerializeField, Min(0f)] private float _corpseDuration = 3f;
     [SerializeField, Min(0.01f)] private float _sinkDuration = 0.8f;
     [SerializeField, Min(0.01f)] private float _sinkDepth = 2.5f;
@@ -320,6 +321,7 @@ public class CUnitHealth : MonoBehaviour
 
         if (!_unit.IsMedic && _unit.Role == EUnitNavigationRole.Support && _unit.Definition != null)
         {
+            SupportFell?.Invoke(_unit);
             CGameplayStats.Active?.SupportDeath(_unit, Time.timeAsDouble - _born, PaidSlotReplacement);
             CGameplayStats.Active?.Add("전사 부하 생존초 합계", _unit.Definition.DisplayName, Time.timeAsDouble - _born);
         }

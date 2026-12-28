@@ -78,6 +78,8 @@ public sealed partial class CVillageConstruction : MonoBehaviour
     }
 
     public int OptionCount => _options.Count;
+    internal int Constructed { get; private set; }
+    internal int Founded => _outpostSerial;
     public string Label(int index) => _options[index]?.Label ?? "";
     public int Cost(int index) => _options[index]?.Cost ?? 0;
     public IReadOnlyList<CBossHallOption.SBossCandidate> BossChoices => _bossChoices;
@@ -233,7 +235,15 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
         if (_clearanceDeadline > 0f)
         {
-            UpdateConstructionClearance();
+            if (_cancel?.WasPressedThisFrame() == true || CInputDispatcher.Pressed("Escape"))
+            {
+                Cancel();
+            }
+            else
+            {
+                UpdateConstructionClearance();
+            }
+
             return;
         }
 
@@ -554,7 +564,8 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         int price = PlacementCost(_selected, position);
         _previewMaterial.SetColor("_BaseColor", valid ? new Color(0.2f, 0.64f, 1f, 0.52f) : new Color(1f, 0.22f, 0.24f, 0.52f));
         PlacementMessage = valid
-            ? (_clearance.Count > 0 ? "건설 시 아군이 자리를 비웁니다 · 우클릭으로 취소" :
+            ? (_clearance.Count > 0 ? (Time.timeScale == 0f ? "건설 시 아군이 즉시 비킵니다 · 우클릭으로 취소" :
+                "건설 시 아군이 자리를 비웁니다 · 우클릭으로 취소") :
                 _faceAwayFromShrine ? "클릭 건설 · Shift 연속 건설 · 우클릭 취소" : "클릭 건설 · Shift 연속 건설 · 드래그 회전 · 우클릭 취소")
             : CountBuilt(_selected) >= Limit(_selected) ? "건설 상한 도달"
             : _wallet.Balance < price ? "건설 " + CResourceText.Carrot + " 부족"
@@ -630,9 +641,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
         {
             _clearanceDeadline = Time.time + 8f;
             _finishedFrame = Time.frameCount;
-            PlacementMessage = "아군이 자리를 비우는 중입니다";
-            SendClearanceOrders();
-            return null;
+            return ClearAndBuild(position, rotation);
         }
 
         return CompleteBuild(position, rotation);
@@ -647,33 +656,40 @@ public sealed partial class CVillageConstruction : MonoBehaviour
             return;
         }
 
-        SendClearanceOrders();
-
-        if (_clearance.Count > 0)
-        {
-            return;
-        }
-
-        foreach (CUnitPathFindingHandler unit in _clearingUnits)
-        {
-            if (unit != null && unit.IsClearingConstruction)
-            {
-                return;
-            }
-        }
-
-        CompleteBuild(_preview.transform.position, _preview.transform.rotation);
+        ClearAndBuild(_preview.transform.position, _preview.transform.rotation);
     }
 
-    private void SendClearanceOrders()
+    private CRecruitmentBuilding ClearAndBuild(Vector3 position, Quaternion rotation)
     {
+        bool immediate = Time.timeScale == 0f;
+
         foreach (KeyValuePair<CUnitPathFindingHandler, Vector3> entry in _clearance)
         {
-            if (entry.Key.RequestConstructionClearance(entry.Value))
+            if (!entry.Key.RequestConstructionClearance(entry.Value, immediate))
             {
-                _clearingUnits.Add(entry.Key);
+                Cancel();
+                PlacementMessage = "아군이 이동할 빈자리가 없어 건설을 취소했습니다";
+                return null;
             }
+
+            _clearingUnits.Add(entry.Key);
         }
+
+        // Only the footprint matters. A route can change after the unit has already left it.
+        if (!immediate && _clearance.Count > 0)
+        {
+            PlacementMessage = "아군이 자리를 비우는 중입니다 · 우클릭으로 취소";
+            return null;
+        }
+
+        if (immediate && (!CanBuild() || _clearance.Count != 0))
+        {
+            Cancel();
+            PlacementMessage = "부지를 비울 수 없어 건설을 취소했습니다";
+            return null;
+        }
+
+        return CompleteBuild(position, rotation);
     }
 
     private CRecruitmentBuilding CompleteBuild(Vector3 position, Quaternion rotation)
@@ -717,6 +733,7 @@ public sealed partial class CVillageConstruction : MonoBehaviour
 
         _wallet.Shrine?.RecordFacility(recruitment.TypeIndex);
         _built.Add(recruitment);
+        Constructed++;
         CSoundManager.Bank?.Build.Play();
         CGameplayStats.Active?.Record("건설", ((SOShrineRewards.EBuilding)recruitment.TypeIndex).ToString(), paid);
         recruitment.RefreshRoof();

@@ -77,7 +77,7 @@ internal sealed class CNavigationScheduler : IDisposable
     private JobHandle _objectiveJob;
     private bool _objectiveJobRunning;
 
-    public CNavigationScheduler(CGrid<bool> grid, int clusterSize, int maxJobs)
+    public CNavigationScheduler(CGrid<bool> grid, CNavigationMap map, int maxJobs)
     {
         _grid = grid;
         int cells = grid.Width * grid.Height;
@@ -87,7 +87,7 @@ internal sealed class CNavigationScheduler : IDisposable
         _formationGoals = new CUnitManager[cells];
         _transitTeams = new int[cells];
         _transitCounts = new int[cells];
-        _map = new CNavigationMap(grid, clusterSize);
+        _map = map;
         _maxJobs = maxJobs;
     }
 
@@ -163,8 +163,18 @@ internal sealed class CNavigationScheduler : IDisposable
 
         foreach (CUnitManager unit in _combatSearch.RegisteredUnits)
         {
-            if (unit == null || !unit.isActiveAndEnabled || !unit.IsAlive ||
-                !OverlapsConstruction(unit.transform.position, unit.Navigation.OccupancyRadius, plot))
+            if (unit == null || !unit.isActiveAndEnabled || !unit.IsAlive)
+            {
+                continue;
+            }
+
+            // Rebuilding the grid snaps units to cell centres. Both positions must clear the plot.
+            Vector3 point = unit.transform.position;
+            float radius = unit.Navigation.OccupancyRadius;
+            int cell = Cell(point);
+
+            if (!OverlapsConstruction(point, radius, plot) &&
+                (cell < 0 || !OverlapsConstruction(Position(cell), radius, plot)))
             {
                 continue;
             }
@@ -176,7 +186,9 @@ internal sealed class CNavigationScheduler : IDisposable
 
             Vector3? current = unit.Navigation.ConstructionDestination;
 
-            if (current.HasValue)
+            // A paused placement may interrupt a walk halfway through its reserved path.
+            // Replan all landings together instead of teleporting into occupied old goals.
+            if (Time.timeScale > 0f && current.HasValue && CanStop(unit, Cell(current.Value)))
             {
                 destinations.Add(unit.Navigation, current.Value);
                 continue;

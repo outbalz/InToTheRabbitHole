@@ -45,8 +45,22 @@ public sealed class CSoundManager : MonoBehaviour
     private int _sharedVoices;
     private const int SkillReserve = 8;
     private const int OutsideVoices = 6;
+    private const int MenuVoices = 3;
     private AudioSource _music;
     private CAdaptiveMusic _adaptive;
+    private static AudioSource _passingSource;
+    private static CAdaptiveMusic _passingDecks;
+    private static float _passingFade;
+    internal Camera View => _view;
+
+    // Move only the DSP timeline across scenes. The listener, shrine and SFX stay local.
+    internal void CarryMusic()
+    {
+        _music.transform.SetParent(null, false);
+        DontDestroyOnLoad(_music.gameObject);
+        _passingSource = _music;
+        _passingDecks = _adaptive;
+    }
     private float _fade;
     private bool _changed;
     public float MusicVolume => _musicVolume;
@@ -56,15 +70,28 @@ public sealed class CSoundManager : MonoBehaviour
     {
         _musicVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(MusicKey, _musicVolume));
         _effectsVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(EffectsKey, _effectsVolume));
-        _music = CreateSource("BGM", true);
+        if (_passingSource != null)
+        {
+            _music = _passingSource;
+            _music.transform.SetParent(transform, false);
+            _adaptive = _passingDecks;
+            _fade = _passingFade;
+            _passingSource = null;
+            _passingDecks = null;
+        }
+        else
+        {
+            _music = CreateSource("BGM", true);
+        }
+
         _sharedVoices = Mathf.Clamp(_voices, 1, 24);
-        _pool = new CVoice[_sharedVoices + SkillReserve + OutsideVoices];
+        _pool = new CVoice[_sharedVoices + SkillReserve + OutsideVoices + MenuVoices];
 
         for (int i = 0; i < _pool.Length; i++)
         {
             _pool[i] = new CVoice { Source = CreateSource("SFX " + i, false) };
 
-            if (i >= _sharedVoices + SkillReserve)
+            if (i >= _sharedVoices + SkillReserve && i < _pool.Length - MenuVoices)
             {
                 _pool[i].DistanceFilter = _pool[i].Source.gameObject.AddComponent<AudioLowPassFilter>();
             }
@@ -87,10 +114,10 @@ public sealed class CSoundManager : MonoBehaviour
     {
         _active = this;
 
-        if (_bank != null && _bank.Adaptive && _bank.Songs is { Length: > 0 } &&
+        if (_adaptive == null && _bank != null && _bank.Adaptive && _bank.Songs is { Length: > 0 } &&
             System.Array.TrueForAll(_bank.Songs, song => song != null && song.Valid))
         {
-            _adaptive = new CAdaptiveMusic(_bank, transform);
+            _adaptive = new CAdaptiveMusic(_bank, _music.transform);
         }
     }
 
@@ -103,16 +130,20 @@ public sealed class CSoundManager : MonoBehaviour
         }
 
         SaveVolumes();
-        _adaptive?.Dispose();
+        if (_music != null && _music == _passingSource)
+        {
+            _passingFade = _fade;
+        }
+        else
+        {
+            _adaptive?.Dispose();
+            _music?.Stop();
+        }
+
         _adaptive = null;
         _fade = 0;
         _played.Clear();
         _outsidePlayed.Clear();
-
-        if (_music != null)
-        {
-            _music.Stop();
-        }
 
         foreach (CVoice voice in _pool)
         {
@@ -269,10 +300,18 @@ public sealed class CSoundManager : MonoBehaviour
         }
 
         int priority = skillHit ? Mathf.Max(2, cue.Priority) : cue.Priority;
-        CVoice choice = null;
-
         int first = outside ? _sharedVoices + SkillReserve : 0;
-        int available = outside ? _pool.Length : _sharedVoices + (skillHit ? SkillReserve : 0);
+        int menuStart = _pool.Length - MenuVoices;
+        int available = outside ? menuStart : _sharedVoices + (skillHit ? SkillReserve : 0);
+        // 메뉴음은 종류별로 같은 소스를 재사용해 짧은 입력이 전투 음성을 점유하지 않게 한다.
+        CVoice choice = cue == _bank.Hover ? _pool[menuStart] :
+            cue == _bank.Click ? _pool[menuStart + 1] :
+            cue == _bank.SliderTick ? _pool[menuStart + 2] : null;
+
+        if (choice != null)
+        {
+            available = 0;
+        }
 
         for (int i = first; i < available; i++)
         {

@@ -25,7 +25,6 @@ public sealed partial class CConstructionHud
     [SerializeField] private RectTransform _rewards;
     [Header("적 보스 공세와 엔딩")]
     [SerializeField] private CEnemyBossHud _enemyBossHud;
-    [SerializeField] private GameObject _ending;
     [SerializeField] private CPortraitGauge _progress;
     [SerializeField] private CLeaderPortrait _leaderPrefab;
     [Header("Tooltips")]
@@ -39,6 +38,9 @@ public sealed partial class CConstructionHud
     private float _nextRefresh, _noticeUntil, _previousSpeed;
     private bool _paused, _manualPause;
     [SerializeField] private Button _pauseButton, _upgradeTool, _demolitionTool;
+    [SerializeField] private Button _menuButton;
+    internal Button MenuButton => _menuButton;
+    internal bool MenuOpen { get; private set; }
     [SerializeField] private TMP_Text _pauseGlyph;
     [SerializeField] private GameObject _upgradeLight, _demolitionLight;
     private Func<string> _hover;
@@ -141,6 +143,7 @@ public sealed partial class CConstructionHud
         }
 
         _manualPause = false;
+        MenuOpen = false;
         PauseForReward(false);
     }
 
@@ -232,16 +235,15 @@ public sealed partial class CConstructionHud
 
         BindArmory();
 
+        if (_menuButton != null)
+        {
+            Bind((RectTransform)_menuButton.transform, () => "메뉴 (Esc)");
+        }
+
         if (_pauseButton != null)
         {
-            _pauseButton.onClick.AddListener(() =>
-            {
-                CSoundManager.Bank?.Click.Play();
-                _manualPause = !_manualPause;
-                PauseForReward(_shrine.Choosing || _shrine.Cleared);
-                _nextRefresh = 0;
-            });
-            Bind((RectTransform)_pauseButton.transform, () => _manualPause ? "다시 재생" : "일시정지");
+            _pauseButton.onClick.AddListener(ToggleManualPause);
+            Bind((RectTransform)_pauseButton.transform, () => _manualPause ? "다시 재생 (Space)" : "일시정지 (Space)");
             BindTool(_upgradeTool, EBuildingTool.Upgrade, "업그레이드\nShift + 클릭으로 모든 정착지의 같은 종류·같은 레벨 건물을 한 단계 강화합니다.\n강화 가능한 건물만 포함 · 우클릭 종료");
             BindTool(_demolitionTool, EBuildingTool.Demolish, "연속 철거\n클릭 즉시 건설·강화 비용을 전액 돌려받습니다.\n대장 관저·전초기지 제외 · 우클릭 종료");
         }
@@ -314,6 +316,30 @@ public sealed partial class CConstructionHud
     internal CTutorial Tutorial;
     private bool _dialoguePaused;
 
+    internal void SetMenuOpen(bool open)
+    {
+        MenuOpen = open;
+        PauseForReward(_shrine.Choosing || _shrine.Cleared);
+    }
+
+    private int _pauseToggleFrame = -1;
+
+    private void ToggleManualPause()
+    {
+        if (_pauseToggleFrame == Time.frameCount || CTutorial.Blocking || _dialoguePaused ||
+            _construction.StudiesOpen || _construction.PolicyOpen || _construction.HasPendingBossChoice ||
+            _shrine.Choosing || _shrine.Cleared)
+        {
+            return;
+        }
+
+        _pauseToggleFrame = Time.frameCount;
+        CSoundManager.Bank?.Click.Play();
+        _manualPause = !_manualPause;
+        PauseForReward(_shrine.Choosing || _shrine.Cleared);
+        _nextRefresh = 0;
+    }
+
     internal void PauseDialogue(bool pause)
     {
         _dialoguePaused = pause;
@@ -322,7 +348,7 @@ public sealed partial class CConstructionHud
 
     private void PauseForReward(bool pause)
     {
-        pause |= _dialoguePaused || _manualPause || _construction.StudiesOpen;
+        pause |= _dialoguePaused || _manualPause || MenuOpen || _construction.StudiesOpen;
 
         if (_paused == pause)
         {
@@ -354,11 +380,6 @@ public sealed partial class CConstructionHud
         _progress.SetValue((float)_shrine.Progress / _shrine.Required, _shrine.Ready, shrine: true);
         _rewards.gameObject.SetActive(_shrine.Choosing);
         PauseForReward(_shrine.Choosing || _shrine.Cleared);
-
-        if (_ending != null)
-        {
-            _ending.SetActive(_shrine.Cleared);
-        }
 
         if (_shrine.Cleared)
         {
@@ -424,6 +445,16 @@ public sealed partial class CConstructionHud
         {
             bool visible = !_shrine.Choosing && !_shrine.Cleared && !_construction.HasPendingBossChoice && !_construction.PolicyOpen;
             _pauseButton.gameObject.SetActive(visible);
+
+            if (visible && CInputDispatcher.Pressed("Space"))
+            {
+                ToggleManualPause();
+            }
+
+            if (_menuButton != null)
+            {
+                _menuButton.gameObject.SetActive(visible);
+            }
 
             if (_studyShortcut != null)
             {
