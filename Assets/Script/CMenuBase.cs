@@ -155,6 +155,7 @@ public abstract class CMenuBase : MonoBehaviour
         LoadingScene = true;
         Menu.interactable = false;
         Sound.SaveVolumes();
+        Sound.EndVictory();
         CSceneFlight.Depart(this, scene);
     }
 

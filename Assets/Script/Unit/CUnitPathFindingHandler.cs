@@ -116,6 +116,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
             if (_unit.Leader != null && !_transferGoal.HasValue && goal.HasValue &&
                 CNavigationScheduler.PlanarDistanceSquared(transform.position, goal.Value) <= _joinRules.Arrival * _joinRules.Arrival)
             {
+                _unit.Stats.FirstSquadArrival(_unit.Leader);
                 _unit.Leader.Stats.StudyJoined(_unit);
             }
 

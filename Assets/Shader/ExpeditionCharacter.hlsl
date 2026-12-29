@@ -9,6 +9,7 @@ CBUFFER_START(UnityPerMaterial)
     float4 _BaseMap_ST;
     half4 _BaseColor, _ShadeColor;
     half _Cutoff, _Face, _Cull;
+    half _StoryFade;
 #if defined(EXPEDITION_HERO)
     float4 _HairRect, _HairRect2;
     half4 _EdgeColor, _HairHighlight;
@@ -167,8 +168,19 @@ half3 PaintHero(Varyings i, half3 base, half side)
 }
 #endif
 
+void StoryFade(float2 pixel)
+{
+#if defined(EXPEDITION_HERO)
+    if (_StoryFade > 0)
+    {
+        clip(frac(52.982 * frac(dot(floor(pixel), float2(.06711, .00584)))) - _StoryFade);
+    }
+#endif
+}
+
 half4 CharacterPixel(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target
 {
+    StoryFade(i.positionCS.xy);
     half4 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv) * _BaseColor;
     clip(tex.a - _Cutoff);
     half side = IS_FRONT_VFACE(face, 1.0h, -1.0h);
@@ -205,6 +217,7 @@ DepthData CastVertex(Attributes v)
 }
 half4 DepthPixel(DepthData i) : SV_Target
 {
+    StoryFade(i.positionCS.xy);
     clip(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).a * _BaseColor.a - _Cutoff);
     return i.positionCS.z;
 }

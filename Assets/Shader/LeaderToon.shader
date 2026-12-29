@@ -5,6 +5,7 @@ Shader "Expedition/Leader Toon"
         [MainTexture] _BaseMap("Atlas", 2D) = "white" {}
         [MainColor] _BaseColor("Tint", Color) = (1,1,1,1)
         _Cutoff("Alpha Cutoff", Range(0,1)) = .5
+        [HideInInspector] _StoryFade("Story fade", Float) = 0
         [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull", Float) = 0
         [ToggleUI] _Face("Face Atlas", Float) = 0
         _ShadeColor("Shadow Tint", Color) = (.70,.68,.80,1)

@@ -3,11 +3,12 @@ using UnityEngine;
 
 [DefaultExecutionOrder(-150)]
 [DisallowMultipleComponent]
-public sealed class CSoundManager : MonoBehaviour
+public sealed partial class CSoundManager : MonoBehaviour
 {
     private const string MusicKey = "Expedition.Audio.Music";
     private const string EffectsKey = "Expedition.Audio.Effects";
     private static CSoundManager _active;
+    internal static float TutorialGain = 1;
     public static SOSoundBank Bank => _active != null ? _active._bank : null;
 
     [SerializeField] private SOSoundBank _bank;
@@ -56,6 +57,11 @@ public sealed class CSoundManager : MonoBehaviour
     // Move only the DSP timeline across scenes. The listener, shrine and SFX stay local.
     internal void CarryMusic()
     {
+        if (_shrine != null && _shrine.Cleared)
+        {
+            return;
+        }
+
         _music.transform.SetParent(null, false);
         DontDestroyOnLoad(_music.gameObject);
         _passingSource = _music;
@@ -123,6 +129,7 @@ public sealed class CSoundManager : MonoBehaviour
 
     private void OnDisable()
     {
+        EndVictory();
 
         if (_active == this)
         {
@@ -154,7 +161,7 @@ public sealed class CSoundManager : MonoBehaviour
     public void SetMusicVolume(float value)
     {
         _musicVolume = Mathf.Clamp01(value);
-        _music.volume = _musicVolume * _fade;
+        _music.volume = _musicVolume * _fade * _finalGain;
         _changed = true;
     }
 
@@ -192,24 +199,26 @@ public sealed class CSoundManager : MonoBehaviour
             return;
         }
 
+        if (_shrine != null && _shrine.Cleared)
+        {
+            UpdateVictory();
+            return;
+        }
+
+        UpdateFinalFade();
         float step = Time.unscaledDeltaTime / Mathf.Max(.01f, _fadeSeconds);
 
         if (_adaptive != null)
         {
-            bool cleared = _shrine != null && _shrine.Cleared;
-            _fade = Mathf.MoveTowards(_fade, cleared ? 0 : 1, step);
+            _fade = Mathf.MoveTowards(_fade, 1, step);
             _adaptive.Tick(_shrine != null ? _shrine.Level : 1, _shrine != null && _shrine.BossActive,
-                _musicVolume * _fade, cleared && _fade == 0);
+                _musicVolume * _fade * _finalGain * TutorialGain, false);
             return;
         }
 
         AudioClip next = _bank.Village;
 
-        if (_shrine != null && _shrine.Cleared)
-        {
-            next = null;
-        }
-        else if (_shrine != null && _shrine.BossActive && _bank.BossBattle != null)
+        if (_shrine != null && _shrine.BossActive && _bank.BossBattle != null)
         {
             next = _bank.BossBattle;
         }
@@ -229,7 +238,7 @@ public sealed class CSoundManager : MonoBehaviour
             _fade = Mathf.MoveTowards(_fade, 1, step);
         }
 
-        _music.volume = _musicVolume * _fade;
+        _music.volume = _musicVolume * _fade * _finalGain * TutorialGain;
 
         if (_music.clip != null && !_music.isPlaying)
         {
@@ -248,6 +257,11 @@ public sealed class CSoundManager : MonoBehaviour
 
     private void Emit(SOSoundBank.CCue cue, Vector3? point, bool skillHit)
     {
+        if (_shrine != null && _shrine.Cleared && cue != _bank.Click && cue != _bank.Hover && cue != _bank.SliderTick)
+        {
+            return;
+        }
+
         double now = Time.unscaledTimeAsDouble;
         if (_effectsVolume <= 0)
         {

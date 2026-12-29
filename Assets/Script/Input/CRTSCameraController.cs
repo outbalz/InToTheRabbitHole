@@ -50,6 +50,7 @@ public class CRTSCameraController : MonoBehaviour
     private Rect _initialCameraSpan;
     private Vector3 _groundFocus;
     private float _zoom = 1f;
+    internal float CurrentZoom => _zoom;
     private float _targetZoom = 1f;
     private float _zoomVelocity;
     private Vector2 _zoomPointer;

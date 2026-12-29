@@ -68,7 +68,22 @@ public sealed partial class CRecruitmentBuilding
         return (int)Math.Min(1000000000, Math.Round(cost / 10, MidpointRounding.AwayFromZero) * 10);
     }
 
+    private int _paidStudies;
+    internal bool ExchangeDue => Granted(EFacilityReward.Exchange) && _paidStudies + 1 >= Rules.ExchangeEvery;
+
     internal int StudyCost(int i)
+    {
+        int price = BeforeExchange(i);
+
+        if (price <= 0 || !ExchangeDue)
+        {
+            return price;
+        }
+
+        return (int)Math.Ceiling(price * (100m - (decimal)Rules.ExchangeDiscount) / 100m);
+    }
+
+    private int BeforeExchange(int i)
     {
         int discount = i % 18 is 15 or 16 || Rank(i) >= 3 ? 0 : Discount;
         return (int)(((long)(Price(i) - Credit(i)) * (100 - discount) + 99) / 100);
@@ -196,10 +211,16 @@ public sealed partial class CRecruitmentBuilding
         }
 
         int cost = StudyCost(i);
+        bool countsForExchange = Granted(EFacilityReward.Exchange) && (cost > 0 || BeforeExchange(i) > 0);
         bool grant = cost>0 && !Infinite(i) && _sponsored;
         if (!_wallet.TrySpend(cost, "대장 연구"))
         {
             return false;
+        }
+
+        if (countsForExchange)
+        {
+            _paidStudies = _paidStudies + 1 >= Rules.ExchangeEvery ? 0 : _paidStudies + 1;
         }
 
         CSoundManager.Bank?.LeaderResearch.Play();

@@ -58,6 +58,8 @@ public sealed partial class CRecruitmentBuilding
         (Goal, other.Goal) = (other.Goal, Goal);
         (Order, other.Order) = (other.Order, Order);
         (Completed, other.Completed) = (other.Completed, Completed);
+        (_paidStudies, other._paidStudies) = (other._paidStudies, _paidStudies);
+        (ActingUntil, other.ActingUntil) = (other.ActingUntil, ActingUntil);
         (Graduate, other.Graduate) = (other.Graduate, Graduate);
         _exchangeReady = other._exchangeReady = Time.time + Mathf.Max(0, HallSettings.ExchangeCooldown);
 
@@ -308,7 +310,7 @@ public sealed partial class CRecruitmentBuilding
     {
         // The inherited field order must not overwrite the new hall’s rally on a fall.
         _orderAtExchange = leader.Navigation.CommandPoint;
-        leader.SupportCapacity = _leaderCapacity;
+        leader.SupportCapacity = LeaderCapacity;
         ApplyProduction(leader);
         leader.Stats.RefreshStudies(false);
     }

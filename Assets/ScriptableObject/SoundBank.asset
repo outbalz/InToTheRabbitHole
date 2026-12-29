@@ -288,16 +288,6 @@ MonoBehaviour:
     Volume: 0.5
     Interval: 1
     Priority: 2
-  Victory:
-    Clips:
-    - {fileID: 8300000, guid: 183c2229ccac1d848825c1d21daa8e65, type: 3}
-    RandomClip: 0
-    RandomPitch: 0
-    MinPitch: 1
-    MaxPitch: 1
-    Volume: 1
-    Interval: 5
-    Priority: 3
   Wave:
     Clips: []
     RandomClip: 0
@@ -307,6 +297,19 @@ MonoBehaviour:
     Volume: 0.4
     Interval: 6
     Priority: 2
+  FinalFadePercent: 30
+  VictorySilence: 1.5
+  VictoryHudFade: 1.2
+  VictoryResultFade: 0.7
+  FireworkInterval: {x: 0.5, y: 4}
+  FireworkVolume: 0.7
+  VictoryTheme: {fileID: 8300000, guid: 86bd582d2b744559a310ee98e8a528bc, type: 3}
+  FestivalOpening: {fileID: 8300000, guid: d7167170212049a0b6d4e3eb551e7e95, type: 3}
+  FestivalBurst: {fileID: 8300000, guid: 0f2e9fd001584cdaa9c0584c54d31ab4, type: 3}
+  RepeatLaunchVolume: 0.35
+  FestivalLaunch: {fileID: 8300000, guid: a63982a079a7454b8d1b1f0140346ef9, type: 3}
+  LaunchEffect: {fileID: 1978689737715041617, guid: afa54037ffe627545886e2741abb365d, type: 3}
+  BurstEffect: {fileID: 8791802859087666345, guid: ae07f2a45f14a82428409cfe410e6002, type: 3}
   Build:
     Clips:
     - {fileID: 8300000, guid: 9203b67b6b6019c438f816db69b64181, type: 3}

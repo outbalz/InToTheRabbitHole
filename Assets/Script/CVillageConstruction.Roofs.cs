@@ -57,12 +57,14 @@ public sealed partial class CVillageConstruction
         return new Color(.96f, .96f, .94f);
     }
 
-    // Swap only roof slots. Property blocks remain available to highlights and fire damage.
-    internal void ApplyRoof(CRecruitmentBuilding building, GameObject model)
+    internal static bool IsRoofMaterial(string id) =>
+        id == "Red cedar roof" || id == "House shingles" || id.Contains("M_Roof");
+
+    private Color RoofTint(CRecruitmentBuilding building)
     {
-        if (model == null || building.Service is CGreenhouseOption)
+        if (!_colorRoofs || building.Service is CGreenhouseOption || building.IsHouse && building.Level > 3)
         {
-            return;
+            return Color.clear;
         }
 
         Color color = building.Service switch
@@ -77,7 +79,18 @@ public sealed partial class CVillageConstruction
 
         color *= .87f;
         color.a = 1f;
+        return color;
+    }
 
+    // Swap only roof slots. Property blocks remain available to highlights and fire damage.
+    internal void ApplyRoof(CRecruitmentBuilding building, GameObject model)
+    {
+        if (model == null || building.Service is CGreenhouseOption)
+        {
+            return;
+        }
+
+        Color color = RoofTint(building);
         model.GetComponentsInChildren(true, _roofRenderers);
 
         foreach (MeshRenderer renderer in _roofRenderers)
@@ -101,14 +114,14 @@ public sealed partial class CVillageConstruction
 
                 string id = source.name;
 
-                if (id != "Red cedar roof" && id != "House shingles" && !id.Contains("M_Roof"))
+                if (!IsRoofMaterial(id))
                 {
                     continue;
                 }
 
                 Material replacement = source;
 
-                if (_colorRoofs && (!building.IsHouse || building.Level <= 3))
+                if (color.a > 0f)
                 {
                     if (!_roofMaterials.TryGetValue((source, color), out replacement))
                     {

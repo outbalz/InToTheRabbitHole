@@ -558,8 +558,19 @@ public sealed partial class CUnitStats
 
     private void Strike(CNavigationScheduler map, SOBossSkill skill, Vector3 center, float radius, bool pulse = true)
     {
+        PlayImpact(skill, center, radius, pulse);
         Collect(map, center, radius, false);
+        _impact = center;
+        ApplyStrike(skill);
 
+        if (skill.Kind == EBossSkill.Grenade && !_owner.BattleEnded)
+        {
+            BlastRewards(map, skill, center, radius, Get(EStatType.AttackPower) * StudyAttack(skill) * SkillPower * 0.01f);
+        }
+    }
+
+    private void PlayImpact(SOBossSkill skill, Vector3 center, float radius, bool pulse)
+    {
         if (skill.CastEffect == null)
         {
             Spark(center, radius, 32);
@@ -588,14 +599,6 @@ public sealed partial class CUnitStats
                 }, 1);
             }
         }
-
-        _impact = center;
-        ApplyStrike(skill);
-
-        if (skill.Kind == EBossSkill.Grenade)
-        {
-            BlastRewards(map, skill, center, radius, Get(EStatType.AttackPower) * StudyAttack(skill) * SkillPower * 0.01f);
-        }
     }
 
     private void ApplyStrike(SOBossSkill skill)
@@ -603,6 +606,11 @@ public sealed partial class CUnitStats
         OpenVolley(skill);
         foreach (CUnitManager enemy in _targets)
         {
+            if (_owner.BattleEnded)
+            {
+                break;
+            }
+
             // A hit cannot exploit the debuff it is about to apply.
             float statusMultiplier = skill.AttackPercent > 0 ? enemy.Stats.StatusMultiplier(Get(EStatType.StatusDamage)) : 1f;
             enemy.Stats.ApplyEffect(skill.Effect, _owner);
@@ -667,6 +675,12 @@ public sealed partial class CUnitStats
         {
             float previousTick = Time.time;
             yield return tick;
+
+            if (_owner.BattleEnded)
+            {
+                yield break;
+            }
+
             CNavigationScheduler map = CPathableGridHandler.HasInstance ? CPathableGridHandler.Instance.Navigation : null;
 
             if (map == null || !_owner.IsRegistered)
@@ -827,8 +841,11 @@ public sealed partial class CUnitStats
                             _fieldRadius = radius * Mathf.Min(Settings.GrowCap, 100 + growth * Settings.GrowRate) * 0.01f;
                         }
 
-                        Strike(map, skill, point, _fieldRadius, pulse);
-                        SporePulse(map, skill, point, _fieldRadius, false);
+                        if (!_owner.BattleEnded)
+                        {
+                            Strike(map, skill, point, _fieldRadius, pulse);
+                            SporePulse(map, skill, point, _fieldRadius, false);
+                        }
 
                         if (Has(R.Grow) && _castEffect != null)
                         {
@@ -848,7 +865,9 @@ public sealed partial class CUnitStats
 
                     if (_castEffect != null)
                     {
-                        _castEffect.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                        _castEffect.Stop(true, _owner.BattleEnded
+                            ? ParticleSystemStopBehavior.StopEmitting
+                            : ParticleSystemStopBehavior.StopEmittingAndClear);
                     }
 
                     used = true;
@@ -861,7 +880,7 @@ public sealed partial class CUnitStats
                     aim = aim.sqrMagnitude > 0.0001f ? aim.normalized : Vector3.forward;
 
                     _suppressed?.Clear();
-                    for (int i = 0; i < pulses; i++)
+                    for (int i = 0; i < pulses && !_owner.BattleEnded; i++)
                     {
                         Vector3 origin = _owner.transform.position;
                         float angle = skill.Spread(this);
@@ -890,6 +909,17 @@ public sealed partial class CUnitStats
                         {
                             PlaySweep();
                             yield return null;
+                        }
+
+                        if (_owner.BattleEnded)
+                        {
+                            // A grenade already in flight still lands, without a new hit or attack sound.
+                            if (skill.Kind == EBossSkill.Grenade)
+                            {
+                                PlayImpact(skill, point, radius, true);
+                            }
+
+                            yield break;
                         }
 
                         _pulseIndex = i;
@@ -933,7 +963,7 @@ public sealed partial class CUnitStats
                 }
             }
 
-            if (used)
+            if (used && !_owner.BattleEnded)
             {
                 AfterCast();
                 CooldownLength = CooldownFor(skill);

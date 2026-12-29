@@ -70,8 +70,28 @@ public sealed class SOSoundBank : ScriptableObject
     public CCue OutpostRestored = new(.65f, 1);
     public CCue LeaderDown = new(.75f, .8f, 3);
     public CCue LeaderReturn = new(.5f, 1);
-    public CCue Victory = new(1, 5, 3);
     public CCue Wave = new(.4f, 6);
+
+    [Header("최종 보스와 승리 축제")]
+    [Tooltip("마지막 보스의 남은 체력이 이 비율(%) 이하가 되면 전투 음악이 줄어듭니다.")]
+    [Range(1, 100)] public float FinalFadePercent = 15;
+    [Tooltip("처치 후 첫 발사까지의 정적(초)")]
+    [Min(0)] public float VictorySilence = .85f;
+    [Tooltip("마지막 보스 처치 후 전투 UI가 사라지는 시간(초). 0이면 즉시 숨깁니다.")]
+    [Range(0, 2)] public float VictoryHudFade = 1.2f;
+    [Tooltip("첫 폭죽 폭발과 승리 음악 시작부터 원정 성공 패널이 완전히 나타나기까지의 시간(초). 0이면 즉시 표시합니다.")]
+    [Min(0)] public float VictoryResultFade = .7f;
+    [Tooltip("첫 연발 이후 반복 폭죽 간격(초). X 최소, Y 최대")]
+    public Vector2 FireworkInterval = new(6, 9);
+    [Range(0, 1)] public float FireworkVolume = .4f;
+    public AudioClip VictoryTheme;
+    public AudioClip FestivalOpening;
+    public AudioClip FestivalBurst;
+    [Tooltip("반복 폭죽의 발사음. 첫 연발의 발사음을 기준으로 한 상대 음량")]
+    [Range(.01f, 1)] public float RepeatLaunchVolume = .35f;
+    public AudioClip FestivalLaunch;
+    public GameObject LaunchEffect;
+    public GameObject BurstEffect;
 
     [Header("건설과 성장")]
     public CCue Build = new();

@@ -367,7 +367,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
                 if (HasLiveUnit)
                 {
-                    LiveBoss.SupportCapacity = _leaderCapacity;
+                    LiveBoss.SupportCapacity = LeaderCapacity;
                 }
 
                 if (Hall?.AffectsHouse == true)
@@ -418,6 +418,11 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         {
             RallyPoint = point;
             _manualRally = true;
+
+            if (_village != null)
+            {
+                _village.HasManualRally = true;
+            }
         }
     }
     public bool AwaitsBoss => TypeIndex == 0 && _definition == null;
@@ -426,7 +431,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     public bool IsHouse => _isHouse && !IsOutpost;
     public bool IsOutpost => _guards != null;
     public int GuardCapacity => _guards?.Length ?? 0;
-    internal int LeaderCapacity => _leaderCapacity;
+    internal int LeaderCapacity => _leaderCapacity + (Granted(EFacilityReward.Command) ? Rules.CommandSlots : 0);
     public int AssignedGuards { get; private set; }
     internal int DefenseTeam => _teamId;
     internal CUnitManager DefenseTarget => IsDefenseTargetValid(_defenseTarget, _defenseTargetVersion) ? _defenseTarget : null;
@@ -439,7 +444,8 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
     public int Capacity => _recruits.Count;
     public int RefillCost => _refillCost;
     internal SOBuildingProgression.SHouseStats HouseStats(int level) => _progression.HouseAt(level);
-    public bool NeedsCarrots => _wallet.Balance < _refillCost && _recruits.Exists(slot => slot.Transfer == null && slot.Spawned && !slot.Alive);
+    internal int NextRefillCost => VolunteerDue ? 0 : _refillCost;
+    public bool NeedsCarrots => _wallet.Balance < NextRefillCost && _recruits.Exists(slot => slot.Transfer == null && slot.Spawned && !slot.Alive);
     public float ReplacementSeconds
     {
         get
@@ -457,6 +463,20 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
             return float.IsPositiveInfinity(soonest) ? 0 : soonest;
         }
+    }
+
+    internal bool HasArrivedFollower(CUnitManager leader, float radius)
+    {
+        foreach (CRecruit slot in _recruits)
+        {
+            if (slot.Alive && slot.Unit.IsSupportOf(leader) && !slot.Unit.IsMedic &&
+                CNavigationScheduler.PlanarDistanceSquared(slot.Unit.transform.position, leader.transform.position) <= radius * radius)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal void CountResidents(out int followers, out int guards, out int reserves)
@@ -676,6 +696,11 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
     private void Update()
     {
+        if (_wallet != null && _wallet.Shrine != null && _wallet.Shrine.Cleared)
+        {
+            return;
+        }
+
         if (IsOutpost)
         {
             if (ConstructionLocked)
@@ -728,6 +753,8 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
             if (IsHouse && slot.ReadyAt > Time.time)
             {
                 float scale = Mathf.Clamp01(1 - Settlement.Policy[2] * 0.01f) * Mathf.Clamp01(1 - _village.Blessing(5) * 0.01f);
+
+                scale *= HouseDelayScale();
 
                 if (slot.DelayScale != scale)
                 {
@@ -794,7 +821,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
             return;
         }
 
-        int cost = slot.Spawned ? _refillCost : 0;
+        int cost = slot.Spawned ? NextRefillCost : 0;
 
         if (_wallet.Balance < cost && IsHouse)
         {
@@ -842,7 +869,18 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
         slot.Unit = spawned;
         if (IsHouse)
         {
+            if (slot.Spawned && _refillCost > 0 && Granted(EFacilityReward.Volunteer))
+            {
+                Settlement.PaidRefills = cost == 0 ? 0 : Settlement.PaidRefills + 1;
+            }
+
             CGameplayStats.Active?.Recruit(spawned, Settlement, slot.Spawned, cost, slot.Vacancy);
+
+            if (slot.Spawned && cost > 0 && _village != null)
+            {
+                _village.HasPaidRefill = true;
+            }
+
             slot.Vacancy = default;
         }
 
@@ -859,7 +897,7 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
                 spawned.Health.ProtectOnRespawn();
             }
 
-            spawned.SupportCapacity = _leaderCapacity;
+            spawned.SupportCapacity = LeaderCapacity;
 
             foreach ((CUnitManager unit, int version) in _waitingSquad)
             {
@@ -874,7 +912,17 @@ public sealed partial class CRecruitmentBuilding : MonoBehaviour
 
             if (returningLeader)
             {
+                if (Granted(EFacilityReward.Acting))
+                {
+                    ActingUntil = Time.time + Rules.ActingSeconds;
+                }
+
                 CGameplayStats.Active?.LeaderReturned(spawned);
+
+                if (_village != null)
+                {
+                    _village.HasReturnedLeader = true;
+                }
             }
 
             _waitingSquad.Clear();

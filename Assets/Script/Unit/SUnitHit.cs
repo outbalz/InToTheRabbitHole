@@ -29,6 +29,11 @@ internal readonly struct SUnitHit
 
     private void Damage(CUnitManager target, bool primary)
     {
+        if (target.BattleEnded)
+        {
+            return;
+        }
+
         float multiplier = target.Stats.StatusMultiplier(_statusDamage);
         CUnitManager source = _source != null && _source.SpawnVersion == _version ? _source : null;
         CRecruitmentBuilding home = source != null ? source.Stats.Home : _post;

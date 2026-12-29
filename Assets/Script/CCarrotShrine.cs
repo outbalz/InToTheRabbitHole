@@ -52,12 +52,10 @@ public sealed class CCarrotShrine : MonoBehaviour
     public int Progress { get; private set; }
     private CEnemyWaveSpawner.CLevelWave Pace => _waves != null ? _waves.SettingsAt(Level) : null;
     public int Required => Pace is { RequiredProgress: > 0 } pace ? pace.RequiredProgress : Mathf.Max(1, _required);
-    public int MinimumWaves => AtMaximum ? 0 : Mathf.Max(0, _waves != null && _waves._staged ? Pace?.MinimumAssaults ?? 0 : Pace?.MinimumWaves ?? 0);
     public int WavesStarted { get; private set; }
     internal int TotalWaves { get; private set; }
     internal int Demotions { get; private set; }
     internal int BossesDefeated { get; private set; }
-    public bool WaitingForWaves => WavesStarted < MinimumWaves;
 
     internal void WaveStarted(int level)
     {
@@ -75,11 +73,13 @@ public sealed class CCarrotShrine : MonoBehaviour
     public bool BossActive => _waves != null && _waves.BossActive;
     internal CEnemyWaveSpawner AssaultSource => _waves;
     public bool Cleared { get; private set; }
-    public bool Ready => !Withdrawing && !AtMaximum && Progress >= Required && !WaitingForWaves && !Choosing && !BossActive && !Cleared;
+    public bool Ready => !Withdrawing && !AtMaximum && Progress >= Required && !Choosing && !BossActive && !Cleared;
     public bool Choosing => _offers.Count > 0;
     public bool FirstVisit => Level >= _highest;
     public float IncomeBonus => (Level - 1) * _baseBonus + _earnedIncome;
     public float GreenhouseMultiplier => 1f + (Level - 1) * _greenhouseBonus + _earnedEfficiency;
+    internal float IncomeStep => _baseBonus;
+    internal float GreenhouseStep => _greenhouseBonus;
     public float Respite => Mathf.Max(0, _resumeAt - Time.time);
     public event Action Changed;
     public event Action<string> Notice;
@@ -133,7 +133,6 @@ public sealed class CCarrotShrine : MonoBehaviour
         if (!Cleared && !Choosing && !AtMaximum)
         {
             CGameplayStats.Active?.Record("디버그", "진척도");
-            WavesStarted = Mathf.Max(WavesStarted, MinimumWaves);
             Progress = Required;
             Changed?.Invoke();
         }
@@ -175,11 +174,7 @@ public sealed class CCarrotShrine : MonoBehaviour
             BossKilled?.Invoke();
             CGameplayStats.Active?.Record("보스 처치", unit.Definition.DisplayName);
             Cleared = AtMaximum && !BossActive;
-            if (Cleared)
-            {
-                CSoundManager.Bank?.Victory.Play();
-            }
-            else
+            if (!Cleared)
             {
                 CSoundManager.Bank?.BossDefeat.Play();
             }
@@ -191,7 +186,14 @@ public sealed class CCarrotShrine : MonoBehaviour
             return;
         }
 
+        int previous = Progress;
         Progress = Mathf.Min(Required, Progress + _perKill);
+        CGameplayStats.Active?.ShrineGain(unit, Progress - previous);
+        if (Cleared)
+        {
+            BeginWithdrawal(null);
+        }
+
         Changed?.Invoke();
 
         if (Cleared)
@@ -247,7 +249,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
     internal void RecordFacility(int type)
     {
-        if (type is 2 or 4 or 5)
+        if (type is 0 or 1 or 2 or 4 or 5)
         {
             _builtTypes.Add((SOShrineRewards.EBuilding)type);
         }
@@ -272,6 +274,8 @@ public sealed class CCarrotShrine : MonoBehaviour
         }
 
         int highestTower = 0;
+        int leaders = 0;
+        bool garrison = false;
 
         foreach (CRecruitmentBuilding hall in FindObjectsByType<CRecruitmentBuilding>(FindObjectsSortMode.None))
         {
@@ -282,6 +286,13 @@ public sealed class CCarrotShrine : MonoBehaviour
 
             RecordFacility(hall.TypeIndex);
 
+            if (hall.BossDefinition != null)
+            {
+                leaders++;
+            }
+
+            garrison |= hall.IsOutpost && hall.GuardCapacity > 0;
+
             if (hall.IsOutpost)
             {
                 highestTower = Mathf.Max(highestTower, hall.Level);
@@ -291,7 +302,7 @@ public sealed class CCarrotShrine : MonoBehaviour
 
         foreach (SOShrineRewards.EBuilding type in _builtTypes)
         {
-            FacilityValues.Collect(type, highestTower, _facilities, pool);
+            FacilityValues.Collect(type, highestTower, _facilities, pool, leaders, garrison);
         }
 
         while (pool.Count > 0 && _offers.Count < 3)
@@ -345,6 +356,8 @@ public sealed class CCarrotShrine : MonoBehaviour
         {
             return reward.Building switch
             {
+                SOShrineRewards.EBuilding.BossHall => "대장 관저",
+                SOShrineRewards.EBuilding.House => "주택",
                 SOShrineRewards.EBuilding.Outpost => "전초기지",
                 SOShrineRewards.EBuilding.Clinic => "의료소",
                 _ => "무기고"
@@ -508,17 +521,38 @@ public sealed class CCarrotShrine : MonoBehaviour
         _waves?.DelayUntil(Time.timeAsDouble);
         _enemies.Clear();
 
-        foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
+        // Include newly spawned units that have not acquired a grid cell yet.
+        if (Cleared)
         {
-            if (unit.Role == EUnitNavigationRole.Enemy && unit.IsAlive && !unit.Retreating)
+            foreach (CUnitManager unit in FindObjectsByType<CUnitManager>(FindObjectsSortMode.None))
             {
-                _enemies.Add(unit);
+                if (unit.gameObject.scene != gameObject.scene || !unit.isActiveAndEnabled || !unit.IsAlive)
+                {
+                    continue;
+                }
+
+                unit.EndBattle();
+
+                if (unit.Role == EUnitNavigationRole.Enemy && !unit.Retreating)
+                {
+                    _enemies.Add(unit);
+                }
             }
         }
+        else
+        {
+            foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
+            {
+                if (unit.Role == EUnitNavigationRole.Enemy && unit.IsAlive && !unit.Retreating)
+                {
+                    _enemies.Add(unit);
+                }
+            }
 
-        _returning = _enemies.Count;
-        Notice?.Invoke(WithdrawalText);
-        CGameplayStats.Active?.Record("퇴각 시작", "", _returning);
+            _returning = _enemies.Count;
+            Notice?.Invoke(WithdrawalText);
+            CGameplayStats.Active?.Record("퇴각 시작", "", _returning);
+        }
 
         foreach (CUnitManager unit in _enemies)
         {
@@ -535,7 +569,7 @@ public sealed class CCarrotShrine : MonoBehaviour
             StartCoroutine(Retreat(unit, carry));
         }
 
-        if (_enemies.Count == 0)
+        if (!Cleared && _enemies.Count == 0)
         {
             StartRespite();
         }
@@ -593,7 +627,7 @@ public sealed class CCarrotShrine : MonoBehaviour
             Destroy(unit.gameObject);
         }
 
-        if (--_returning == 0)
+        if (!Cleared && --_returning == 0)
         {
             StartRespite();
         }

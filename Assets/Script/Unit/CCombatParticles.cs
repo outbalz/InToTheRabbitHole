@@ -6,6 +6,7 @@ using UnityEngine.Rendering;
 public sealed class CCombatParticles : MonoBehaviour
 {
     private static CCombatParticles _active;
+    private ParticleSystem _flames, _sparks;
     private ParticleSystem _stars, _motes, _marks, _halos, _guards;
     private readonly Dictionary<CUnitManager, int> _protected = new();
     private readonly List<CUnitManager> _expired = new();
@@ -27,7 +28,17 @@ public sealed class CCombatParticles : MonoBehaviour
     private void Awake()
     {
         _stars = Layer("Recovery", "StudyStar", false);
-        _motes = Layer("Cinders and spores", "StudyEmber", false);
+        _motes = Layer("Glows and spores", "StudyEmber", false);
+        _sparks = Layer("Windblown sparks", "StudySparks", false);
+        _flames = Layer("Ground flames", "StudyFlames", false);
+
+        // Unity Particle Pack MediumFlame01 contains one burn cycle, read left to right.
+        ParticleSystem.TextureSheetAnimationModule sheet = _flames.textureSheetAnimation;
+        sheet.enabled = true;
+        sheet.numTilesX = 10;
+        sheet.numTilesY = 10;
+        sheet.frameOverTime = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0, 0, 1, .999f));
+        sheet.cycleCount = 1;
         _marks = Layer("Control", "StudySegments", true);
         _halos = Layer("Impact", "StudyHalo", true);
         _guards = Layer("Barrier", "StudySegments", true, false);
@@ -158,12 +169,57 @@ public sealed class CCombatParticles : MonoBehaviour
         }
     }
 
-    internal static void Scatter(Vector3 center, float radius, int step, bool spores = false)
+    internal static void Embers(Vector3 center, float radius, int step)
     {
-        int count = spores ? 5 : 18;
-        Color tint = spores ? new Color(.54f, 1, .32f, .7f) : new Color(1, .34f, .04f, .93f);
+        CCombatParticles particles = Active;
+        particles.StartCoroutine(particles.Burn(center, radius, step));
+    }
+
+    private System.Collections.IEnumerator Burn(Vector3 center, float radius, int step)
+    {
+        // Stagger small patches between damage ticks without consuming gameplay RNG.
+        System.Random visual = new(center.GetHashCode() ^ (step * 7919));
+        float Sample() => (float)visual.NextDouble();
+        int count = Mathf.Clamp(Mathf.RoundToInt(radius * radius * 2f), 9, 42);
+        float offset = Sample() * Mathf.PI * 2;
+        bool last = step == 3;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (!last && i > 0 && i % ((count + 2) / 3) == 0)
+            {
+                yield return new WaitForSeconds(.29f);
+            }
+
+            float angle = i * 2.4f + offset;
+            Vector3 radial = new(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+            Vector3 point = center + radial * (radius * .93f * Mathf.Sqrt((i + Sample()) / count));
+
+            if (CPathableGridHandler.HasInstance && CPathableGridHandler.Grid != null)
+            {
+                point.y = CPathableGridHandler.Grid.GetSurfaceHeight(point);
+            }
+
+            if (!last)
+            {
+                float size = .36f + .27f * Sample();
+                Emit(_flames, point + Vector3.up * (.35f * size), Vector3.zero,
+                    new Color(1f, .85f, .63f, .9f), size, .89f + .46f * Sample(), Sample() * 24 - 12);
+            }
+
+            Vector3 drift = Vector3.up * (.55f + 1.05f * Sample()) + Vector3.right * .38f + radial * .28f;
+            Color glow = Color.Lerp(new Color(1, .23f, .035f), new Color(1, .8f, .22f), Sample());
+            Emit(_sparks, point + Vector3.up * .18f, drift, glow,
+                .12f + .15f * Sample(), (last ? .32f : .72f) + .44f * Sample(), 65 + Sample() * 50, 45);
+        }
+    }
+
+    internal static void Spores(Vector3 center, float radius, int step)
+    {
+        const int count = 5;
+        Color tint = new(.54f, 1, .32f, .7f);
         Vector3 floor = center + Vector3.up * .065f;
-        Emit(Active._halos, floor, Vector3.zero, tint * (spores ? .43f : .68f), radius * 2, spores ? .42f : 1.12f);
+        Emit(Active._halos, floor, Vector3.zero, tint * .43f, radius * 2, .42f);
 
         for (int i = 0; i < count; i++)
         {
@@ -171,9 +227,7 @@ public sealed class CCombatParticles : MonoBehaviour
             Vector3 direction = new(Mathf.Cos(angle), 0, Mathf.Sin(angle));
             float speed = .3f + i % 5 * .15f;
             Vector3 point = floor + direction * (radius * Mathf.Sqrt((i + .5f) / count));
-            Color light = spores ? tint : Color.Lerp(tint, new Color(1, .78f, .18f, 1), i % 4 * .28f);
-            Emit(Active._motes, point, Vector3.up * speed + direction * .12f, light,
-                spores ? .26f : .25f + .21f * speed, spores ? .7f : .68f + .59f * speed);
+            Emit(Active._motes, point, Vector3.up * speed + direction * .12f, tint, .26f, .7f);
         }
     }
 

@@ -65,7 +65,7 @@ public sealed partial class CUnitStats
     {
         WaitForSeconds interval = new WaitForSeconds(0.25f);
 
-        while (true)
+        while (!_owner.BattleEnded)
         {
             if (CPathableGridHandler.HasInstance && CPathableGridHandler.Instance.Navigation != null)
             {

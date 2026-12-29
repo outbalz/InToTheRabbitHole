@@ -167,6 +167,7 @@ internal sealed partial class CGameplayStats
             return;
         }
 
+        unit.SpawnShrineLevel = _shrine.Level;
         unit.OffensiveId = _offensives.Count;
         COffensive wave = _offensives[unit.OffensiveId - 1];
         wave.Count++;

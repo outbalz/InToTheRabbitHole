@@ -20,6 +20,9 @@ public sealed partial class CUnitStats
     private void ResetFacilities()
     {
         Home = null;
+        _residentBorn = Time.time;
+        _reserveTime = _veteranPower = _jointSpeed = 0;
+        _trained = _firstArrival = false;
         _lastAttack = float.NegativeInfinity;
         _nextReload = _captainEnd = _nextTrainingSlow = _nextTrainingPush = _volleyEnd = 0;
         _guardAttack = _guardArmor = 0;

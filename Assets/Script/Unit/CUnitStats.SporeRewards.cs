@@ -47,7 +47,7 @@ public sealed partial class CUnitStats
                 }
 
                 float size = Settings.SpreadRadius + .8f*_hall.Rank(47);
-                CCombatParticles.Scatter(cloud.Center, size, Mathf.FloorToInt(Time.time * 4), true);
+                CCombatParticles.Spores(cloud.Center, size, Mathf.FloorToInt(Time.time * 4));
                 SporePulse(map, skill, cloud.Center, size, true);
             }
 
@@ -57,6 +57,11 @@ public sealed partial class CUnitStats
 
     private void SporePulse(CNavigationScheduler map, SOBossSkill skill, Vector3 point, float radius, bool small)
     {
+        if (_owner.BattleEnded)
+        {
+            return;
+        }
+
         bool heal = Has(R.Symbiosis);
         bool weaken = Has(R.Parasite);
 

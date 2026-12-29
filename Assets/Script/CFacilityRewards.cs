@@ -28,7 +28,20 @@ internal enum EFacilityReward
     Support,
     Reload,
     Captain,
-    Training
+    Training,
+    Volunteer,
+    Mobilize,
+    Parenting,
+    Drill,
+    Hometown,
+    Veteran,
+    Lunch,
+    Command,
+    Local,
+    Exchange,
+    Acting,
+    Joint,
+    Watch
 }
 
 [System.Serializable]
@@ -117,7 +130,33 @@ public sealed class CFacilityRewards
     [InspectorName("무기 특화 훈련 · 밀침거리"), Min(0)] public float TrainingPush = 0.8f;
     [InspectorName("무기 특화 훈련 · 밀침대기초"), Min(0)] public float TrainingLock = 3f;
 
-    internal void Collect(B building, int level, HashSet<F> owned, List<CRule> pool)
+    [Header("주택")]
+    [InspectorName("자원병 · 충원주기"), Min(1)] public int VolunteerEvery = 5;
+    [InspectorName("신속한소집 · 대기감소%"), Range(0, 100)] public float MobilizeReduction = 25;
+    [InspectorName("공동육아 · 빈자리있는주택수"), Min(1)] public int ParentingHouses = 2;
+    [InspectorName("공동육아 · 대기감소%"), Range(0, 100)] public float ParentingReduction = 20;
+    [InspectorName("예비군훈련 · 누적복무초"), Min(0)] public float DrillSeconds = 20;
+    [InspectorName("예비군훈련 · 보호막"), Min(0)] public float DrillShield = 40;
+    [InspectorName("고향을지켜라 · 피해감소%"), Range(0, 100)] public float HometownReduction = 12;
+    [InspectorName("숙련병대우 · 중첩간격초"), Min(.1f)] public float VeteranSeconds = 30;
+    [InspectorName("숙련병대우 · 공격력%"), Min(0)] public float VeteranPower = 5;
+    [InspectorName("숙련병대우 · 최대중첩"), Min(1)] public int VeteranStacks = 3;
+    [InspectorName("따끈한도시락 · 체력회복"), Min(0)] public float LunchHeal = 35;
+
+    [Header("대장 관저")]
+    [InspectorName("지휘체계 · 부하추가정원"), Min(1)] public int CommandSlots = 1;
+    [InspectorName("지역유지 · 정착지효과증가%"), Min(0)] public float LocalBonus = 25;
+    [InspectorName("연구교류 · 유료연구주기"), Min(1)] public int ExchangeEvery = 4;
+    [InspectorName("연구교류 · 비용감소%"), Range(0, 100)] public float ExchangeDiscount = 50;
+    [InspectorName("긴급지휘권 · 피해감소%"), Range(0, 100)] public float ActingReduction = 20;
+    [InspectorName("긴급지휘권 · 부활후유지초"), Min(0)] public float ActingSeconds = 5;
+    [InspectorName("합동작전 · 대장간거리m"), Min(0)] public float JointDistance = 8;
+    [InspectorName("합동작전 · 부하반경m"), Min(0)] public float JointRadius = 8;
+    [InspectorName("합동작전 · 공격속도%"), Min(0)] public float JointSpeed = 10;
+    [InspectorName("빈자리지키기 · 부재시간초"), Min(0)] public float WatchSeconds = 5;
+    [InspectorName("빈자리지키기 · 피해감소%"), Range(0, 100)] public float WatchReduction = 15;
+
+    internal void Collect(B building, int level, HashSet<F> owned, List<CRule> pool, int leaders, bool garrison)
     {
         void Add(F id, string title, string description)
         {
@@ -129,6 +168,32 @@ public sealed class CFacilityRewards
 
         switch (building)
         {
+            case B.House:
+                Add(F.Volunteer, "자원병", $"정착지별 {VolunteerEvery}번째 충원마다 무료\n첫 입주와 다른 무료 충원 제외");
+                Add(F.Mobilize, "신속한 소집", $"소속 정착지 교전 중\n충원 대기시간 −{MobilizeReduction:0.##}%");
+                Add(F.Parenting, "공동 육아", $"같은 정착지에 빈자리가 있는 주택 {ParentingHouses}채 이상\n해당 주택 충원 대기시간 −{ParentingReduction:0.##}%");
+                Add(F.Drill, "예비군 훈련", $"예비대 누적 복무 {DrillSeconds:0.##}초 달성 시\n보호막 {DrillShield:0.##} 획득 (부하당 1회)");
+                Add(F.Hometown, "고향을 지켜라", $"소속 정착지 안에서\n주택 부하가 받는 피해 −{HometownReduction:0.##}%");
+                Add(F.Veteran, "숙련병 대우", $"주택 부하 생존 {VeteranSeconds:0.##}초마다\n공격력 +{VeteranPower:0.##}% (최대 {VeteranStacks}중첩)");
+                Add(F.Lunch, "따끈한 도시락", $"부하가 부대에 처음 합류하면\n체력 비율이 가장 낮은 부대원 체력 {LunchHeal:0.##} 회복");
+                break;
+            case B.BossHall:
+                Add(F.Command, "지휘 체계", $"모든 대장의 부하 정원 +{CommandSlots}명\n주택과 의무병 정원은 유지");
+                Add(F.Local, "지역 유지", $"대장 관저의 정착지 효과 +{LocalBonus:0.##}%");
+                Add(F.Exchange, "연구 교류", $"대장별 {ExchangeEvery}번째 유료 연구마다\n연구 비용 −{ExchangeDiscount:0.##}%");
+                Add(F.Acting, "긴급 지휘권", $"대장이 쓰러진 뒤 부활 후 {ActingSeconds:0.##}초까지\n소속 부하가 받는 피해 −{ActingReduction:0.##}%");
+
+                if (leaders >= 2)
+                {
+                    Add(F.Joint, "합동 작전", $"대장 간 거리 {JointDistance:0.##}m 이내일 때\n각 대장 {JointRadius:0.##}m 내 소속 부하 공격 속도 +{JointSpeed:0.##}%");
+                }
+
+                if (garrison)
+                {
+                    Add(F.Watch, "빈자리 지키기", $"소속 대장이 {WatchSeconds:0.##}초 이상 자리를 비우면\n주둔 부하가 받는 피해 −{WatchReduction:0.##}%");
+                }
+
+                break;
             case B.Outpost:
                 Add(F.Twin, "이중 망루", $"Lv.{TwinLevel:0.##}부터 두 번째 파수꾼 배치\n별도 표적 우선·위력 {TwinPower:0.##}%");
                 Add(F.Bell, "비상 종소리", $"첫 피격 시 {BellRadius:0.##}m 안 아군\n{BellDuration:0.##}초간 공격 속도 +{BellSpeed:0.##}%");

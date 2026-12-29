@@ -114,6 +114,19 @@ public sealed class CEnemyBossHud : MonoBehaviour
 
     internal float PartyWidth { get; set; }
 
+    internal RectTransform PortraitTarget(CUnitManager unit, bool marker)
+    {
+        foreach (CSlot slot in _slots)
+        {
+            if (slot.Unit == unit)
+            {
+                return (marker ? slot.Icon : slot.Portrait).rectTransform;
+            }
+        }
+
+        return null;
+    }
+
     internal void Show(CEnemyWaveSpawner waves, bool visible)
     {
         int count = visible && waves != null ? waves.AssaultCount : 0;
@@ -237,6 +250,9 @@ public sealed class CEnemyBossHud : MonoBehaviour
 
             slot.Marker.anchoredPosition = horizontal ? new Vector2(place + center, edge.y) : new Vector2(edge.x, place + center);
             slot.Arrow.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg - 90);
+            Vector2 directionToBoss = delta.normalized;
+            float clearance = Mathf.InverseLerp(.56f, .94f, directionToBoss.y);
+            slot.Arrow.anchoredPosition = directionToBoss * (17f * clearance);
         }
     }
 }

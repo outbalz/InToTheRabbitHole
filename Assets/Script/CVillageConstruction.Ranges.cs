@@ -18,6 +18,9 @@ internal sealed class CSettlement
     internal int ExpansionVersion;
     internal Vector3? Rear;
     internal float LostIncomeRate;
+    internal int PaidRefills, VacantHouses;
+    internal bool Fighting, Unattended;
+    internal float AbsentSince = -1;
     internal CRecruitmentBuilding Outpost;
     internal readonly List<CRecruitmentBuilding> Posts = new();
 
@@ -786,12 +789,6 @@ public sealed partial class CVillageConstruction
                     }
                 }
             }
-        }
-
-        if (!building && target != null && target.RallyPoint is Vector3 rally)
-        {
-            Ring(rally, 0.85f, true);
-            Ring(rally, 0.42f, true);
         }
 
         foreach (CRecruitmentBuilding b in _built)

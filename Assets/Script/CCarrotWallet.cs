@@ -84,6 +84,11 @@ public sealed class CCarrotWallet : MonoBehaviour
 
     private void Update()
     {
+        if (Shrine != null && Shrine.Cleared)
+        {
+            return;
+        }
+
         _fraction += (double)Time.deltaTime * CarrotsPerSecond;
         int gained = (int)_fraction;
         _fraction -= gained;

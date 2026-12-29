@@ -19,6 +19,9 @@ public sealed class CExpeditionMenu : CMenuBase
     private int _kills, _losses;
     private double _start;
     private Button _pending;
+    private CanvasGroup _resultFade;
+    private float _resultOpacity;
+
     internal static bool Blocking => CSceneFlight.Active || _active != null &&
         (_active.Hud.MenuOpen || _active.Shrine.Cleared || _active.LoadingScene || _active._released == Time.frameCount);
 
@@ -89,6 +92,8 @@ public sealed class CExpeditionMenu : CMenuBase
 
     private void Proceed()
     {
+        SaveVillage();
+
         if (_pending == Exit)
         {
             EndDemo();
@@ -107,6 +112,21 @@ public sealed class CExpeditionMenu : CMenuBase
     {
         CTitleMenu.PrepareRun(CTitleMenu.Guided);
         Load("RTS_BattleMap");
+    }
+
+    private bool _savedVillage;
+
+    private void OnApplicationQuit()
+    {
+        SaveVillage();
+    }
+
+    private void SaveVillage()
+    {
+        if (!_savedVillage && Village != null)
+        {
+            _savedVillage = Village.SaveTitleVillage();
+        }
     }
 
     private void ShowMenu()
@@ -159,8 +179,14 @@ public sealed class CExpeditionMenu : CMenuBase
             Cursor.lockState = desired;
         }
 
-        if (LoadingScene || Result.activeSelf)
+        if (LoadingScene)
         {
+            return;
+        }
+
+        if (Result.activeSelf)
+        {
+            UpdateResultFade();
             return;
         }
 
@@ -196,6 +222,7 @@ public sealed class CExpeditionMenu : CMenuBase
         }
 
         Pause.SetActive(false);
+        SaveVillage();
         Duration.text = elapsed;
         Waves.text = Shrine.TotalWaves.ToString("N0");
         Towns.text = Village.Founded.ToString("N0");
@@ -205,6 +232,38 @@ public sealed class CExpeditionMenu : CMenuBase
         Losses.text = _losses.ToString("N0");
         Demotions.text = Shrine.Demotions.ToString("N0");
         ResultLevel.text = level;
+        if (!Result.TryGetComponent(out _resultFade))
+        {
+            _resultFade = Result.AddComponent<CanvasGroup>();
+        }
+
+        _resultOpacity = _resultFade.alpha;
+        _resultFade.alpha = 0;
+        _resultFade.interactable = _resultFade.blocksRaycasts = false;
         Result.SetActive(true);
+        UpdateResultFade();
+    }
+
+    private void UpdateResultFade()
+    {
+        if (_resultFade == null)
+        {
+            return;
+        }
+
+        double elapsed = Sound.VictoryElapsed;
+        if (elapsed < 0)
+        {
+            return;
+        }
+
+        float duration = Sound.VictoryResultFade;
+        float progress = duration > 0 ? Mathf.Clamp01((float)elapsed / duration) : 1;
+        _resultFade.alpha = Mathf.SmoothStep(0, _resultOpacity, progress);
+        if (progress >= 1)
+        {
+            _resultFade.interactable = _resultFade.blocksRaycasts = true;
+            _resultFade = null;
+        }
     }
 }

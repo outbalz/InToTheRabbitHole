@@ -16,8 +16,6 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
     {
         [Min(0), InspectorName("필요 진척도"), Tooltip("0이면 신단 기본값을 사용합니다. 마지막 레벨은 방어용 진척도입니다.")]
         public int RequiredProgress;
-        [Min(0), InspectorName("최소 웨이브 수"), Tooltip("현재 레벨에서 일반 적이 실제로 출현한 웨이브 기준. 0은 제한 없음.")]
-        public int MinimumWaves;
         [Min(0), InspectorName("웨이브 간격 (초)"), Tooltip("0이면 공통 간격을 사용합니다.")]
         public float IntervalSeconds;
         [Min(1), Tooltip("이 웨이브에 동시에 사용하는 진입로 수")] public int Directions = 1;
@@ -30,7 +28,6 @@ public sealed partial class CEnemyWaveSpawner : MonoBehaviour
 
         [Header("단계적 증원")]
         [Min(0.1f), InspectorName("공세 간격 (초)")] public float Period = 30;
-        [Min(0), InspectorName("최소 공세 수")] public int MinimumAssaults;
         [Min(0), InspectorName("공세 병력 배율"), Tooltip("0은 공세 간격 ÷ 기존 간격으로 자동 환산합니다.")] public float Multiplier;
         [Min(0.1f), InspectorName("증원 간격 (초)")] public float Spacing = 5;
         [Min(0), InspectorName("차수별 병력 비중"), Tooltip("배열 길이가 첫 투입을 포함한 증원 횟수입니다. 예: 1,2,1은 25%,50%,25%.")] public float[] Weights = { 1, 1, 1 };

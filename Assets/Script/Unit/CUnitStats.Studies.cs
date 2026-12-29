@@ -226,8 +226,8 @@ public sealed partial class CUnitStats
             return;
         }
 
-        _studyShields ??= new float[12];
-        _studyExpiry ??= new float[12];
+        _studyShields ??= new float[13];
+        _studyExpiry ??= new float[13];
         _studyShields[slot] = amount;
 
         if (CGameplayStats.Active != null)

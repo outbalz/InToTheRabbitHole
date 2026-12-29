@@ -29,6 +29,9 @@ public sealed partial class CConstructionHud : MonoBehaviour
     [SerializeField] private TMP_Text[] _bossSubtitles;
     [SerializeField] private RectTransform _bossLayout;
     private int _selectedCandidate;
+    [Header("대장 관저 · 집결 지점")]
+    [SerializeField] private CRallyGraphic _rally;
+    [SerializeField, InspectorName("집결 표시 설정")] private CRallyGraphic.CStyle _rallyStyle = new();
     [Header("Building information")]
     [SerializeField] private CUnitSelectionManager _selection;
     [SerializeField] private GameObject _buildingPanel;
@@ -108,8 +111,44 @@ public sealed partial class CConstructionHud : MonoBehaviour
         RefreshBossChoices();
     }
 
+    private CanvasGroup _victoryHud;
+    private bool _victoryFadeStarted;
+    private double _victoryStart;
+    private float _victoryDuration, _victoryAlpha;
+
     private void LateUpdate()
     {
+        if (_rally != null)
+        {
+            CRecruitmentBuilding hall = _selection != null ? _selection.SelectedBuilding : null;
+            bool show = hall != null && hall.isActiveAndEnabled && hall.TypeIndex == 0 &&
+                hall.RallyPoint.HasValue && _construction.SelectedOption < 0 && !_construction.StudiesOpen &&
+                !_construction.PolicyOpen && !_construction.HasPendingBossChoice && !_shrine.Choosing &&
+                !_shrine.Cleared && !CTutorial.Blocking;
+            _rally.enabled = show;
+
+            if (show)
+            {
+                _rally.Show(hall, _selection.SelectionCamera, _rallyStyle);
+            }
+        }
+
+        if (_shrine != null && _shrine.Cleared)
+        {
+            if (_victoryHud != null)
+            {
+                float elapsed = (float)(Time.unscaledTimeAsDouble - _victoryStart);
+                float progress = _victoryDuration > 0 ? Mathf.Clamp01(elapsed / _victoryDuration) : 1;
+                _victoryHud.alpha = Mathf.SmoothStep(_victoryAlpha, 0, progress);
+                if (progress >= 1)
+                {
+                    _victoryHud = null;
+                }
+            }
+
+            return;
+        }
+
         if (_construction.StudiesOpen)
         {
             Vector2 studyPointer = UnityEngine.InputSystem.Pointer.current?.position.ReadValue() ?? Vector2.negativeInfinity;
@@ -196,6 +235,10 @@ public sealed partial class CConstructionHud : MonoBehaviour
         _nextBuildingRefresh = Time.unscaledTime + 0.1f;
         _buildingName.text = $"{building.DisplayName} · {building.Settlement.Name}";
         _buildingLevel.text = $"{_levelLabel} {building.Level}";
+        if (building.IsOutpost && building.IsRuined)
+        {
+            _buildingLevel.text += building.IsRestoring ? " · 복구 중" : " · 파손";
+        }
         RefreshCultivation(building);
         string status = DescribeRecruitment(building);
         _buildingStatus.text = _keywords.Format(_buildingStatus, _buildingRect,
@@ -263,6 +306,13 @@ public sealed partial class CConstructionHud : MonoBehaviour
         }
 
         local.y = Mathf.Min(local.y + _buildingPanelGap + size.y * pivot.y, area.yMax - size.y * (1f - pivot.y) - extra - 8);
+
+        if (_rally != null && _rally.enabled)
+        {
+            Rect panel = new(local - Vector2.Scale(size, pivot), size + Vector2.up * extra);
+            local.x += _rally.PanelOffset(panel, area);
+        }
+
         _buildingRect.localPosition = new Vector3(local.x, local.y, _buildingRect.localPosition.z);
         return true;
     }
@@ -323,8 +373,29 @@ public sealed partial class CConstructionHud : MonoBehaviour
 
         if (building.IsOutpost)
         {
-            string status = building.IsRestoring ? "자력 복구 중 · 완전 복구 시 재가동" :
-                building.IsRuined ? "파손 · 자력 복구 대기 · 구역 내 건설 가능" : DescribeLookout(building, building.Level);
+            string status;
+
+            if (building.IsRuined)
+            {
+                string stopped = "자동 공격";
+
+                if (building.NextStep?.Model != null && _shrine.CanReachBuildingLevel(building.Level + 1))
+                {
+                    stopped += " · 전초기지 강화";
+                }
+
+                if (building.Settlement.Outpost == building && building.Settlement.LostIncomeRate > 0)
+                {
+                    stopped += " · 자생지 생산";
+                }
+
+                status = $"<color=#FFB361>중단  {stopped}</color>";
+            }
+            else
+            {
+                status = DescribeLookout(building, building.Level);
+            }
+
             return $"내구도 {Mathf.CeilToInt(building.Durability)}/{building.MaxDurability:0} · [K46|{_outpostGarrison}] {building.AssignedGuards}/{building.GuardCapacity}\n{status}";
         }
 
@@ -332,7 +403,7 @@ public sealed partial class CConstructionHud : MonoBehaviour
         {
             building.CountResidents(out int followers, out int guards, out int reserves);
             int total = followers + guards + reserves;
-            string status = $"부하 {total}/{building.Capacity}  ·  충원 {CResourceText.Carrot} {building.RefillCost}";
+            string status = $"부하 {total}/{building.Capacity}  ·  충원 {CResourceText.Carrot} {building.NextRefillCost}";
 
             int incoming = building.Transfers(true);
             int outgoing = building.Transfers(false);
@@ -368,7 +439,7 @@ public sealed partial class CConstructionHud : MonoBehaviour
         }
 
         return building.NeedsCarrots
-            ? $"{waiting}\n{_waitingForCarrots} · {building.RefillCost}개 필요"
+            ? $"{waiting}\n{_waitingForCarrots} · {building.NextRefillCost}개 필요"
             : $"{waiting}\n{_waitingForSpace}";
     }
 
@@ -482,6 +553,11 @@ public sealed partial class CConstructionHud : MonoBehaviour
 
     private void OnDisable()
     {
+        if (_rally != null)
+        {
+            _rally.enabled = false;
+        }
+
         if (_studies != null && _construction != null)
         {
             _construction.StudiesOpen = false;

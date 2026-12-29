@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using TMPro;
 using UnityEngine;
@@ -178,11 +178,42 @@ public sealed class CStudyPanel : MonoBehaviour
         Select(index);
     }
 
+    private readonly List<GameObject> _hiddenHud = new();
+
+    internal void HideHudBranch(Component control)
+    {
+        if (control == null)
+        {
+            return;
+        }
+
+        Transform branch = control.transform;
+        while (branch != null && branch.parent != transform.parent)
+        {
+            branch = branch.parent;
+        }
+
+        if (branch != null && branch != transform && branch.gameObject.activeSelf)
+        {
+            _hiddenHud.Add(branch.gameObject);
+            branch.gameObject.SetActive(false);
+        }
+    }
+
     private void OnDisable()
     {
         Hover(-1);
         _restoreHud?.Invoke();
         _restoreHud = null;
+        foreach (GameObject item in _hiddenHud)
+        {
+            if (item != null)
+            {
+                item.SetActive(true);
+            }
+        }
+
+        _hiddenHud.Clear();
     }
 
     private System.Action _restoreHud;
@@ -331,7 +362,8 @@ public sealed class CStudyPanel : MonoBehaviour
 
         Body.text = _keywords.Format(Body, Scroll.viewport, description.TrimEnd(), kind: SOKeywordCatalog.EPanel.General);
         int cost = done ? 0 : _hall.StudyCost(k);
-        Price.text = done ? "연구 완료" : $"비용  {CResourceText.Carrot} {cost:N0}    {(_wallet.Balance < cost ? "부족" : "잔액")}  {CResourceText.Carrot} {Mathf.Abs(_wallet.Balance - cost):N0}";
+        string costLabel = !done && _hall.ExchangeDue && _hall.Price(k) > _hall.Credit(k) ? "연구 교류" : "비용";
+        Price.text = done ? "연구 완료" : $"{costLabel}  {CResourceText.Carrot} {cost:N0}    {(_wallet.Balance < cost ? "부족" : "잔액")}  {CResourceText.Carrot} {Mathf.Abs(_wallet.Balance - cost):N0}";
         Buy.interactable = !done && _hall.Ready(k) && _wallet.Balance >= cost;
         Buy.GetComponentInChildren<TMP_Text>().text = done ? "연구 완료" : !_hall.Ready(k) ? "선행 연구 필요" : _wallet.Balance < cost ? "자원 부족" : "연구";
         Reserve.interactable = !done;
@@ -378,6 +410,21 @@ public sealed partial class CConstructionHud
         PauseForReward(true);
         _studies.Show(_construction, _wallet, hall, index);
         _studies.RaiseBalance(_balance.transform.parent);
+        foreach (CLeaderPortrait portrait in _portraits)
+        {
+            _studies.HideHudBranch(portrait);
+        }
+
+        foreach (SBuildButton entry in _buildButtons)
+        {
+            _studies.HideHudBranch(entry.Button);
+        }
+
+        _studies.HideHudBranch(_shrineButton);
+        _studies.HideHudBranch(_upgradeTool);
+        _studies.HideHudBranch(_pauseButton);
+        _studies.HideHudBranch(_studyShortcut);
+        _studies.HideHudBranch(_enemyBossHud);
     }
 
     private void CloseStudies()
@@ -385,6 +432,6 @@ public sealed partial class CConstructionHud
         _keywords.Hide();
         _construction.StudiesOpen = false;
         _studies.gameObject.SetActive(false);
-        PauseForReward(_shrine.Choosing || _shrine.Cleared);
+        PauseForReward(_shrine.Choosing);
     }
 }

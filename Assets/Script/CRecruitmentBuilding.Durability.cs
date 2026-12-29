@@ -216,7 +216,7 @@ public sealed partial class CRecruitmentBuilding
 
     internal void DamagePost(float amount, CUnitManager attacker = null)
     {
-        if (!CanBeAttacked || amount <= 0)
+        if (!CanBeAttacked || amount <= 0 || _wallet?.Shrine?.Cleared == true)
         {
             return;
         }

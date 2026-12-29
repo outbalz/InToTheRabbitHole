@@ -1,43 +1,15 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using static SOTutorial;
 
 public sealed partial class CTutorial
 {
-    private Vector3 _savedPosition;
-    private bool _shot;
     private string _goal;
     private int _goalButton = -1;
     private bool _lost, _broken, _demoted, _reserve, _patch;
     private CRecruitmentBuilding _fallenHall;
     private bool _selectedOnce;
-
-    private void SetShot(string id)
-    {
-        if (View == null || id != "T01" && id != "T02" && id != "X05")
-        {
-            return;
-        }
-
-        _savedPosition = View.transform.position;
-        _shot = true;
-        Vector3 focus = Shrine.transform.position;
-        if (id == "T02" && Waves.OpeningEntry != null)
-        {
-            focus = Vector3.Lerp(Waves.OpeningEntry.position, focus, .22f);
-        }
-
-        View.transform.position = focus + Vector3.up * 3 - View.transform.forward * (id == "T02" ? 26 : 34);
-    }
-
-    private void RestoreCamera()
-    {
-        if (_shot && View != null)
-        {
-            View.transform.position = _savedPosition;
-        }
-        _shot = false;
-    }
 
     private bool Visible()
     {
@@ -50,21 +22,99 @@ public sealed partial class CTutorial
         return p.z > 0 && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1;
     }
 
-    private void ShowTip(string id, int anchor)
+    private float _nextTip;
+    private readonly HashSet<string> _seenTips = new();
+    private int _expansionLevel;
+    private CRecruitmentBuilding _post;
+    private bool HallOpen => Selection.SelectedBuilding != null && Selection.SelectedBuilding.TypeIndex == 0 &&
+        Selection.VisibleBuilding == Selection.SelectedBuilding;
+
+    private void CloseTip()
     {
-        if (!_shown.Add("tip" + id))
+        if (_tipTime <= 0)
         {
             return;
         }
 
-        _tip = Array.Find(Script.Tips, t => t.Id == id);
-        if (_tip == null)
+        _nextTip = Time.unscaledTime + Script.TipInterval;
+        _tipTime = 0;
+        Hint.SetActive(false);
+
+        if (!Waves.HoldOpening)
+        {
+            Highlight.gameObject.SetActive(false);
+        }
+    }
+
+    private void UsedTip(string id)
+    {
+        if (_tip?.Id == id)
+        {
+            CloseTip();
+        }
+
+        _seenTips.Add(id);
+    }
+
+    private void CheckTipActions()
+    {
+        if (Hud.UsedPause)
+        {
+            UsedTip("Pause");
+        }
+
+        if (Village.StudiesOpen)
+        {
+            UsedTip("Study");
+        }
+
+        if (Village.HasManualRally)
+        {
+            UsedTip("Rally");
+        }
+
+        if (!Busy && CInputDispatcher.Held("Tab"))
+        {
+            UsedTip("Settlement");
+
+            if (Village.Towns.Count > 1)
+            {
+                UsedTip("Outpost");
+            }
+        }
+
+        if (_tipTime <= 0)
         {
             return;
         }
 
+        if ((_tip.Id == "Rally" && !HallOpen) ||
+            (_tip.Id == "Expansion" && (Shrine.Level != _expansionLevel || Hud.ExpansionNotice.Length == 0)) ||
+            (_tip.Id == "Progress" && Shrine.Level > 1) ||
+            (_tip.Id == "Outpost" && (_post == null || Selection.SelectedBuilding == _post)))
+        {
+            CloseTip();
+        }
+    }
+
+    private bool ShowTip(string id, int anchor)
+    {
+        // The first move can finish before the previous hint's cooldown expires.
+        if (_tipTime > 0 || (id != "T06" && Time.unscaledTime < _nextTip) || !_seenTips.Add(id))
+        {
+            return false;
+        }
+
+        CTip tip = Array.Find(Script.Tips, t => t.Id == id);
+
+        if (tip == null)
+        {
+            return false;
+        }
+
+        _tip = tip;
         Title.text = _tip.Title;
-        Detail.text = _tip.Text;
+        Detail.text = id == "Expansion" ? _tip.Text.Replace("{방향}", Hud.ExpansionNotice) : _tip.Text;
         _tipTime = _tip.Seconds;
         Hint.transform.position = Anchors[anchor].position;
         if (id == "E06")
@@ -84,16 +134,156 @@ public sealed partial class CTutorial
             }
         }
         Hint.SetActive(true);
+        return true;
+    }
+
+    private void AlignHint()
+    {
+        RectTransform target = _tip.Id switch
+        {
+            "Pause" => Hud.PauseTarget,
+            "Study" => Hud.StudyTargetButton,
+            "Refill" => Hud.BalanceTarget,
+            "Expansion" => Hud.ShrineTarget,
+            _ => null
+        };
+        RectTransform box = (RectTransform)Hint.transform;
+        RectTransform parent = (RectTransform)box.parent;
+        Vector3 point;
+
+        if (target != null && target.gameObject.activeInHierarchy)
+        {
+            point = target.TransformPoint(target.rect.center);
+            Highlight.position = point;
+            Highlight.sizeDelta = target.rect.size + Vector2.one * 6;
+            Highlight.gameObject.SetActive(true);
+        }
+        else if (_tip.Id == "Outpost" && _post != null)
+        {
+            Vector3 viewport = View.WorldToViewportPoint(_post.InformationAnchor);
+
+            if (viewport.z <= 0 || viewport.x < 0 || viewport.x > 1 || viewport.y < 0 || viewport.y > 1)
+            {
+                box.position = Anchors[2].position;
+                return;
+            }
+
+            point = View.WorldToScreenPoint(_post.InformationAnchor);
+        }
+        else
+        {
+            return;
+        }
+
+        Vector3 local = parent.InverseTransformPoint(point);
+        float margin = box.rect.width * .5f + 14;
+        local.x = Mathf.Clamp(local.x, parent.rect.xMin + margin, parent.rect.xMax - margin);
+        local.y = _tip.Id switch
+        {
+            "Outpost" => Mathf.Clamp(local.y + box.rect.height, parent.rect.yMin + 200, parent.rect.yMax - 260),
+            "Pause" or "Study" => local.y + box.rect.height,
+            _ => box.localPosition.y
+        };
+        local.z = 0;
+        box.localPosition = local;
     }
 
     private void LateUpdate()
     {
+        UpdateShot();
+
+        // The HUD resolves its hover panel in LateUpdate before the tutorial.
+        if (_tipTime > 0 && !Busy && !Modal && !_returning && !CExpeditionMenu.Blocking)
+        {
+            UpdateHint();
+        }
+
+        if (_tipTime > 0 && Hint.activeInHierarchy && !Waves.HoldOpening && !CExpeditionMenu.Blocking)
+        {
+            AlignHint();
+        }
+
+        UpdateCompass();
+
         // Also cover a pointer already on the button when the guide appears.
         if (_goalButton >= 0 && _tipTime > 0 && _tip?.Id == _goal && Hud.IsHovering(Targets[_goalButton]))
         {
-            _tipTime = 0;
-            Hint.SetActive(false);
+            CloseTip();
         }
+    }
+
+    private CUnitManager _guideLeader;
+
+    private void UpdateCompass()
+    {
+        bool allowed = !Busy && !Modal && !CExpeditionMenu.Blocking;
+        bool move = allowed && _guided && _goal == "T06" && !_moved && !Southbound();
+        bool portrait = allowed && !move && TryPlaceCompass();
+        Quaternion spin = Quaternion.Euler(0, 0, -Time.unscaledTime * CompassDegreesPerSecond);
+        Compass.gameObject.SetActive(portrait);
+        GroundCompass.gameObject.SetActive(move);
+
+        if (move)
+        {
+            Rect pass = Script.SouthPass;
+            // Anchor inside the near end of the pass so the opening camera sees the whole ring.
+            GroundCompass.position = Ground(pass.center.x, pass.yMin + pass.height * .18f) + Vector3.up * .06f;
+            GroundCompass.rotation = Quaternion.Euler(90, 0, 0) * spin;
+        }
+        else if (portrait)
+        {
+            Compass.localRotation = spin;
+        }
+    }
+
+    private bool TryPlaceCompass()
+    {
+        RectTransform target;
+        float padding;
+
+        if (_scene?.Id == "E12" && _index is 2 or 3 && EnemyAlive && Reaction.activeInHierarchy && Hud.BossHud != null)
+        {
+            target = Hud.BossHud.PortraitTarget(_enemy, _index == 3);
+            padding = 14;
+        }
+        else if (_guided && _scene?.Id == "T05" && _index == _scene.Lines.Length - 1)
+        {
+            target = Hud.LeaderFace(_guideLeader);
+            padding = -22;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (target == null || !target.gameObject.activeInHierarchy)
+        {
+            return false;
+        }
+
+        // Keep the ring above the portrait backdrop but below the character artwork.
+        if (Compass.parent != target.parent)
+        {
+            Compass.SetParent(target.parent, false);
+            Compass.SetSiblingIndex(target.GetSiblingIndex());
+        }
+
+        Compass.position = target.TransformPoint(target.rect.center);
+        float scale = target.lossyScale.x / Compass.parent.lossyScale.x;
+        // The shader's inner ring is at 77.8% of the quad's radius.
+        Compass.sizeDelta = Vector2.one * ((Mathf.Min(target.rect.width, target.rect.height) + padding) * scale / .778f);
+        return true;
+    }
+
+    private bool Southbound()
+    {
+        if (_guideLeader == null || !_guideLeader.Navigation.HasPriorityMove)
+        {
+            return false;
+        }
+
+        Vector3 goal = _guideLeader.Navigation.CommandPoint;
+        return Script.SouthPass.Contains(new Vector2(goal.x, goal.z));
     }
 
     private void Goal(string id, int button, int anchor)
@@ -115,13 +305,18 @@ public sealed partial class CTutorial
             Highlight.sizeDelta = target.rect.size + Vector2.one * 4;
         }
 
+        if (id == "T05")
+        {
+            return;
+        }
+
         if (_tip == null)
         {
             ShowTip(id, anchor);
         }
         else if (_tipTime <= 0)
         {
-            string extra = id switch { "T03" => "Camera", "T06" => "Order", "T07" => "Plot", _ => "" };
+            string extra = id switch { "T03" => "Camera", "T07" => "Plot", _ => "" };
             if (extra != "")
             {
                 // Keep the construction menu's hover tooltip clear while explaining the camera.
@@ -153,6 +348,11 @@ public sealed partial class CTutorial
 
             if (building.IsOutpost)
             {
+                if (_post == null)
+                {
+                    _post = building;
+                }
+
                 _broken |= building.IsRuined;
                 if (!_patch && !building.IsRuined)
                 {
@@ -198,12 +398,7 @@ public sealed partial class CTutorial
             End();
         }
 
-        if (_lost && !_shown.Contains("tipE06"))
-        {
-            ShowTip("E06", 1);
-        }
-
-        if (_scene != null || _tip != null && _tipTime > 0)
+        if (_scene != null)
         {
             return;
         }
@@ -276,48 +471,56 @@ public sealed partial class CTutorial
 
         if (Shrine.Ready && !_shown.Contains("T12") && !Waves.Sending)
         {
+            bool hasEnemy = false;
+
             if (CPathableGridHandler.HasInstance)
             {
                 foreach (CUnitManager unit in CPathableGridHandler.Instance.Navigation.RegisteredUnits)
                 {
                     if (unit.Role == EUnitNavigationRole.Enemy && unit.IsAlive)
                     {
-                        return;
+                        hasEnemy = true;
+                        break;
                     }
                 }
             }
-            Play("T12");
-            return;
-        }
-
-        if (Shrine.Progress > 0 && !_shown.Contains("tipProgress"))
-        {
-            ShowTip("Progress", 2);
-            return;
-        }
-
-        if (Shrine.CanReachBuildingLevel(2) && Village.Buildings.Count > 0 && Play("E01") ||
-            _reserve && Play("E03"))
-        {
-            return;
-        }
-
-        if (!_shown.Contains("tipSettlement") && Village.Towns.Count > 1)
-        {
-            if (CInputDispatcher.Held("Tab"))
+            if (!hasEnemy)
             {
-                _shown.Add("tipSettlement");
-            }
-            else
-            {
-                ShowTip("Settlement", 2);
+                Play("T12");
                 return;
             }
         }
 
-        if (_patch)
+        if (Shrine.CanReachBuildingLevel(2) && Village.Buildings.Count > 0 && Play("E01") ||
+            _reserve && Play("E03") || _patch && Play("E05"))
         {
-            Play("E05");
+            return;
+        }
+
+        if (_tipTime > 0 || Time.unscaledTime < _nextTip || Shrine.Withdrawing)
+        {
+            return;
+        }
+
+        if (Hud.ExpansionNotice.Length > 0 && ShowTip("Expansion", 2))
+        {
+            _expansionLevel = Shrine.Level;
+            return;
+        }
+
+        if (_lost && ShowTip("E06", 1) ||
+            Village.HasReturnedLeader && HallOpen && ShowTip("Rally", 2) ||
+            _firstBattle && ShowTip("Pause", 1) ||
+            Shrine.Level > 1 && ShowTip("Study", 1) ||
+            Shrine.Level == 1 && Shrine.Progress > 0 && ShowTip("Progress", 2) ||
+            Village.HasPaidRefill && ShowTip("Refill", 2))
+        {
+            return;
+        }
+
+        if (_post != null && Village.Towns.Count > 1 && !ShowTip("Outpost", 2))
+        {
+            ShowTip("Settlement", 2);
         }
     }
 
@@ -345,7 +548,6 @@ public sealed partial class CTutorial
         }
 
         CRecruitmentBuilding hall = null;
-        bool joined = false;
         foreach (CRecruitmentBuilding b in Village.Buildings)
         {
             if (b == null)
@@ -355,12 +557,8 @@ public sealed partial class CTutorial
 
             if (b.BossDefinition != null)
             {
-                hall ??= b;
-            }
-            else if (b.IsHouse)
-            {
-                b.CountResidents(out int followers, out _, out _);
-                joined |= followers > 0;
+                hall = b;
+                break;
             }
         }
 
@@ -371,8 +569,22 @@ public sealed partial class CTutorial
         }
 
         _captain = hall.BossName.Contains("착해") ? "그 토끼... 애는 착해" : hall.BossName;
-        _selectedOnce |= Selection.SelectedUnits.Count > 0;
-        _moved |= hall.LiveBoss.transform.position.z > Shrine.transform.position.z + Script.SouthDistance;
+        CUnitManager leader = hall.LiveBoss;
+        _guideLeader = leader;
+
+        foreach (CUnitManager selected in Selection.SelectedUnits)
+        {
+            _selectedOnce |= selected == leader;
+        }
+
+        Vector3 position = leader.transform.position;
+
+        if (_goal == "T06" && Script.SouthPass.Contains(new Vector2(position.x, position.z)) &&
+            leader.Navigation.IsSettled && !leader.Movement.IsMoving && !leader.Navigation.HasPriorityMove)
+        {
+            _moved = true;
+        }
+
         if (!_selectedOnce)
         {
             Goal("T05", -1, 1);
@@ -381,14 +593,26 @@ public sealed partial class CTutorial
         {
             Goal("T06", -1, 1);
         }
-        else if (!joined)
+        else if (_goal != "T07" || _scene?.Id == "T07" && _index < _scene.Lines.Length - 1)
         {
             Goal("T07", 1, 0);
         }
         else
         {
-            End();
-            Play("T08");
+            // Sprint expiry also clears Joining, so check the actual squad and distance.
+            float radius = hall.FrontLine?.Arrival ?? 5f;
+
+            foreach (CRecruitmentBuilding house in Village.Buildings)
+            {
+                if (house != null && house.IsHouse && house.HasArrivedFollower(leader, radius))
+                {
+                    End();
+                    Play("T08");
+                    return true;
+                }
+            }
+
+            Goal("T07", 1, 0);
         }
         return true;
     }

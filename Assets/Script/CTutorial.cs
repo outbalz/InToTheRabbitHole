@@ -5,10 +5,11 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 using static SOTutorial;
 
 [DefaultExecutionOrder(200)]
-public sealed partial class CTutorial : MonoBehaviour
+public sealed partial class CTutorial : MonoBehaviour, IPointerClickHandler
 {
     public SOTutorial Script;
     public CVillageConstruction Village;
@@ -22,6 +23,9 @@ public sealed partial class CTutorial : MonoBehaviour
     public TMP_Text LeftName, RightName, Body, SmallName, Comment, Title, Detail;
     public Image LeftTag, RightTag;
     public RectTransform Highlight;
+    public RectTransform Compass;
+    public RectTransform GroundCompass;
+    public float CompassDegreesPerSecond = 34f;
     public RectTransform[] Targets;
     public RectTransform[] Anchors;
 
@@ -104,7 +108,8 @@ public sealed partial class CTutorial : MonoBehaviour
         Advance.onClick.AddListener(Next);
         Skip.onClick.AddListener(SkipScene);
         Leave.onClick.AddListener(LeaveGuide);
-        Selection.Ordered += Ordered;
+        Reaction.GetComponent<Image>().raycastTarget = true;
+        Small.raycastTarget = true;
         Shrine.BossKilled += Defeated;
         Waves.HoldOpening = true;
 
@@ -125,10 +130,10 @@ public sealed partial class CTutorial : MonoBehaviour
         }
 
         _current = null;
+        CSoundManager.TutorialGain = 1;
         Advance.onClick.RemoveListener(Next);
         Skip.onClick.RemoveListener(SkipScene);
         Leave.onClick.RemoveListener(LeaveGuide);
-        Selection.Ordered -= Ordered;
         Shrine.BossKilled -= Defeated;
         if (Waves != null)
         {
@@ -150,12 +155,37 @@ public sealed partial class CTutorial : MonoBehaviour
         ClearPanels();
     }
 
-    private void Ordered(Vector3 point)
+    public void OnPointerClick(PointerEventData data)
     {
-        if (point.z - Shrine.transform.position.z >= Script.SouthDistance)
+        if (data.button != PointerEventData.InputButton.Left || _scene == null || Modal ||
+            CExpeditionMenu.Blocking || !Reaction.activeInHierarchy ||
+            data.pointerPressRaycast.gameObject == null ||
+            !data.pointerPressRaycast.gameObject.transform.IsChildOf(Reaction.transform))
         {
-            _moved = true;
+            return;
         }
+
+        AdvanceReaction(true);
+    }
+
+    private void AdvanceReaction(bool clicked)
+    {
+        if (_scene.Id == "T03" && _index == 2 && Village.SelectedOption != 0)
+        {
+            return;
+        }
+
+        if (_scene.Mode == EMode.안내 && Waves.HoldOpening && _index == _scene.Lines.Length - 1)
+        {
+            if (clicked)
+            {
+                End();
+            }
+
+            return;
+        }
+
+        NextLine();
     }
 
     private void Defeated()
@@ -175,6 +205,15 @@ public sealed partial class CTutorial : MonoBehaviour
         SkipGuide.SetActive(false);
         Hint.SetActive(false);
         Highlight.gameObject.SetActive(false);
+        if (Compass != null)
+        {
+            Compass.gameObject.SetActive(false);
+        }
+
+        if (GroundCompass != null)
+        {
+            GroundCompass.gameObject.SetActive(false);
+        }
     }
 
     private void LeaveGuide()
@@ -204,6 +243,13 @@ public sealed partial class CTutorial : MonoBehaviour
     private void End()
     {
         string id = _scene?.Id;
+        if (_stage != null && !_returning)
+        {
+            ReturnShot();
+            return;
+        }
+
+        CSoundManager.TutorialGain = 1;
         if (Modal)
         {
             _hudGroup.alpha = _hudAlpha;
@@ -213,6 +259,7 @@ public sealed partial class CTutorial : MonoBehaviour
         }
 
         _scene = null;
+        CloseTip();
         _tip = null;
         ClearPanels();
         if (id == "T08" && Waves.HoldOpening)
@@ -239,6 +286,7 @@ public sealed partial class CTutorial : MonoBehaviour
         }
 
         _index = -1;
+        CloseTip();
         _tip = null;
         ClearPanels();
         if (Modal)
@@ -259,7 +307,7 @@ public sealed partial class CTutorial : MonoBehaviour
 
     private void Next()
     {
-        if (!Modal)
+        if (!Modal || _returning)
         {
             return;
         }
@@ -313,6 +361,22 @@ public sealed partial class CTutorial : MonoBehaviour
             }
 
             _elapsed = 0;
+            if (_scene.Id == "T01" && _stage != null && _index is 9 or 10)
+            {
+                Aim(_index == 9 ? _blue : _red);
+            }
+
+            CSoundManager.TutorialGain = (_scene.Id, _index) switch
+            {
+                ("T01", 8) => .32f,
+                ("X05", 3) => 0,
+                _ => 1
+            };
+
+            if (_scene.Id == "T07" && _index == _scene.Lines.Length - 1)
+            {
+                _poll = Time.unscaledTime + .16f;
+            }
             string speaker = _line.Speaker == "현장 대장" ? _captain : _line.Speaker;
             CActor actor = Actor(speaker);
             bool right = actor != null && actor.Right;
@@ -369,6 +433,11 @@ public sealed partial class CTutorial : MonoBehaviour
         image.texture = texture != null ? texture : actor?.Portrait;
         image.enabled = image.texture != null;
         image.uvRect = actor?.Crop ?? new Rect(0, 0, 1, 1);
+        if (actor?.Name == "모브 렛2")
+        {
+            Rect crop = image.uvRect;
+            image.uvRect = new Rect(crop.xMax, crop.y, -crop.width, crop.height);
+        }
         image.color = active ? Color.white : Dim;
     }
 
@@ -399,7 +468,14 @@ public sealed partial class CTutorial : MonoBehaviour
 
     private void Update()
     {
-        if (CExpeditionMenu.Blocking)
+        // Results also block input. Release the dialogue pause and camera before that guard.
+        if (Shrine.Cleared)
+        {
+            enabled = false;
+            return;
+        }
+
+        if (CExpeditionMenu.Blocking || _returning)
         {
             return;
         }
@@ -430,10 +506,9 @@ public sealed partial class CTutorial : MonoBehaviour
             return;
         }
 
-        if (Shrine.Cleared)
+        if (_guided)
         {
-            ClearPanels();
-            return;
+            CheckTipActions();
         }
 
         if (Busy)
@@ -447,15 +522,6 @@ public sealed partial class CTutorial : MonoBehaviour
             return;
         }
 
-        if (_tip != null)
-        {
-            if (Mouse.current == null || !RectTransformUtility.RectangleContainsScreenPoint((RectTransform)Hint.transform, Mouse.current.position.ReadValue()))
-            {
-                _tipTime -= Time.unscaledDeltaTime;
-            }
-            Hint.SetActive(_tipTime > 0);
-        }
-
         if (_scene != null)
         {
             Reaction.SetActive(true);
@@ -464,14 +530,9 @@ public sealed partial class CTutorial : MonoBehaviour
             {
                 NextLine();
             }
-            else if ((_line.OffscreenOnly && Visible()) || _elapsed >= (_line.Seconds > 0 ? _line.Seconds :
-                Mathf.Max(2, 1 + Comment.text.Length / Mathf.Max(1, Script.ReadingSpeed))))
+            else if ((_line.OffscreenOnly && Visible()) || _elapsed >= ReactionDuration())
             {
-                if ((_scene.Id != "T03" || _index != 2) &&
-                    (_scene.Mode != EMode.안내 || !Waves.HoldOpening || _index + 1 < _scene.Lines.Length))
-                {
-                    NextLine();
-                }
+                AdvanceReaction(false);
             }
         }
 
@@ -481,4 +542,45 @@ public sealed partial class CTutorial : MonoBehaviour
             Tick();
         }
     }
+
+    private void UpdateHint()
+    {
+        if ((_tip.Id == "Pause" && Hud.IsHovering(Hud.PauseTarget)) ||
+            (_tip.Id == "Study" && Hud.IsHovering(Hud.StudyTargetButton)))
+        {
+            CloseTip();
+            return;
+        }
+
+        if (_tip.Id is "Expansion" or "Refill" && Hud.ShowingShrineOrBalanceTip)
+        {
+            Hint.SetActive(false);
+            Highlight.gameObject.SetActive(false);
+            return;
+        }
+
+        Hint.SetActive(true);
+
+        if (Time.timeScale <= 0 || (Mouse.current != null &&
+            RectTransformUtility.RectangleContainsScreenPoint((RectTransform)Hint.transform, Mouse.current.position.ReadValue())))
+        {
+            return;
+        }
+
+        if (_tipTime <= Time.unscaledDeltaTime)
+        {
+            CloseTip();
+            return;
+        }
+
+        _tipTime -= Time.unscaledDeltaTime;
+    }
+
+    private float ReactionDuration()
+    {
+        float duration = _line.Seconds > 0 ? _line.Seconds :
+            Mathf.Max(2, 1 + Comment.text.Length / Mathf.Max(1, Script.ReadingSpeed));
+        return _scene.Id == "E12" && _index == 3 ? Mathf.Max(duration, Script.KingWaitSeconds) : duration;
+    }
+
 }

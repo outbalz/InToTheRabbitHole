@@ -18,6 +18,45 @@ public sealed class CEnemyBossGraphic : MaskableGraphic
     {
         _portrait = portrait;
         SetMaterialDirty();
+        SetVerticesDirty();
+    }
+
+    // Keep the lower silhouette inside the rim and let ears, crowns and gestures overlap its top.
+    private void DrawPortrait(VertexHelper vh, Rect rect)
+    {
+        float diameter = Mathf.Min(rect.width, rect.height);
+        float size = diameter * 1.46f;
+        float offset = _portrait != null && _portrait.name == "CunningFox" ? .045f : 0f;
+        Vector2 origin = rect.center + new Vector2(diameter * offset, -diameter * .5f);
+
+        void Add(Vector2 point)
+        {
+            Vector2 uv = (point - origin) / size + Vector2.right * .5f;
+            vh.AddVert(point, Color.white, uv);
+        }
+
+        Add(rect.center);
+
+        for (int i = 0; i <= 40; i++)
+        {
+            float angle = Mathf.PI * i / 40;
+            Add(rect.center + new Vector2(Mathf.Cos(angle), -Mathf.Sin(angle)) * (diameter * .5f));
+
+            if (i > 0)
+            {
+                vh.AddTriangle(0, i, i + 1);
+            }
+        }
+
+        int first = vh.currentVertCount;
+        Vector2 left = new Vector2(origin.x - size * .5f, rect.center.y);
+        Vector2 top = new Vector2(left.x, origin.y + size);
+        Add(left);
+        Add(top);
+        Add(top + Vector2.right * size);
+        Add(left + Vector2.right * size);
+        vh.AddTriangle(first, first + 1, first + 2);
+        vh.AddTriangle(first, first + 2, first + 3);
     }
 
     internal void SetRatio(float ratio)
@@ -92,10 +131,15 @@ public sealed class CEnemyBossGraphic : MaskableGraphic
 
         bool backdrop = _style == EStyle.Backdrop;
         bool ring = _style == EStyle.Ring;
-        bool face = _style == EStyle.Portrait;
+        if (_style == EStyle.Portrait)
+        {
+            DrawPortrait(vh, r);
+            return;
+        }
+
         Vector2 uv = new Vector2(.5f,.5f);
         Vector2 radius = r.size * .5f;
-        Vector2 inner = backdrop || face ? radius : radius - Vector2.one * (ring ? 4 : 3);
+        Vector2 inner = backdrop ? radius : radius - Vector2.one * (ring ? 4 : 3);
         vh.AddVert(r.center, backdrop ? color : Color.white, uv);
 
         for (int i = 0; i <= 80; i++)
@@ -105,12 +149,12 @@ public sealed class CEnemyBossGraphic : MaskableGraphic
             int k = vh.currentVertCount;
             vh.AddVert(r.center + Vector2.Scale(dir, inner), backdrop ? Color.clear : Color.white, uv + dir * .5f);
 
-            if (i > 0 && (face || backdrop))
+            if (i > 0 && backdrop)
             {
                 vh.AddTriangle(0, k - 1, k);
             }
 
-            if (backdrop || face)
+            if (backdrop)
             {
                 continue;
             }

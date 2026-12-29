@@ -51,6 +51,7 @@ public class CUnitManager : MonoBehaviour
         _role == EUnitNavigationRole.Leader;
     internal bool IsRegistered => _navigation != null && _navigation.OccupiedCell >= 0;
     internal int OffensiveId;
+    internal int SpawnShrineLevel;
     internal string OffensiveRoute;
     internal bool AttackLogged;
     internal int SpawnVersion => _spawnVersion;
@@ -58,6 +59,28 @@ public class CUnitManager : MonoBehaviour
     internal Vector3 EntryPoint { get; set; }
     internal CCarrotShrine ShrineTarget { get; set; }
     internal bool Retreating { get; set; }
+    internal bool BattleEnded { get; private set; }
+
+    internal void EndBattle()
+    {
+        BattleEnded = true;
+
+        if (_role == EUnitNavigationRole.Enemy)
+        {
+            return;
+        }
+
+        if (_combat != null)
+        {
+            _combat.enabled = false;
+        }
+
+        // OnDisable releases routes, reservations and formation callbacks, not the shot effects.
+        _movement.StopMoving();
+        _navigation.enabled = false;
+        _animation?.PlayWeaponState(EUnitCombatState.Hold, immediate: true);
+    }
+
     internal bool Rallying { get; set; }
     internal int SupportCapacity { get; set; } = 8;
     internal CRecruitmentBuilding AssignedOutpost => _outpost != null && _outpost.isActiveAndEnabled ? _outpost : null;
@@ -199,6 +222,7 @@ public class CUnitManager : MonoBehaviour
         }
 
         OffensiveId = 0;
+        SpawnShrineLevel = 0;
         OffensiveRoute = null;
         AttackLogged = false;
         MedicHall = null;
@@ -206,6 +230,7 @@ public class CUnitManager : MonoBehaviour
         SpawnPoint = EntryPoint = transform.position;
         ShrineTarget = null;
         WaitingHall = null;
+        BattleEnded = false;
         Retreating = false;
         Rallying = false;
         SupportCapacity = 8;

@@ -14,7 +14,7 @@ internal sealed partial class CGameplayStats
     private readonly CCarrotShrine _shrine;
     private readonly StringBuilder _events = new();
     private readonly Dictionary<(string metric, string subject), double> _counts = new();
-    private readonly StringBuilder _levels = new("방문,레벨,시작초,체류초,첫강화가능초,강화가능누적초,보스잠금초,잔액0초,운영중단초,시작잔액,생산,보상,환불,디버그,지출,종료잔액,최대잔액,진척도,필요량,적처치,부하전사,대장전사,결과\r\n");
+    private readonly StringBuilder _levels = new("방문,레벨,시작초,체류초,첫강화가능초,강화가능누적초,보스잠금초,잔액0초,운영중단초,시작잔액,생산,보상,환불,디버그,지출,종료잔액,최대잔액,진척도,필요량,적처치,부하전사,대장전사,결과,첫진척도충족초,충족시공세수,충족시생존적수,진척도부족적없음초,이전레벨적진척도,첫충족후승급초\r\n");
     private readonly StringBuilder _totals = new("방문,레벨,지표,대상,값\r\n");
     private double _start, _entered, _last, _nextSave, _ready, _locked, _empty, _suspended, _firstReady = -1;
     private int _visit, _level, _initial, _peak, _killed, _lost, _fallen;
@@ -76,6 +76,38 @@ internal sealed partial class CGameplayStats
         }
     }
 
+    private double _firstFull, _noEnemies;
+    private int _wavesAtFull, _aliveAtFull, _priorLevelGain;
+
+    internal void ShrineGain(CUnitManager unit, int gained)
+    {
+        if (_shrine.AtMaximum || gained <= 0)
+        {
+            return;
+        }
+
+        // EnemyGone already removed the defeated enemy from the living count.
+        if (unit.SpawnShrineLevel > 0 && unit.SpawnShrineLevel < _level)
+        {
+            _priorLevelGain += gained;
+        }
+
+        CheckProgress();
+    }
+
+    private void CheckProgress()
+    {
+        if (_firstFull >= 0 || _shrine.AtMaximum || _shrine.Progress < _shrine.Required)
+        {
+            return;
+        }
+
+        _firstFull = Now;
+        _wavesAtFull = _shrine.WavesStarted;
+        _aliveAtFull = _aliveEnemies;
+        Record("진척도 충족");
+    }
+
     private void Begin()
     {
         CloseFirepowerVisit();
@@ -85,6 +117,9 @@ internal sealed partial class CGameplayStats
         _entered = _last = Now;
         _ready = _locked = _empty = _suspended = 0;
         _firstReady = -1;
+        _firstFull = -1;
+        _wavesAtFull = _aliveAtFull = -1;
+        _noEnemies = _priorLevelGain = 0;
         _production = _reward = _refund = _debug = _spent = 0;
         _killed = _lost = _fallen = 0;
         _counts.Clear();
@@ -108,6 +143,14 @@ internal sealed partial class CGameplayStats
         }
 
         _last = now;
+
+        CheckProgress();
+
+        if (!_shrine.AtMaximum && !_shrine.Withdrawing && _shrine.Respite <= 0 &&
+            _shrine.Progress < _shrine.Required && _aliveEnemies == 0)
+        {
+            _noEnemies += dt;
+        }
 
         if (_shrine.Ready)
         {
@@ -337,10 +380,11 @@ internal sealed partial class CGameplayStats
 
     private string Row(string result)
     {
-        return string.Format(Culture, "{0},{1},{2:F3},{3:F3},{4:F3},{5:F3},{6:F3},{7:F3},{8:F3},{9},{10},{11},{12},{13},{14},{15},{16},{17},{18},{19},{20},{21},{22}\r\n",
+        return string.Format(Culture, "{0},{1},{2:F3},{3:F3},{4:F3},{5:F3},{6:F3},{7:F3},{8:F3},{9},{10},{11},{12},{13},{14},{15},{16},{17},{18},{19},{20},{21},{22},{23:F3},{24},{25},{26:F3},{27},{28:F3}\r\n",
             _visit, _level, _entered, Now - _entered, _firstReady, _ready, _locked, _empty, _suspended, _initial,
             _production, _reward, _refund, _debug, _spent, _wallet.Balance, _peak, _shrine.Progress, _shrine.Required,
-            _killed, _lost, _fallen, result);
+            _killed, _lost, _fallen, result, _firstFull, _wavesAtFull, _aliveAtFull, _noEnemies, _priorLevelGain,
+            result == "승급" && _firstFull >= 0 ? Now - _firstFull : -1);
     }
 
     private sealed class CShots

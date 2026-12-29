@@ -106,7 +106,7 @@ public sealed class CVillagePlayTools : EditorWindow
         EditorGUILayout.Space();
         EditorGUILayout.LabelField($"당근 신단  Lv.{shrine.Level}    {shrine.Progress} / {shrine.Required}", EditorStyles.boldLabel);
 
-        using (new EditorGUI.DisabledScope(shrine.Choosing || shrine.Cleared || shrine.AtMaximum || (shrine.Progress >= shrine.Required && !shrine.WaitingForWaves)))
+        using (new EditorGUI.DisabledScope(shrine.Choosing || shrine.Cleared || shrine.AtMaximum || shrine.Progress >= shrine.Required))
         {
             if (GUILayout.Button("신단 진척도 채우기"))
             {

@@ -11,6 +11,7 @@ public sealed partial class CEnemyWaveSpawner
     private readonly HashSet<(int, SOUnitDefinition)> _defeated = new();
     private readonly List<SOUnitDefinition> _awaiting = new();
     private readonly List<CAssault> _assaults = new();
+    internal CUnitManager LastBoss => _awaiting.Count == 0 && _assaults.Count == 1 ? GetAssaultBoss(0, out _) : null;
     internal bool BossActive => _awaiting.Count > 0 || _assaults.Count > 0;
     internal int AssaultCount => _assaults.Count;
 

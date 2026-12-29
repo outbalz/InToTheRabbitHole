@@ -210,7 +210,7 @@ public class CUnitHealth : MonoBehaviour
         SStudyTag study = default, float shotShare = 0)
     {
 
-        if (!IsAlive || _unit == null || !_unit.isActiveAndEnabled || !(damage > 0f))
+        if (!IsAlive || _unit == null || _unit.BattleEnded || !_unit.isActiveAndEnabled || !(damage > 0f))
         {
             return;
         }
@@ -224,6 +224,11 @@ public class CUnitHealth : MonoBehaviour
             if (_unit.Role != EUnitNavigationRole.Enemy)
             {
                 damage *= 1 - CRecruitmentBuilding.FortReduction(_unit);
+
+                if (_unit.Stats.Home is CRecruitmentBuilding house && house.IsHouse)
+                {
+                    damage *= house.ResidentDamageScale(_unit);
+                }
 
                 if (_unit.Stats.Production.UnattendedReduction > 0)
                 {

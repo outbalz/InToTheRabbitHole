@@ -60,10 +60,15 @@ public sealed class SOTutorial : ScriptableObject
     public CActor[] Actors;
     public CScene[] Scenes;
     public CTip[] Tips;
+    [Min(0), Tooltip("작은 툴팁이 닫힌 뒤 다음 안내까지의 최소 시간(초)")]
+    public float TipInterval = 8f;
     [Min(0)] public float CharactersPerSecond = 36;
     [Min(1)] public float ReadingSpeed = 13;
     [Range(0, 1)] public float ListenerBrightness = .58f;
     [Min(0)] public float FirstWaveDelay = 3;
-    [Min(1)] public float SouthDistance = 5;
+    [Tooltip("남쪽 길목의 월드 X/Z 범위")] public Rect SouthPass = new(-15, 35, 16, 22);
+    [Min(.1f)] public float CameraSeconds = 1.35f;
+    [Min(0)] public float KingWaitSeconds = 6;
+    public GameObject Red, Blue, Fox, Rat;
     public Color Keyword = new(1, .85f, .5f);
 }

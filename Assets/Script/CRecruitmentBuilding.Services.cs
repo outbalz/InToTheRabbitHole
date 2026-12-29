@@ -21,8 +21,9 @@ public sealed partial class CRecruitmentBuilding
     private float _shotgunAttack;
     internal CSettlement Settlement { get; set; }
     internal float HallScale => HallScaleAt(Level);
-    internal float HallScaleAt(int level) => HallSettings?.Progression == null ? 1 :
-        1 + Mathf.Max(0, level - 1) * HallSettings.TownBonusPerLevel * .01f;
+    internal float HallScaleAt(int level) =>
+        (HallSettings?.Progression == null ? 1 : 1 + Mathf.Max(0, level - 1) * HallSettings.TownBonusPerLevel * .01f) *
+        (Granted(EFacilityReward.Local) ? 1 + Rules.LocalBonus * .01f : 1);
     internal int HallDiscount => Mathf.Clamp(Mathf.RoundToInt((Hall?.CostDiscount ?? 0) * HallScale), 0, 100);
     internal SOUnitDefinition.CHallBonus Hall => BossDefinition?.HallBonus;
 

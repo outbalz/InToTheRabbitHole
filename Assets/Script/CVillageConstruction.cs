@@ -9,6 +9,10 @@ using UnityEngine.Rendering;
 [RequireComponent(typeof(CCarrotWallet))]
 public sealed partial class CVillageConstruction : MonoBehaviour
 {
+    internal bool HasPaidRefill { get; set; }
+    internal bool HasReturnedLeader { get; set; }
+    internal bool HasManualRally { get; set; }
+
     [SerializeField] private Camera _view;
     [SerializeField] private CUnitFactory _factory;
     [SerializeField] private Shader _previewShader;

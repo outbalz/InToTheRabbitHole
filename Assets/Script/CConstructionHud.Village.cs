@@ -253,22 +253,58 @@ public sealed partial class CConstructionHud
 
     private string ShrineTip()
     {
-        string message = _shrine.BossActive ? "적 보스를 모두 처치해야 다음 단계로 진행할 수 있습니다." :
-            _shrine.AtMaximum ? "최고 레벨입니다." : !_shrine.Ready ?
-            "적을 처치하면 진척도가 오릅니다. 신단이 공격받아 진척도가 소진되면 한 단계 내려갑니다." :
-            _construction.SelectedOption >= 0 ? "건설 배치를 마친 뒤 강화하세요." :
-            _shrine.FirstVisit ? "눌러서 강화하고 보상을 선택하세요." : "재강화 시 기존 보상을 유지합니다.";
+        string title = $"당근 신단  Lv. {_shrine.Level}";
 
-        if (_shrine.MinimumWaves > 0)
+        if (_shrine.AtMaximum)
         {
-            message += $"\n이번 단계 웨이브 {_shrine.WavesStarted} / 최소 {_shrine.MinimumWaves}회";
+            return title + (_shrine.BossActive ? "\n적 보스 처치 필요" : "\n최고 레벨입니다.");
+        }
+
+        int next = _shrine.Level + 1;
+        string message = $"{title} → Lv. {next}";
+
+        if (_shrine.IncomeStep > 0)
+        {
+            message += $"\n기본 수입  {CResourceText.Carrot} +{_shrine.IncomeStep:0.##}/초";
+        }
+
+        if (_shrine.GreenhouseStep > 0)
+        {
+            float now = _shrine.GreenhouseMultiplier * 100f;
+            message += $"\n온실 효율  {now:0.#}% → {now + _shrine.GreenhouseStep * 100f:0.#}%";
+        }
+
+        if (_shrine.FirstVisit)
+        {
+            for (int level = 2; level <= 5; level++)
+            {
+                if (_shrine.RequiredShrineLevel(level) == next && !_shrine.CanReachBuildingLevel(level))
+                {
+                    message += $"\n건물 Lv. {level} 강화 해금";
+                }
+            }
+        }
+
+        message += _shrine.FirstVisit ? "\n신단 강화 보상 선택" : "\n기존 보상 유지";
+
+        if (_shrine.BossActive)
+        {
+            message += "\n적 보스 처치 후 강화 가능";
+        }
+        else if (!_shrine.Ready)
+        {
+            message += "\n적 처치 시 진척도 증가 · 신단 피격 시 감소";
+        }
+        else if (_construction.SelectedOption >= 0)
+        {
+            message += "\n건설 배치를 마친 뒤 강화하세요.";
         }
 
         CEnemyWaveSpawner waves = _shrine.AssaultSource;
 
-        if (_directionWarning.Length > 0)
+        if (ExpansionNotice.Length > 0)
         {
-            message += "\n" + _directionWarning;
+            message += "\n" + ExpansionNotice;
         }
 
         for (int i = 0; waves != null && i < waves.ForecastCount; i++)
@@ -277,7 +313,7 @@ public sealed partial class CConstructionHud
             message += $"\n강화 후 · {direction}에서 {boss.DisplayName} 등장";
         }
 
-        return $"당근 신단  Lv. {_shrine.Level}\n{message}";
+        return message;
     }
 
     private string BuildingTip(int index, string label)
@@ -319,10 +355,33 @@ public sealed partial class CConstructionHud
     internal void SetMenuOpen(bool open)
     {
         MenuOpen = open;
-        PauseForReward(_shrine.Choosing || _shrine.Cleared);
+        PauseForReward(_shrine.Choosing);
     }
 
     private int _pauseToggleFrame = -1;
+    internal bool UsedPause => _pauseToggleFrame >= 0;
+    internal RectTransform PauseTarget => _pauseButton?.transform as RectTransform;
+    internal RectTransform StudyTargetButton => _studyShortcut?.transform as RectTransform;
+    internal RectTransform BalanceTarget => _balance.rectTransform;
+    internal RectTransform ShrineTarget => _remain.rectTransform;
+    internal CEnemyBossHud BossHud => _enemyBossHud;
+
+    internal RectTransform LeaderFace(CUnitManager leader)
+    {
+        foreach (CLeaderPortrait portrait in _portraits)
+        {
+            if (portrait.Unit == leader && portrait.isActiveAndEnabled)
+            {
+                return portrait.Face.rectTransform;
+            }
+        }
+
+        return null;
+    }
+
+    internal bool ShowingShrineOrBalanceTip => _tip.Panel.gameObject.activeInHierarchy &&
+        (_hoverTarget == _shrineButton.transform || _hoverTarget == _balance.transform.parent);
+    internal string ExpansionNotice { get; private set; } = "";
 
     private void ToggleManualPause()
     {
@@ -336,19 +395,20 @@ public sealed partial class CConstructionHud
         _pauseToggleFrame = Time.frameCount;
         CSoundManager.Bank?.Click.Play();
         _manualPause = !_manualPause;
-        PauseForReward(_shrine.Choosing || _shrine.Cleared);
+        PauseForReward(_shrine.Choosing);
         _nextRefresh = 0;
     }
 
     internal void PauseDialogue(bool pause)
     {
         _dialoguePaused = pause;
-        PauseForReward(_shrine != null && (_shrine.Choosing || _shrine.Cleared));
+        PauseForReward(_shrine != null && _shrine.Choosing);
     }
 
     private void PauseForReward(bool pause)
     {
         pause |= _dialoguePaused || _manualPause || MenuOpen || _construction.StudiesOpen;
+        pause &= _shrine == null || !_shrine.Cleared;
 
         if (_paused == pause)
         {
@@ -364,26 +424,43 @@ public sealed partial class CConstructionHud
         _paused = pause;
     }
 
-    private string _directionWarning = "";
-
     private void RefreshShrine()
     {
-        string warning = _shrine.AtMaximum || _shrine.AssaultSource == null ? "" :
+        string warning = _shrine.Progress < _shrine.Required || _shrine.AtMaximum || _shrine.AssaultSource == null ? "" :
             _shrine.AssaultSource.ExpansionWarning(_shrine.Level);
-        _directionWarning = warning.Length == 0 ? "" : $"<color=#FFB361>경고  {warning}</color>";
+        ExpansionNotice = warning.Length == 0 ? "" : $"<color=#FFB361>경고  {warning}</color>";
         _tier.text = $"Lv. {_shrine.Level}";
         _score.text = _shrine.Required >= 10000 ? $"{_shrine.Progress}/{_shrine.Required}" : $"{_shrine.Progress} / {_shrine.Required}";
         _remain.text = _shrine.BossActive ? "보스 처치 필요" : _shrine.AtMaximum ? "최고 레벨" : _shrine.Ready ? "강화하기 ↑" :
-            _shrine.Progress >= _shrine.Required && _shrine.WaitingForWaves ?
-            $"웨이브 {_shrine.WavesStarted}/{_shrine.MinimumWaves}" : $"강화까지 {_shrine.Required - _shrine.Progress}";
+            $"강화까지 {_shrine.Required - _shrine.Progress}";
         _remain.color = _shrine.Ready ? Gold : Color.white;
         _progress.SetValue((float)_shrine.Progress / _shrine.Required, _shrine.Ready, shrine: true);
         _rewards.gameObject.SetActive(_shrine.Choosing);
-        PauseForReward(_shrine.Choosing || _shrine.Cleared);
+        PauseForReward(_shrine.Choosing);
 
         if (_shrine.Cleared)
         {
             _construction.Cancel();
+            CanvasGroup controls = GetComponent<CanvasGroup>();
+
+            if (controls == null)
+            {
+                controls = gameObject.AddComponent<CanvasGroup>();
+            }
+
+            controls.interactable = false;
+            controls.blocksRaycasts = false;
+            if (!_victoryFadeStarted)
+            {
+                _victoryFadeStarted = true;
+                _victoryHud = controls;
+                _victoryAlpha = controls.alpha;
+                _victoryStart = Time.unscaledTimeAsDouble;
+                _victoryDuration = CSoundManager.Bank != null ? CSoundManager.Bank.VictoryHudFade : 1.2f;
+            }
+
+            _keywords?.Hide();
+            _tip.Panel.gameObject.SetActive(false);
             _notice.text = "";
             _noticeUntil = 0;
 
@@ -509,7 +586,7 @@ public sealed partial class CConstructionHud
         {
             _notice.text = _shrine.Withdrawing ? CCarrotShrine.WithdrawalText :
                 _shrine.Respite > 0 ? $"재정비  {Mathf.CeilToInt(_shrine.Respite)}초" :
-                !_shrine.Choosing && _shrine.Progress >= _shrine.Required * 0.75f ? _directionWarning : "";
+                !_shrine.Choosing ? ExpansionNotice : "";
         }
 
         RefreshPortraits();
@@ -582,7 +659,9 @@ public sealed partial class CConstructionHud
 
             bool safe = _shownBuilding.AreaClear();
             _upgrade.interactable = safe && _wallet.Balance >= _shownBuilding.RepairCost;
-            _upgradeLabel.text = safe ? $"자동 복구 · {CResourceText.Carrot} {_shownBuilding.RepairCost}" : "자동 복구 대기 · 적 근접";
+            int missing = _shownBuilding.RepairCost - _wallet.Balance;
+            _upgradeLabel.text = !safe ? "자동 복구 대기 · 적 근접" : missing > 0 ?
+                $"복구 대기 · {CResourceText.Carrot} {missing} 부족" : $"자동 복구 · {CResourceText.Carrot} {_shownBuilding.RepairCost}";
             return;
         }
 

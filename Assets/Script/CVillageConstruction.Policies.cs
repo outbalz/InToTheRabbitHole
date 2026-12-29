@@ -162,7 +162,7 @@ public sealed partial class CVillageConstruction
 
         _policyZones.Clear();
 
-        if (spatial || _defenseAlert || CGameplayStats.Active != null)
+        if (spatial || _defenseAlert || CGameplayStats.Active != null || NeedsTownRewards)
         {
             CollectTownZones(_policyZones);
         }
@@ -251,6 +251,7 @@ public sealed partial class CVillageConstruction
             return;
         }
 
+        TickTownRewards(map, elapsed);
         int total = 0, wounded = 0, positions = 0, missing = 0;
         bool monitor = false;
 

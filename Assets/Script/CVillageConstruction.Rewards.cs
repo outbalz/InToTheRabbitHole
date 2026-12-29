@@ -13,6 +13,17 @@ public sealed partial class CVillageConstruction
 
     internal void ApplyFacilityReward(F id)
     {
+        if (id == F.Command)
+        {
+            foreach (CRecruitmentBuilding hall in _built)
+            {
+                if (hall != null && hall.LiveBoss is CUnitManager leader)
+                {
+                    leader.SupportCapacity = hall.LeaderCapacity;
+                }
+            }
+        }
+
         if (id == F.Remote)
         {
             foreach (CRecruitmentBuilding building in _built)

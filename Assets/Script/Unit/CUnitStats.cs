@@ -238,7 +238,11 @@ public sealed partial class CUnitStats
 
         if (stat == EStatType.AttackPower)
         {
-            percent += _guardAttack;
+            percent += _guardAttack + _veteranPower;
+        }
+        else if (stat == EStatType.AttackSpeed)
+        {
+            percent += _jointSpeed;
         }
         else if (stat == EStatType.Armor)
         {

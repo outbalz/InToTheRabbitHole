@@ -362,7 +362,7 @@ public sealed partial class CUnitStats
     private IEnumerator Embers(Vector3 point,float radius,int version, int origin = 43)
     {
         HashSet<(int,int)> hit = new();
-        CCombatParticles.Scatter(point, radius, 0);
+        CCombatParticles.Embers(point, radius, 0);
 
         for (int i=0;i<3;i++)
         {
@@ -373,7 +373,7 @@ public sealed partial class CUnitStats
                 yield break;
             }
 
-            CCombatParticles.Scatter(point, radius, i + 1);
+            CCombatParticles.Embers(point, radius, i + 1);
 
             foreach (CUnitManager enemy in DamageCandidates())
             {
