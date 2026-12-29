@@ -868,7 +868,7 @@ public sealed partial class CVillageConstruction
         HideUnused(_rings, _usedRings);
     }
 
-    private void ClearRanges()
+    internal void ClearRanges()
     {
         _boundaryCount = -1;
         HideUnused(_arcs, 0);

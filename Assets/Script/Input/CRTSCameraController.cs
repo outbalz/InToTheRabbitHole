@@ -20,6 +20,12 @@ public class CRTSCameraController : MonoBehaviour
     [SerializeField, Min(0f), Tooltip("화면 아래쪽에 이동 명령 공간을 확보하기 위해 추적 중심을 카메라 쪽으로 옮기는 거리")]
     private float _followGroundOffset = .85f;
     [SerializeField, Min(.01f)] private float _followSmoothTime = .18f;
+    [Header("원정 성공 · 마을 전경")]
+    [SerializeField, Min(.1f), InspectorName("전환 시간 (초)")] private float _victorySeconds = 2.65f;
+    [SerializeField, Min(1f), InspectorName("전경 높이")] private float _victoryHeight = 31f;
+    [SerializeField, Min(1f), InspectorName("신단과의 수평 거리")] private float _victoryDistance = 41f;
+    [SerializeField, Range(20f, 90f), InspectorName("전경 시야각")] private float _victoryFov = 57f;
+    private bool _victory;
     private CUnitManager _followUnit;
     private int _followVersion;
     private Vector3 _followVelocity;
@@ -115,7 +121,7 @@ public class CRTSCameraController : MonoBehaviour
 
     private void Update()
     {
-        if (CTutorial.Blocking)
+        if (_victory || CTutorial.Blocking)
         {
             return;
         }
@@ -181,7 +187,7 @@ public class CRTSCameraController : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (CTutorial.Blocking)
+        if (_victory || CTutorial.Blocking)
         {
             return;
         }
@@ -195,6 +201,55 @@ public class CRTSCameraController : MonoBehaviour
         if (_camera.isActiveAndEnabled && (_zoom != _targetZoom || _followUnit != null))
         {
             AdvanceZoom(GroundPlane, Time.unscaledDeltaTime);
+        }
+    }
+
+    internal void ShowVillage(Vector3 shrine)
+    {
+        if (_victory)
+        {
+            return;
+        }
+
+        _victory = true;
+        StopFollowing();
+        ResetPointer();
+        StartCoroutine(FrameVillage(shrine));
+    }
+
+    private System.Collections.IEnumerator FrameVillage(Vector3 shrine)
+    {
+        Quaternion startRotation = transform.rotation;
+        float startDistance = _baseDistance * _zoom;
+        Vector3 startFocus = transform.position + transform.forward * startDistance;
+        float startFov = _camera.fieldOfView;
+        Vector3 forward = Vector3.ProjectOnPlane(_baseRotation * Vector3.forward, Vector3.up).normalized;
+        Vector3 view = forward * _victoryDistance - Vector3.up * _victoryHeight;
+        Quaternion endRotation = Quaternion.LookRotation(view);
+        double start = Time.unscaledTimeAsDouble;
+        float progress = 0f;
+
+        while (progress < 1f)
+        {
+            yield return null;
+            progress = Mathf.Clamp01((float)(Time.unscaledTimeAsDouble - start) / _victorySeconds);
+            float blend = Mathf.SmoothStep(0f, 1f, progress);
+            // Pull back before crossing the village when starting at unit height.
+            float pullback = Mathf.SmoothStep(0f, 1f, progress * 1.25f);
+            float distance = Mathf.Lerp(startDistance, view.magnitude, pullback);
+            Quaternion rotation = Quaternion.Slerp(startRotation, endRotation, blend);
+            _groundFocus = Vector3.Lerp(startFocus, shrine, blend);
+            _targetZoom = _zoom = distance / _baseDistance;
+            transform.SetPositionAndRotation(_groundFocus - rotation * Vector3.forward * distance, rotation);
+
+            if (_camera.orthographic)
+            {
+                _camera.orthographicSize = _baseOrthographicSize * _zoom;
+            }
+            else
+            {
+                _camera.fieldOfView = Mathf.Lerp(startFov, _victoryFov, blend);
+            }
         }
     }
 

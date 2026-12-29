@@ -457,6 +457,12 @@ public sealed partial class CConstructionHud
                 _victoryAlpha = controls.alpha;
                 _victoryStart = Time.unscaledTimeAsDouble;
                 _victoryDuration = CSoundManager.Bank != null ? CSoundManager.Bank.VictoryHudFade : 1.2f;
+
+                if (_selection != null && _selection.SelectionCamera != null &&
+                    _selection.SelectionCamera.TryGetComponent(out CRTSCameraController controller))
+                {
+                    controller.ShowVillage(_shrine.transform.position);
+                }
             }
 
             _keywords?.Hide();

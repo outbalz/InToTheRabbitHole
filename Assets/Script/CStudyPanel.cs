@@ -401,7 +401,7 @@ public sealed partial class CConstructionHud
             _studies.Setup(CloseStudies, _keywords);
         }
 
-        _keywords?.Hide();
+        HideVillageStudyOverlays();
         _selection?.ClearBuildingSelection();
         _shownBuilding = null;
         _buildingPanel?.SetActive(false);
@@ -425,6 +425,22 @@ public sealed partial class CConstructionHud
         _studies.HideHudBranch(_pauseButton);
         _studies.HideHudBranch(_studyShortcut);
         _studies.HideHudBranch(_enemyBossHud);
+    }
+
+    private void HideVillageStudyOverlays()
+    {
+        // 연구 중에는 마을 HUD 갱신을 건너뛰므로 진입 시 표시와 캐시를 함께 비운다.
+        _keywords?.Hide();
+        _hoverTarget = null;
+        _hover = null;
+        _portraitTip = false;
+        _tipPost = null;
+        _tip.Panel.gameObject.SetActive(false);
+        _leaderTip.Panel.gameObject.SetActive(false);
+        _summary?.gameObject.SetActive(false);
+        _nextRefresh = 0;
+        _hint.text = _lastHint = "";
+        _construction.ClearRanges();
     }
 
     private void CloseStudies()
