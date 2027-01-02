@@ -30,5 +30,21 @@ INTO THE RABBIT HOLE
   실행이 되지 않으면 ZIP 전체를 새 폴더에 다시 풀어 보세요. 실행 파일과
   InToTheRabbitHole_Data, MonoBleedingEdge, D3D12 등은 함께 두어야 합니다.
 
+플레이테스트 기록 공유 (선택)
+  원정을 시작하면 건설, 자원 사용, 교전 등의 통계가 이 PC에 CSV 파일로
+  저장됩니다. 기록은 자동으로 전송되지 않습니다. 중간에 그만둔 원정의
+  기록도 밸런스 개선에 도움이 됩니다.
+
+  1. 원정을 마치고 게임을 종료한 뒤 Windows 키 + R을 누르세요.
+  2. 아래 경로 전체를 복사해 실행 창에 붙여넣고 Enter를 누르세요.
+
+%USERPROFILE%\AppData\LocalLow\OutbalzTheMoonBunny\InToTheRabbitHole\GameplayStats
+
+  3. 폴더 이름 앞부분은 원정을 시작한 날짜와 시각입니다.
+     예를 들어 20261229_180131로 시작하면 2026년 12월 29일 18시 01분 31초입니다.
+     방금 플레이한 판은 이름을 내림차순으로 정렬하면 맨 위에 있습니다.
+  4. 공유할 원정 폴더만 우클릭해 ZIP 파일로 압축한 뒤, 플레이테스트
+     피드백을 보낼 때 첨부해 주세요. 게임 설치 폴더나 다른 파일은 필요 없습니다.
+
 글꼴 및 아이콘 사용 고지
   InToTheRabbitHole_Data/StreamingAssets/ThirdPartyNotices

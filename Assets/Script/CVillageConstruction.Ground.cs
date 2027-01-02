@@ -54,6 +54,17 @@ public sealed partial class CVillageConstruction
     private void LateUpdate()
     {
         CheckRoofSetting();
+#if UNITY_EDITOR
+        if (FilmBackdrop)
+        {
+            if (_paintAfter >= 0 && Time.frameCount >= _paintAfter)
+            {
+                _paintAfter = -1;
+                FilmBackdrop.PaintNow();
+            }
+            return;
+        }
+#endif
 
         if (_lastStyle != (int)_groundStyle || _lastPaving != _progressivePaving || _lastYardPaving != _paveYards)
         {

@@ -6,6 +6,9 @@ using UnityEngine.Playables;
 [RequireComponent(typeof(CUnitMovementCotroller))]
 public class CUnitAnimationController : MonoBehaviour
 {
+#if UNITY_EDITOR
+    internal float FilmInterval => _pacedGraph.IsValid() ? _poseInterval : 0f;
+#endif
     private const float FullRateDistance = 12f;
     private const float FullRateScreenHeight = 0.025f;
     private const float MediumRateScreenHeight = 0.019f;

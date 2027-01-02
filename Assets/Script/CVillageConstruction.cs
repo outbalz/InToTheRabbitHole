@@ -224,6 +224,10 @@ public sealed partial class CVillageConstruction : MonoBehaviour
     }
 
     private readonly CRecruitmentBuilding.CReserveDispatch _dispatch = new();
+    internal void RequestReserveDispatch() => _dispatch.RequestRefresh();
+#if UNITY_EDITOR
+    internal void FilmTransfers(CFilmingOverlay overlay) => _dispatch.FilmTransfers(overlay);
+#endif
 
     private void Update()
     {

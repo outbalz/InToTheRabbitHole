@@ -141,7 +141,7 @@ public sealed partial class CVillageConstruction
 }
 
 [DisallowMultipleComponent]
-public sealed class CTitleVillage : MonoBehaviour
+public sealed partial class CTitleVillage : MonoBehaviour
 {
     [SerializeField] private SOBuildingProgression[] _models;
     [SerializeField] private Transform _shrine;
@@ -149,6 +149,12 @@ public sealed class CTitleVillage : MonoBehaviour
 
     private void Awake()
     {
+#if UNITY_EDITOR
+        if (_film)
+        {
+            return;
+        }
+#endif
         string path = CTitleVillageData.FileName;
 
         if (!File.Exists(path))
@@ -265,6 +271,12 @@ public sealed class CTitleVillage : MonoBehaviour
             }
 
             GameObject view = Place(prefab, root.transform, lot.Position, lot.Rotation, prefab.transform.localScale * data.Scale);
+#if UNITY_EDITOR
+            if (_film)
+            {
+                RegisterPlot(view, lot);
+            }
+#endif
 
             if (BlocksTitle(view, foreground))
             {

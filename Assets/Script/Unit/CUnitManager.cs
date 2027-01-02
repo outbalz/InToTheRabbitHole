@@ -468,6 +468,7 @@ public class CUnitManager : MonoBehaviour
         if (outpost.TryReserveGuard(this))
         {
             _outpost = outpost;
+            CGameplayStats.Active?.BeginGuardDuty(this, outpost);
             Stats.RefreshGuard();
         }
     }
@@ -479,6 +480,7 @@ public class CUnitManager : MonoBehaviour
             return;
         }
 
+        CGameplayStats.Active?.EndGuardDuty(this, !IsAlive ? "쓰러짐" : _outpost.IsRuined ? "전초기지 파손" : "주둔 해제");
         _outpost.ReleaseGuard(this);
         _outpost = null;
         Stats.RefreshGuard();

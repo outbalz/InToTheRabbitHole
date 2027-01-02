@@ -92,6 +92,8 @@ public sealed partial class CRecruitmentBuilding
     private SOBuildingProgression.CWatchPost PostRules => (SOBuildingProgression.CWatchPost)_progression.Settings;
 
     internal bool ConstructionLocked => IsOutpost && IsRuined;
+    internal bool InGuardArea(Vector3 position) =>
+        CNavigationScheduler.PlanarDistanceSquared(transform.position, position) <= _defenseRadius * _defenseRadius;
     internal int ExpansionFrom;
     internal bool ExpansionEnabled => Settlement.ExpansionVersion >= ExpansionFrom;
     internal CGameplayStats.CPostStats PostStats;
@@ -293,6 +295,18 @@ public sealed partial class CRecruitmentBuilding
         CGameplayStats.Active?.PostLost(this);
         CSoundManager.Bank?.OutpostLost.Play();
         IsRuined = true;
+
+        foreach (CUnitManager guard in _guards)
+        {
+            if (guard != null && guard.IsAlive && guard.AssignedOutpost == this)
+            {
+                CGameplayStats.Active?.GuardReleased(guard, this);
+                guard.Combat.ClearGuardTarget();
+                guard.Follow(null);
+            }
+        }
+
+        _village.RequestReserveDispatch();
         _emergencyTicks = 0;
         _partner?.gameObject.SetActive(false);
         Settlement.RefreshPosts();

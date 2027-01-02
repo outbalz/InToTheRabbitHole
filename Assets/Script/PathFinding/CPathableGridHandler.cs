@@ -4,6 +4,9 @@ using UnityEngine;
 [DefaultExecutionOrder(-100)]
 public class CPathableGridHandler : CSingleton<CPathableGridHandler>
 {
+#if UNITY_EDITOR
+    internal bool FilmBuilding(int cell) => _blocked.Contains(cell);
+#endif
     #region inspector
     [SerializeField] private LayerMask _pathBlockLayerMask;
     [SerializeField, Tooltip("Optional mesh-map ground colliders. Terrain and common ground colliders are detected automatically.")]

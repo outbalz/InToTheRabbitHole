@@ -115,6 +115,7 @@ public sealed partial class CRecruitmentBuilding
                 From.NextAttempt = 0;
                 Receiver.ApplyProduction(unit);
                 unit.Stats.ExternalTransfer();
+                CGameplayStats.Active?.SupportReceived(unit, Home.Settlement, Receiver, Target);
 
                 if (Target.IsHouse)
                 {
@@ -143,17 +144,23 @@ public sealed partial class CRecruitmentBuilding
                 return false;
             }
 
-            if (Time.time >= CheckAt)
+            // Only a real shot or movement renews the transfer. A stale target cannot hold both slots.
+            if (CNavigationScheduler.PlanarDistanceSquared(position, Previous) >= 0.25f)
             {
+                Previous = position;
+                CheckAt = Time.time + 10f;
+            }
+            else if (Time.time >= CheckAt)
+            {
+                float lastShot = unit.Combat != null ? unit.Combat.LastShotAt : float.NegativeInfinity;
 
-                if (CNavigationScheduler.PlanarDistanceSquared(position, Previous) < 0.25f)
+                if (Time.time - lastShot >= 10f)
                 {
                     Cancel("10초 이동 정체");
                     return false;
                 }
 
-                Previous = position;
-                CheckAt = Time.time + 10f;
+                CheckAt = lastShot + 10f;
             }
 
             unit.Navigation.ReserveMove(Destination);
@@ -244,6 +251,19 @@ public sealed partial class CRecruitmentBuilding
 
         private readonly Dictionary<CSettlement, CTown> _towns = new();
         private readonly List<CTransfer> _moving = new();
+#if UNITY_EDITOR
+        internal void FilmTransfers(CFilmingOverlay overlay)
+        {
+            foreach (CTransfer transfer in _moving)
+            {
+                if (transfer.From.Unit != null && transfer.Home != null && transfer.Receiver != null)
+                {
+                    overlay.Transfer(transfer.From.Unit, transfer.Destination,
+                        transfer.Home.Settlement?.Name, transfer.Receiver.Settlement?.Name);
+                }
+            }
+        }
+#endif
         private float _next;
 
         internal static bool Safe(CNavigationScheduler map, Vector3 point, int team)
@@ -317,6 +337,8 @@ public sealed partial class CRecruitmentBuilding
 
             return fallback;
         }
+
+        internal void RequestRefresh() => _next = 0f;
 
         internal void Tick(CVillageConstruction village)
         {
@@ -451,6 +473,8 @@ public sealed partial class CRecruitmentBuilding
                     slot.Unit.Navigation.ReserveMove(town.Rear);
                 }
             }
+
+            CGameplayStats.Active?.SampleReleasedGuards();
         }
 
         private void FillLocal(CVillageConstruction village, CNavigationScheduler map, bool survival)

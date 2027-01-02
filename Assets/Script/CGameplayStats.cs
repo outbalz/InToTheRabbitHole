@@ -136,6 +136,7 @@ internal sealed partial class CGameplayStats
         SamplePressure(now);
         SampleCoverage(now);
         SampleLeaders(now);
+        SampleSupportJoins();
         double dt = Math.Max(0, now - _last);
         if (_combatUntil > _last)
         {
@@ -276,6 +277,11 @@ internal sealed partial class CGameplayStats
         if (loss > 0)
         {
             TrackHit(unit, source, town, loss, post);
+
+            if (unit.Role == EUnitNavigationRole.Enemy && source != null && source.AssignedOutpost != null && !post)
+            {
+                GuardDamage(source, loss);
+            }
             MedicHit(unit, loss);
 
             if (unit.Role == EUnitNavigationRole.Enemy)
@@ -526,6 +532,7 @@ internal sealed partial class CGameplayStats
 
     internal void BeginSupport(CUnitManager unit, CSettlement from, CSettlement to)
     {
+        EndPendingJoin(unit, "재파견");
         _supports[(unit.GetInstanceID(), unit.SpawnVersion)] = (from.Name, to.Name);
     }
 
@@ -572,6 +579,9 @@ internal sealed partial class CGameplayStats
 
     internal void SupportDeath(CUnitManager unit, double age, bool refill)
     {
+        EndPendingJoin(unit, "쓰러짐");
+        EndGuardDuty(unit, "쓰러짐");
+        EndGuardWatch(unit, "쓰러짐");
         string name = unit.Stats.Home != null ? unit.Stats.Home.Settlement.Name : "무주택";
         Add("정착지 부하 전사", name, 1);
 
@@ -845,6 +855,7 @@ internal sealed partial class CGameplayStats
             SaveMedics();
             SaveResearch();
             SaveLine();
+            SaveSupportJoins(result);
             File.WriteAllText(Path.Combine(Folder, "support_deaths.csv"), _supportDeaths.ToString(), Utf8);
             string events = Path.Combine(Folder, "events.csv");
 

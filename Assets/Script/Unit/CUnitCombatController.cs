@@ -6,6 +6,10 @@ public enum EUnitCombatState { Hold, Aim, Attack, Reload, Pursue }
 [DisallowMultipleComponent]
 public class CUnitCombatController : MonoBehaviour
 {
+#if UNITY_EDITOR
+    internal float FilmRange => DetectionRange;
+    internal Vector3? FilmTarget => _shrineTarget != null || HasPost || Target != null ? TargetPoint : null;
+#endif
     private const float ScanInterval = 0.2f;
     private const float RepathInterval = 0.35f;
 
@@ -49,6 +53,8 @@ public class CUnitCombatController : MonoBehaviour
     private bool PostInRange(float range) => HasPost && (TargetPoint - transform.position).sqrMagnitude <= range * range;
 
     public CUnitManager Target { get; private set; }
+    internal bool CanDefendInPlace => isActiveAndEnabled && TargetInAttackRange;
+    internal float LastShotAt { get; private set; }
     public EUnitCombatState State { get; private set; }
     private int _reserveRounds;
     public int RoundsRemaining { get; private set; }
@@ -121,6 +127,7 @@ public class CUnitCombatController : MonoBehaviour
 
     private void ResetCombat()
     {
+        LastShotAt = float.NegativeInfinity;
         _targetReview = default;
         _shrineTarget = null;
         _alertPost = null;
@@ -327,6 +334,13 @@ public class CUnitCombatController : MonoBehaviour
 
     private void Fire(float now)
     {
+        LastShotAt = now;
+
+        if (_unit.AssignedOutpost != null)
+        {
+            CGameplayStats.Active?.GuardShot(_unit);
+        }
+
         CUnitManager target = Target;
         if (_unit.Role == EUnitNavigationRole.Enemy && !_unit.AttackLogged && (_shrineTarget != null || HasPost || target != null && target.IsAlive))
         {
@@ -612,6 +626,14 @@ public class CUnitCombatController : MonoBehaviour
         _nextRepath = now;
     }
 
+    internal void ClearGuardTarget()
+    {
+        Target = null;
+        _searchTicket++;
+        _searchPendingUntil = _nextScan = 0f;
+        _unit.Navigation.CancelPursuit();
+    }
+
     private void RefreshTarget(float now, CRecruitmentBuilding outpost, bool canSearch)
     {
         // A post remains the fallback while the next batched unit scan is pending.
@@ -661,6 +683,25 @@ public class CUnitCombatController : MonoBehaviour
         {
             CUnitManager shared = outpost.DefenseTarget;
 
+            if (shared == null || !IsTargetValid(shared, shared.SpawnVersion, AttackRadius))
+            {
+                if (IsTargetValid(Target, _targetVersion, AttackRadius))
+                {
+                    return;
+                }
+
+                if (now >= _nextScan && now >= _searchPendingUntil)
+                {
+                    _nextScan = _searchPendingUntil = now + ScanInterval;
+                    _unit.Navigation.RequestEnemySearch(AttackRadius, ++_searchTicket);
+                }
+
+                if (!outpost.InGuardArea(transform.position))
+                {
+                    shared = null;
+                }
+            }
+
             if (_targetVersion == (Target != null ? Target.SpawnVersion : -1) && Target != shared &&
                 IsTargetValid(Target, _targetVersion, AttackRadius) && shared != null &&
                 (State == EUnitCombatState.Attack && (!_weapon.AutomaticFire || now < _readyToAttackAt) ||
@@ -702,13 +743,31 @@ public class CUnitCombatController : MonoBehaviour
     internal void AcceptTarget(int ticket, CUnitManager target, int spawnVersion)
     {
 
-        if (ticket != _searchTicket || !isActiveAndEnabled || _unit.AssignedOutpost is { IsRuined: false } ||
+        if (ticket != _searchTicket || !isActiveAndEnabled ||
             SuspendCombat || _unit.Retreating)
         {
             return;
         }
 
         _searchPendingUntil = 0f;
+
+        if (_unit.AssignedOutpost is { IsRuined: false } postOwner)
+        {
+            CUnitManager shared = postOwner.DefenseTarget;
+
+            if (!IsTargetValid(target, spawnVersion, AttackRadius) ||
+                IsTargetValid(Target, _targetVersion, AttackRadius) ||
+                shared != null && IsTargetValid(shared, shared.SpawnVersion, AttackRadius))
+            {
+                return;
+            }
+
+            _unit.Navigation.CancelPursuit();
+            Target = target;
+            _targetVersion = spawnVersion;
+            _aimReadyAt = Time.time + _weapon.AimDelay;
+            return;
+        }
 
         if (_shrineTarget != null || Target != null)
         {

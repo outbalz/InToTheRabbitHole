@@ -5,6 +5,18 @@ public enum EUnitNavigationRole { Leader, Support, Enemy }
 
 public class CUnitPathFindingHandler : MonoBehaviour
 {
+#if UNITY_EDITOR
+    internal Stack<int> FilmPath => _path;
+    internal IReadOnlyList<int> FilmTrail => _trail;
+    internal IReadOnlyList<int> FilmSteps => _waypoints;
+    internal int FilmStepIndex => Mathf.Max(0, _nextWaypoint - 1);
+    internal int FilmNext => _reservedCell;
+    internal int FilmGoal => _moveGoal;
+    internal int FilmSlot => _settledFormationGoal;
+    internal int FilmFieldGoal => _fieldGoal;
+    internal int FilmDirection(int cell) => _flow != null && cell < _flow.Length ? _flow[cell] : -1;
+    internal Vector3? FilmReserve => _reserveMove ? _assemblyPoint : null;
+#endif
     private const int StraightLookAhead = 8;
     private const int ObjectiveLookAhead = 3;
 
@@ -49,6 +61,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
     private float _retryOrderAt;
     private bool _regrouping;
     private float _nextRegroupDetour;
+    private float _defendAt;
     private bool _regroupBlocked;
     internal bool DefendingWhileBlocked => _regroupBlocked && _reservedCell < 0 && !HasPriorityMove;
     internal bool FightingThroughOrder => !_constructionDestination.HasValue && _leaderOrder.HasValue && _blockedSince > 0f &&
@@ -166,6 +179,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
     internal void AssembleAt(Vector3 point)
     {
+        ResetSupportWait();
         ClearRoute();
         _assemblyPoint = point;
         _returnPosition = point;
@@ -258,8 +272,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         _fieldVersion++;
         _leaderOrder = null;
         _regrouping = false;
-        _nextRegroupDetour = 0f;
-        _regroupBlocked = false;
+        ResetSupportWait();
         _fieldPending = false;
         _fieldGoal = -1;
         _flow = null;
@@ -849,10 +862,9 @@ public class CUnitPathFindingHandler : MonoBehaviour
                 CNavigationScheduler.PlanarDistanceSquared(transform.position, leaderUnit.transform.position) >
                 (_regrouping ? 25f : 100f);
 
-            if (_reservedCell >= 0 || HasPriorityMove || (!FallingBehind && _settledFormationGoal < 0))
+            if (_reservedCell >= 0 || HasPriorityMove)
             {
-                _nextRegroupDetour = 0f;
-                _regroupBlocked = false;
+                ResetSupportWait();
             }
         }
 
@@ -943,6 +955,19 @@ public class CUnitPathFindingHandler : MonoBehaviour
         if (_returnPosition is Vector3 destination)
         {
             ReturnAfterEngagement(destination);
+
+            if (_reserveMove || _unit.WaitingHall != null)
+            {
+                if (_reservedCell >= 0 || !_returnPosition.HasValue)
+                {
+                    ResetSupportWait();
+                }
+                else if (ShouldDetour())
+                {
+                    TryShortDetour(destination);
+                }
+            }
+
             return;
         }
 
@@ -996,38 +1021,28 @@ public class CUnitPathFindingHandler : MonoBehaviour
 
         if (inPosition)
         {
-            _nextRegroupDetour = 0f;
-            _regroupBlocked = false;
             _regrouping = false;
         }
 
         bool waitingForSlot = leaderNavigation.IsSettled && _settledFormationAnchor == leaderNavigation._occupiedCell &&
             _settledFormationGoal >= 0 && _settledFormationGoal != _occupiedCell;
 
-        if (!mustYield && !inPosition && (FallingBehind || waitingForSlot))
+        if (mustYield || inPosition || (!FallingBehind && !waitingForSlot))
         {
-            if (_nextRegroupDetour == 0f)
+            ResetSupportWait();
+        }
+        else if (ShouldDetour())
+        {
+            if (waitingForSlot && !FallingBehind)
             {
-                _nextRegroupDetour = Time.time + 0.5f;
-            }
-            else if (Time.time >= _nextRegroupDetour)
-            {
-                _nextRegroupDetour = Time.time + 0.5f;
-
-                if (waitingForSlot && !FallingBehind)
+                if (TrySettleNearby(leaderNavigation))
                 {
-                    if (TrySettleNearby(leaderNavigation))
-                    {
-                        return;
-                    }
-                }
-                else if (TryRegroupAroundBlocker(leader))
-                {
-                    _regroupBlocked = false;
                     return;
                 }
-
-                _regroupBlocked = true;
+            }
+            else if (TryRegroupAroundBlocker(leader))
+            {
+                return;
             }
         }
 
@@ -1206,6 +1221,35 @@ public class CUnitPathFindingHandler : MonoBehaviour
         return false;
     }
 
+    private void ResetSupportWait()
+    {
+        _defendAt = 0f;
+        _nextRegroupDetour = 0f;
+        _regroupBlocked = false;
+    }
+
+    // Keep retrying the original route while firing. Only detour if there is no target in range.
+    private bool ShouldDetour()
+    {
+        float now = Time.time;
+
+        if (_defendAt == 0f)
+        {
+            _defendAt = now + 0.5f;
+            _nextRegroupDetour = now + 1.5f;
+        }
+
+        _regroupBlocked = now >= _defendAt;
+
+        if (now < _nextRegroupDetour || _unit.Combat != null && _unit.Combat.CanDefendInPlace)
+        {
+            return false;
+        }
+
+        _nextRegroupDetour = now + 0.5f;
+        return true;
+    }
+
     private bool TryRegroupAroundBlocker(CUnitManager leader)
     {
         if (_settledFormationGoal == _occupiedCell)
@@ -1236,8 +1280,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         }
 
         ClearSettledFormation();
-        _nextRegroupDetour = 0f;
-        _regroupBlocked = false;
+        ResetSupportWait();
         _settledFormationAnchor = anchor;
         _settledFormationGoal = _navigation.ClaimFormationGoal(_unit, stop, _occupiedCell, 0, anchor);
         _hasReservedFormationGoal = _settledFormationGoal >= 0;
@@ -1330,8 +1373,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         _formationLeader = null;
         _formationSlot = -1;
         _regrouping = false;
-        _nextRegroupDetour = 0f;
-        _regroupBlocked = false;
+        ResetSupportWait();
     }
 
     private int ResolveFormationGoal(CUnitPathFindingHandler leader)
@@ -1640,6 +1682,9 @@ public class CUnitPathFindingHandler : MonoBehaviour
             return;
         }
 
+#if UNITY_EDITOR
+        CFilmingOverlay.RecordSearch(_unit, job);
+#endif
         for (int cell = job.Goal; cell != job.Start; cell = job.Nodes[cell].Parent)
         {
             _path.Push(cell);
@@ -1871,6 +1916,7 @@ public class CUnitPathFindingHandler : MonoBehaviour
         _navigation.ReleaseTransit(_transitClaims);
         _occupiedCell = _reservedCell;
         _reservedCell = -1;
+        ResetSupportWait();
         IsBeingPushed = false;
         _straightMoving = false;
 
